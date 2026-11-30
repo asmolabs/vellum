@@ -33,12 +33,41 @@ use styles::APP_CSS;
 
 use vellum_domain::Book;
 
+struct SafeStderrWriter;
+
+impl std::io::Write for SafeStderrWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stderr().flush();
+        Ok(())
+    }
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|info| {
-        eprintln!("💥 PANIC OCCURRED: {info}");
-        eprintln!("{:?}", std::backtrace::Backtrace::force_capture());
+        use std::io::Write;
+        let msg = format!(
+            "💥 PANIC OCCURRED: {info}\n{:?}\n",
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = std::io::stderr().write_all(msg.as_bytes());
+        if let Some(home) = dirs::home_dir() {
+            let log_path = home.join(".vellum").join("vellum-panic.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path)
+            {
+                let _ = f.write_all(msg.as_bytes());
+            }
+        }
     }));
-    tracing_subscriber::fmt::init();
+    let _ = tracing_subscriber::fmt()
+        .with_writer(|| SafeStderrWriter)
+        .try_init();
 
     #[cfg(feature = "desktop")]
     {
@@ -85,15 +114,19 @@ fn App() -> Element {
         move || {
             let ds_cloned = ds.clone();
             spawn(async move {
-                let res = tokio::time::timeout(
-                    std::time::Duration::from_millis(1500),
-                    tokio::task::spawn_blocking(move || ds_cloned.detect_connected_devices()),
-                )
-                .await;
-                if let Ok(Ok(devs)) = res {
-                    if *connected_devices.peek() != devs {
-                        connected_devices.set(devs);
+                loop {
+                    let ds_tick = ds_cloned.clone();
+                    let res = tokio::time::timeout(
+                        std::time::Duration::from_millis(2000),
+                        tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices()),
+                    )
+                    .await;
+                    if let Ok(Ok(devs)) = res {
+                        if *connected_devices.peek() != devs {
+                            connected_devices.set(devs);
+                        }
                     }
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
                 }
             });
         }
@@ -145,7 +178,7 @@ fn App() -> Element {
     let mut quick_view_book = use_signal(|| None::<Book>);
     let mut audio_player_book = use_signal(|| None::<Book>);
     let current_sort = use_signal(|| SortOption::RecentAdded);
-    let view_mode = use_signal(|| ViewMode::Home);
+    let mut view_mode = use_signal(|| ViewMode::Home);
     let sidebar_collapsed = use_signal(|| false);
     let selected_tag = use_signal(|| None::<String>);
     let mut selected_series = use_signal(|| None::<String>);
@@ -170,8 +203,9 @@ fn App() -> Element {
     let mut content_search_open = use_signal(|| false);
     let mut bulk_regex_open = use_signal(|| false);
     let mut bracket_series_open = use_signal(|| false);
-    let mut device_manager_open = use_signal(|| false);
+    let device_manager_open = use_signal(|| false);
     let mut import_rules_open = use_signal(|| false);
+    let pending_series_suggestion = use_signal(|| None::<vellum_core::SeriesSuggestion>);
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
     let toast_msg = use_signal(|| None::<(String, bool)>);
@@ -352,6 +386,7 @@ fn App() -> Element {
         bracket_series_open,
         device_manager_open,
         import_rules_open,
+        pending_series_suggestion,
         calibre_import_path,
         ui_locale,
         toast_msg,
@@ -385,6 +420,7 @@ fn App() -> Element {
         stats_open,
         translating_book,
         epub_editing_book,
+        pending_series_suggestion,
         on_read: actions.on_read,
     };
 
@@ -406,6 +442,7 @@ fn App() -> Element {
         is_dragging_files,
         ui_locale,
         toast_msg,
+        pending_series_suggestion,
         actions.overlay_handlers.on_refresh,
     );
 
@@ -456,6 +493,7 @@ fn App() -> Element {
         bracket_series_open,
         device_manager_open,
         import_rules_open,
+        pending_series_suggestion,
         calibre_import_path,
         toast_msg,
     };
@@ -554,7 +592,7 @@ fn App() -> Element {
                 on_open_import_rules: move |_| import_rules_open.set(true),
                 on_open_bulk_regex: move |_| bulk_regex_open.set(true),
                 on_open_bracket_series: move |_| bracket_series_open.set(true),
-                on_open_device_manager: move |_| device_manager_open.set(true),
+                on_open_device_manager: move |_| view_mode.set(ViewMode::DeviceManager),
                 on_open_news: move |_| news_recipes_open.set(true),
                 on_open_web_companion: actions.on_open_web_companion,
                 on_sync_device: actions.on_sync_device,
@@ -720,6 +758,15 @@ fn App() -> Element {
                             on_select: move |selected| selected_book.set(Some(selected)),
                             on_read: actions.on_read,
                         }
+                    } else if *view_mode.read() == ViewMode::DeviceManager {
+                        components::DeviceManagerModal {
+                            locale: *ui_locale.read(),
+                            device_service: device_service.clone(),
+                            connected_devices,
+                            embedded: true,
+                            on_close: move |_| view_mode.set(ViewMode::Home),
+                            on_updated: move |_| actions.overlay_handlers.on_refresh.call(()),
+                        }
                     } else if filtered_books.read().is_empty() {
                         div {
                             style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--text-muted); padding: 60px 0;",
@@ -857,7 +904,6 @@ fn App() -> Element {
                     let custom_vals = custom_column_service
                         .get_book_values(&book.id)
                         .unwrap_or_default();
-                    eprintln!("🚀 [DEBUG] App() about to return RSX");
     rsx! {
                         DetailDrawer {
                             locale: *ui_locale.read(),

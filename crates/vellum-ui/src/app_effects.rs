@@ -7,7 +7,9 @@ use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
 use vellum_core::litestream_service::LitestreamStatus;
-use vellum_core::{translate, translate_fmt, CustomColumnService, Locale, PolishOptions};
+use vellum_core::{
+    translate, translate_fmt, CustomColumnService, Locale, PolishOptions, SeriesSuggestion,
+};
 use vellum_domain::{Book, VirtualLibrary};
 
 use crate::app_actions;
@@ -43,6 +45,7 @@ pub(crate) struct KeyboardNavContext {
     pub stats_open: Signal<bool>,
     pub translating_book: Signal<Option<Book>>,
     pub epub_editing_book: Signal<Option<Book>>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub on_read: EventHandler<Book>,
 }
 
@@ -122,7 +125,9 @@ fn active_book(ctx: &KeyboardNavContext, list: &[Book]) -> Option<Book> {
 }
 
 fn close_top_overlay(ctx: &mut KeyboardNavContext) {
-    if *ctx.shortcuts_open.peek() {
+    if ctx.pending_series_suggestion.peek().is_some() {
+        ctx.pending_series_suggestion.set(None);
+    } else if *ctx.shortcuts_open.peek() {
         ctx.shortcuts_open.set(false);
     } else if *ctx.upload_open.peek() {
         ctx.upload_open.set(false);
@@ -324,6 +329,7 @@ pub(crate) fn build_drop_handler(
     mut is_dragging_files: Signal<bool>,
     ui_locale: Signal<Locale>,
     toast_msg: Signal<Option<(String, bool)>>,
+    mut pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     on_refresh: EventHandler<()>,
 ) -> EventHandler<DragEvent> {
     EventHandler::new(move |evt: DragEvent| {
@@ -333,12 +339,16 @@ pub(crate) fn build_drop_handler(
         if !paths.is_empty() {
             let bs_task = book_service.clone();
             spawn(async move {
-                let (ok_count, err_count) = tokio::task::spawn_blocking(move || {
+                let (ok_count, err_count, suggestion) = tokio::task::spawn_blocking(move || {
                     let mut ok = 0usize;
                     let mut err = 0usize;
+                    let mut last_book = None;
                     for path in paths {
                         match bs_task.import_book(&path) {
-                            Ok(_) => ok += 1,
+                            Ok(book) => {
+                                ok += 1;
+                                last_book = Some(book);
+                            }
                             Err(e) => {
                                 err += 1;
                                 tracing::error!(
@@ -349,11 +359,21 @@ pub(crate) fn build_drop_handler(
                             }
                         }
                     }
-                    (ok, err)
+                    let suggestion = if ok == 1 && err == 0 {
+                        last_book
+                            .as_ref()
+                            .and_then(|b| bs_task.suggest_series_for_book(b).ok().flatten())
+                    } else {
+                        None
+                    };
+                    (ok, err, suggestion)
                 })
                 .await
-                .unwrap_or((0, 1));
+                .unwrap_or((0, 1, None));
                 on_refresh.call(());
+                if let Some(s) = suggestion {
+                    pending_series_suggestion.set(Some(s));
+                }
                 let loc = *ui_locale.read();
                 if err_count == 0 {
                     app_actions::show_toast(

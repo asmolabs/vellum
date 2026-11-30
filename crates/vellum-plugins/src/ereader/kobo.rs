@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use vellum_domain::{
@@ -68,8 +68,8 @@ impl KoboSyncPlugin {
                     "namingTemplate",
                     "Gabarit de nommage des fichiers",
                     "string",
-                    Value::String(vellum_domain::DEFAULT_NAMING_TEMPLATE.to_string()),
-                    "Modèle utilisé pour nommer les dossiers et fichiers sur la liseuse (ex: {author}/{series}/T.{series_index:02} - {title})",
+                    Value::String("{author}/{bracket_title}".to_string()),
+                    "Modèle utilisé pour nommer les dossiers et fichiers sur la liseuse (ex: {author}/{bracket_title} ou {author}/{series}/T.{series_index:02} - {title})",
                 ),
             ],
         };
@@ -98,6 +98,66 @@ impl VellumPlugin for KoboSyncPlugin {
         } else {
             TestResult::error(
                 "Aucune liseuse Kobo détectée. Vérifiez la connexion USB ou spécifiez le point de montage.",
+            )
+        }
+    }
+}
+
+/// Normalizes a relative path key so macOS NFD filenames match NFC paths in `KoboReader.sqlite`.
+fn normalize_path_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.to_lowercase().chars() {
+        match ch {
+            'à' | 'â' | 'ä' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
+            'î' | 'ï' => out.push('i'),
+            'ô' | 'ö' => out.push('o'),
+            'ù' | 'û' | 'ü' => out.push('u'),
+            'ç' => out.push('c'),
+            '\u{0300}'..='\u{036F}' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Formats a book's display title with `[Series-02] Title` if it has a series
+/// and doesn't already start with `[`.
+fn format_kobo_bracket_title(book: &Book) -> String {
+    let title = book.title.trim();
+    if title.starts_with('[') {
+        return title.to_string();
+    }
+    if let Some(series) = book.series.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(idx) = book.series_index {
+            let idx_str = if idx.fract() == 0.0 {
+                format!("{:02}", idx as i64)
+            } else {
+                format!("{idx:04.1}")
+            };
+            return format!("[{series}-{idx_str}] {title}");
+        }
+        return format!("[{series}] {title}");
+    }
+    title.to_string()
+}
+
+/// Opens `KoboReader.sqlite` strictly read-only, falling back to `immutable=1` URI
+/// when macOS/FAT32 WAL/SHM locking returns `disk I/O error`.
+fn open_kobo_db_readonly(db_path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    match rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    {
+        Ok(conn) => Ok(conn),
+        Err(_) => {
+            let escaped = db_path
+                .to_string_lossy()
+                .replace('%', "%25")
+                .replace('#', "%23")
+                .replace('?', "%3F");
+            let uri = format!("file:{escaped}?immutable=1");
+            rusqlite::Connection::open_with_flags(
+                uri,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
         }
     }
@@ -145,12 +205,17 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
     }
 
     fn list_books(&self, mount_point: &Path) -> VellumResult<Vec<DeviceBookInfo>> {
+        let mut disk_books = Vec::new();
+        self.scan_directory(mount_point, mount_point, &mut disk_books)?;
+
+        let disk_keys: HashSet<String> = disk_books
+            .iter()
+            .map(|b| normalize_path_key(&b.relative_path.to_string_lossy()))
+            .collect();
+
         let db_path = mount_point.join(".kobo/KoboReader.sqlite");
         if db_path.exists() {
-            if let Ok(conn) = rusqlite::Connection::open_with_flags(
-                &db_path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            ) {
+            if let Ok(conn) = open_kobo_db_readonly(&db_path) {
                 let mut stmt = conn
                     .prepare(
                         "SELECT ContentID, Title, Attribution, ___PercentRead, MimeType 
@@ -173,21 +238,41 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                     })?;
 
                 let mut books = Vec::new();
+                let mut seen_keys = HashSet::new();
+
                 for r in rows.flatten() {
                     let (content_id, title, author, pct) = r;
-                    let file_path = PathBuf::from(&content_id);
+                    let (is_sideloaded, rel_str) =
+                        if let Some(rest) = content_id.strip_prefix("file:///mnt/onboard/") {
+                            (true, rest)
+                        } else if let Some(rest) = content_id.strip_prefix("/mnt/onboard/") {
+                            (true, rest)
+                        } else {
+                            (false, content_id.as_str())
+                        };
+
+                    let rel_key = normalize_path_key(rel_str);
+                    // Skip stale KoboReader.sqlite entries whose sideloaded file no longer exists on disk
+                    if is_sideloaded && !disk_keys.contains(&rel_key) {
+                        continue;
+                    }
+
+                    let file_path = PathBuf::from(rel_str);
                     let full_path = if file_path.is_absolute() {
                         file_path.clone()
                     } else {
                         mount_point.join(&file_path)
                     };
 
-                    let size = std::fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0);
-                    let ext = full_path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("epub")
-                        .to_string();
+                    let ext = if rel_str.to_lowercase().ends_with(".kepub.epub") {
+                        "kepub".to_string()
+                    } else {
+                        full_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("epub")
+                            .to_string()
+                    };
 
                     let clean_title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
                         full_path
@@ -197,6 +282,7 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                             .to_string()
                     });
 
+                    seen_keys.insert(rel_key);
                     books.push(DeviceBookInfo {
                         title: clean_title,
                         author: author.unwrap_or_else(|| "Auteur inconnu".to_string()),
@@ -206,32 +292,25 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                             .unwrap_or("book")
                             .to_string(),
                         relative_path: file_path,
-                        file_size: size,
+                        file_size: 0,
                         format: ext,
                         progress_percent: pct,
                     });
                 }
 
-                if !books.is_empty() {
-                    return Ok(books);
+                // Include files copied to disk that Kobo has not yet imported into KoboReader.sqlite
+                for disk_book in disk_books {
+                    let rel_key = normalize_path_key(&disk_book.relative_path.to_string_lossy());
+                    if !seen_keys.contains(&rel_key) {
+                        books.push(disk_book);
+                    }
                 }
+
+                return Ok(books);
             }
         }
 
-        // Fallback: directory filesystem scan
-        let mut books = Vec::new();
-        let target_dir = mount_point.join("Books");
-        let scan_roots = if target_dir.exists() {
-            vec![target_dir, mount_point.to_path_buf()]
-        } else {
-            vec![mount_point.to_path_buf()]
-        };
-
-        for root in scan_roots {
-            self.scan_directory(&root, mount_point, &mut books)?;
-        }
-
-        Ok(books)
+        Ok(disk_books)
     }
 
     fn export_book(
@@ -254,7 +333,9 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
         let template_str = config
             .get("namingTemplate")
             .and_then(|v| v.as_str())
-            .unwrap_or(vellum_domain::DEFAULT_NAMING_TEMPLATE);
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("{author}/{bracket_title}");
 
         let src_ext = source_file
             .extension()
@@ -262,8 +343,17 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             .unwrap_or("")
             .to_lowercase();
 
-        let is_kepub = export_fmt == "kepub" && src_ext == "epub";
-        let target_ext = if is_kepub { "kepub.epub" } else { &src_ext };
+        let is_kepub_convert = export_fmt == "kepub" && src_ext == "epub";
+        let already_kepub = src_ext == "kepub"
+            || source_file
+                .to_string_lossy()
+                .to_lowercase()
+                .ends_with(".kepub.epub");
+        let target_ext = if is_kepub_convert || already_kepub {
+            "kepub.epub"
+        } else {
+            &src_ext
+        };
 
         let relative_dest =
             vellum_domain::NamingTemplate::format_filename(book, template_str, target_ext);
@@ -277,8 +367,9 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             })?;
         }
 
-        if is_kepub {
-            kepubify::convert_epub_to_kepub(source_file, &dest_file)?;
+        if is_kepub_convert {
+            let display_title = format_kobo_bracket_title(book);
+            kepubify::convert_epub_to_kepub_with_title(source_file, &dest_file, Some(&display_title))?;
         } else {
             std::fs::copy(source_file, &dest_file).map_err(|e| {
                 VellumError::Plugin(format!("Erreur lors de la copie sur la Kobo: {e}"))
@@ -294,17 +385,14 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             return Ok(Vec::new());
         }
 
-        let conn = rusqlite::Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
+        let conn = open_kobo_db_readonly(&db_path)
+            .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
 
         let mut stmt = conn
             .prepare(
                 "SELECT Title, Attribution, ContentID, ___PercentRead, ReadStatus, DateLastRead 
                  FROM content 
-                 WHERE ContentType = 6 AND ___PercentRead > 0",
+                 WHERE ContentType = 6 AND (___PercentRead > 0 OR ReadStatus IN (1, 2))",
             )
             .map_err(|e| VellumError::Plugin(format!("Erreur SQL Kobo: {e}")))?;
 
@@ -329,12 +417,14 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                     .ok()
             });
 
+            let effective_pct = if status == 1 && pct <= 0.0 { 1.0 } else { pct };
+
             if let Some(t) = title {
                 list.push(DeviceReadingProgress {
                     book_title: t,
                     book_author: author,
                     file_path: content_id,
-                    progress_percent: pct,
+                    progress_percent: effective_pct,
                     last_read,
                     is_finished: status == 2 || pct >= 99.0,
                 });
@@ -350,11 +440,8 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             return Ok(Vec::new());
         }
 
-        let conn = rusqlite::Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
+        let conn = open_kobo_db_readonly(&db_path)
+            .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
 
         let mut stmt = conn
             .prepare(
@@ -421,6 +508,10 @@ impl KoboSyncPlugin {
                         let _ = self.scan_directory(&p, mount, out);
                     }
                 } else if p.is_file() {
+                    let file_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    if file_name.starts_with("._") {
+                        continue;
+                    }
                     let ext = p
                         .extension()
                         .and_then(|e| e.to_str())
@@ -428,7 +519,7 @@ impl KoboSyncPlugin {
                         .to_lowercase();
                     if matches!(
                         ext.as_str(),
-                        "epub" | "pdf" | "cbz" | "cbr" | "txt" | "mobi"
+                        "epub" | "kepub" | "pdf" | "cbz" | "cbr" | "txt" | "mobi"
                     ) {
                         let stem = p
                             .file_stem()

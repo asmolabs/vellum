@@ -12,12 +12,16 @@ pub fn normalize_string(input: &str) -> String {
 
     for ch in lower.chars() {
         match ch {
-            'à' | 'â' | 'ä' => clean.push('a'),
+            'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => clean.push('a'),
             'é' | 'è' | 'ê' | 'ë' => clean.push('e'),
-            'î' | 'ï' => clean.push('i'),
-            'ô' | 'ö' => clean.push('o'),
-            'ù' | 'û' | 'ü' => clean.push('u'),
-            'ç' => clean.push('c'),
+            'î' | 'ï' | 'í' | 'ì' => clean.push('i'),
+            'ô' | 'ö' | 'ó' | 'ò' | 'õ' | 'ø' | 'ō' => clean.push('o'),
+            'ù' | 'û' | 'ü' | 'ú' => clean.push('u'),
+            'ç' | 'ć' | 'č' => clean.push('c'),
+            'ñ' => clean.push('n'),
+            'ł' => clean.push('l'),
+            'š' | 'ś' => clean.push('s'),
+            'ž' | 'ź' | 'ż' => clean.push('z'),
             'œ' => {
                 clean.push('o');
                 clean.push('e');
@@ -26,6 +30,8 @@ pub fn normalize_string(input: &str) -> String {
                 clean.push('a');
                 clean.push('e');
             }
+            // Ignore Unicode combining diacritical marks (macOS NFD filenames) instead of splitting words
+            '\u{0300}'..='\u{036F}' => {}
             c if c.is_alphanumeric() => clean.push(c),
             _ => clean.push(' '),
         }

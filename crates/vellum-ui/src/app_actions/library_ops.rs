@@ -64,12 +64,14 @@ pub(super) fn build_library_handlers(
                         let mut err_count = 0usize;
                         let mut last_title = String::new();
                         let mut last_err = String::new();
+                        let mut last_book = None;
                         for path in paths {
                             tracing::info!("Importing file: {:?}", path);
                             match bs_cloned.import_book(&path) {
                                 Ok(book) => {
                                     ok_count += 1;
-                                    last_title = book.title;
+                                    last_title = book.title.clone();
+                                    last_book = Some(book);
                                 }
                                 Err(e) => {
                                     err_count += 1;
@@ -78,13 +80,24 @@ pub(super) fn build_library_handlers(
                                 }
                             }
                         }
-                        (ok_count, err_count, last_title, last_err)
+                        let suggestion = if ok_count == 1 && err_count == 0 {
+                            last_book
+                                .as_ref()
+                                .and_then(|b| bs_cloned.suggest_series_for_book(b).ok().flatten())
+                        } else {
+                            None
+                        };
+                        (ok_count, err_count, last_title, last_err, suggestion)
                     })
                     .await;
 
                     match res {
-                        Ok((ok_count, err_count, last_title, last_err)) => {
+                        Ok((ok_count, err_count, last_title, last_err, suggestion)) => {
                             on_refresh.call(());
+                            if let Some(s) = suggestion {
+                                let mut pending = ctx.pending_series_suggestion;
+                                pending.set(Some(s));
+                            }
                             if err_count == 0 && ok_count == 1 {
                                 show_toast(
                                     ctx.toast_msg,

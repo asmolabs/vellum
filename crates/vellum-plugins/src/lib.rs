@@ -48,6 +48,7 @@ pub fn built_in_converter_plugins() -> Vec<Arc<dyn BookConverterPlugin>> {
         Arc::new(converter::mobi_to_epub::MobiToEpubConverterPlugin::new()),
         Arc::new(converter::epub_to_pdf::EpubToPdfConverterPlugin::new()),
         Arc::new(converter::epub_to_kepub::EpubToKepubConverterPlugin::new()),
+        Arc::new(converter::epub_to_azw3::EpubToAzw3ConverterPlugin::new()),
     ]
 }
 
@@ -75,6 +76,7 @@ pub fn builtin_plugins() -> Vec<Arc<dyn VellumPlugin>> {
         Arc::new(converter::mobi_to_epub::MobiToEpubConverterPlugin::new()),
         Arc::new(converter::epub_to_pdf::EpubToPdfConverterPlugin::new()),
         Arc::new(converter::epub_to_kepub::EpubToKepubConverterPlugin::new()),
+        Arc::new(converter::epub_to_azw3::EpubToAzw3ConverterPlugin::new()),
         // Enrichers & Transformations
         Arc::new(enricher::GoogleBooksEnricherPlugin::new()),
         Arc::new(enricher::HardcoverEnricherPlugin::new()),

@@ -218,6 +218,14 @@ impl BookService {
             Default::default()
         };
 
+        let saved_title = super::apply_series_title_prefix(
+            &book.title,
+            book.series.as_deref(),
+            book.series_index,
+            false,
+        );
+        book.title = saved_title;
+
         let saved = self.book_repo.save(&book)?;
         let _ = self.ensure_book_thumbnail(&saved);
         if rule_outcome.should_polish {

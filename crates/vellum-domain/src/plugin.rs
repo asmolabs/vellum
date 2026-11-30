@@ -354,4 +354,30 @@ pub trait DeviceSyncPlugin: VellumPlugin {
     ) -> VellumResult<PathBuf>;
     fn get_reading_progress(&self, mount_point: &Path) -> VellumResult<Vec<DeviceReadingProgress>>;
     fn get_annotations(&self, mount_point: &Path) -> VellumResult<Vec<DeviceAnnotation>>;
+
+    /// Deletes a book file from the connected device given its `relative_path`.
+    fn delete_book(&self, mount_point: &Path, relative_path: &Path) -> VellumResult<()> {
+        if relative_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(crate::VellumError::Plugin(
+                "Chemin de suppression invalide (path traversal)".to_string(),
+            ));
+        }
+        let target = if relative_path.is_absolute() {
+            relative_path.to_path_buf()
+        } else {
+            mount_point.join(relative_path)
+        };
+        if target.exists() {
+            std::fs::remove_file(&target).map_err(|e| {
+                crate::VellumError::Plugin(format!(
+                    "Impossible de supprimer {}: {e}",
+                    target.display()
+                ))
+            })?;
+        }
+        Ok(())
+    }
 }

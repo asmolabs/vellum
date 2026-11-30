@@ -183,6 +183,8 @@ impl DeviceSyncPlugin for GenericSyncPlugin {
                     || name == "Macintosh HD"
                     || name == "Recovery"
                     || name.starts_with('.')
+                    || p.join(".kobo").exists()
+                    || p.join("documents/My Clippings.txt").exists()
                 {
                     continue;
                 }

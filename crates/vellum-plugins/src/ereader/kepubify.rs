@@ -10,6 +10,16 @@ use zip::{ZipArchive, ZipWriter};
 /// into paragraph elements (`<p>`), allowing the Kobo ACCESS rendering engine to handle
 /// per-chapter page numbering, micro-measurements, and instant bookmarking.
 pub fn convert_epub_to_kepub(input_epub: &Path, output_kepub: &Path) -> VellumResult<()> {
+    convert_epub_to_kepub_with_title(input_epub, output_kepub, None)
+}
+
+/// Converts an EPUB to KEPUB and optionally updates `<dc:title>` in the `.opf` manifest
+/// so the Kobo library displays the expected title (e.g. `[Series-07] Title`).
+pub fn convert_epub_to_kepub_with_title(
+    input_epub: &Path,
+    output_kepub: &Path,
+    override_title: Option<&str>,
+) -> VellumResult<()> {
     let file = File::open(input_epub)
         .map_err(|e| VellumError::Plugin(format!("Impossible d'ouvrir l'EPUB source: {e}")))?;
     let mut zip_in = ZipArchive::new(file)
@@ -67,6 +77,26 @@ pub fn convert_epub_to_kepub(input_epub: &Path, output_kepub: &Path) -> VellumRe
                 let _ = entry.read_to_end(&mut buf);
                 let _ = zip_out.write_all(&buf);
             }
+        } else if entry_name.to_lowercase().ends_with(".opf") {
+            let mut content = String::new();
+            if let (Some(new_title), Ok(_)) = (override_title, entry.read_to_string(&mut content)) {
+                let updated = replace_opf_dc_title(&content, new_title);
+                zip_out
+                    .write_all(updated.as_bytes())
+                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
+            } else if !content.is_empty() {
+                zip_out
+                    .write_all(content.as_bytes())
+                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
+            } else {
+                let mut buf = Vec::new();
+                entry
+                    .read_to_end(&mut buf)
+                    .map_err(|e| VellumError::Plugin(format!("Erreur lecture buffer: {e}")))?;
+                zip_out
+                    .write_all(&buf)
+                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture binaire: {e}")))?;
+            }
         } else {
             let mut buf = Vec::new();
             entry
@@ -92,6 +122,27 @@ pub fn convert_epub_to_kepub(input_epub: &Path, output_kepub: &Path) -> VellumRe
         .map_err(|e| VellumError::Plugin(format!("Impossible de copier le KEPUB final: {e}")))?;
 
     Ok(())
+}
+
+fn replace_opf_dc_title(opf: &str, new_title: &str) -> String {
+    let escaped = new_title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    if let Some(start) = opf.find("<dc:title") {
+        if let Some(gt_rel) = opf[start..].find('>') {
+            let content_start = start + gt_rel + 1;
+            if let Some(end_rel) = opf[content_start..].find("</dc:title>") {
+                let content_end = content_start + end_rel;
+                let mut out = String::with_capacity(opf.len() + escaped.len());
+                out.push_str(&opf[..content_start]);
+                out.push_str(&escaped);
+                out.push_str(&opf[content_end..]);
+                return out;
+            }
+        }
+    }
+    opf.to_string()
 }
 
 /// Injects `<span class="koboSpan" id="kobo.{chapter}.{span_idx}">...</span>` into paragraph tags

@@ -8,12 +8,14 @@ pub const DEFAULT_NAMING_TEMPLATE: &str =
 /// Supported tokens:
 /// - `{title}`
 /// - `{author}`
+/// - `{author_initial}` / `{author[0]}` (first letter of author, uppercase)
 /// - `{series}`
 /// - `{series_index}`
 /// - `{series_index:02}` (padded to 2 digits)
 /// - `{series_index:03}` (padded to 3 digits)
 /// - `{isbn}`
 /// - `{publisher}`
+/// - `{bracket_title}` (formats as `[Series-02] Title` or `[Series] Title` when series is present and title doesn't already start with `[`)
 /// - `{if_series:content}` (evaluated only if series is present and non-empty)
 pub struct NamingTemplate;
 
@@ -99,6 +101,12 @@ impl NamingTemplate {
             Self::sanitize_component(book.author.trim())
         };
 
+        let author_initial = author_val
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "I".to_string());
+
         let title_val = if book.title.trim().is_empty() {
             "SansTitre".to_string()
         } else {
@@ -116,8 +124,19 @@ impl NamingTemplate {
             .map(|s| Self::sanitize_component(s.trim()))
             .unwrap_or_default();
 
+        let bracket_title_val = if title_val.starts_with('[') || !has_series {
+            title_val.clone()
+        } else if !idx_02.is_empty() {
+            format!("[{series_val}-{idx_02}] {title_val}")
+        } else {
+            format!("[{series_val}] {title_val}")
+        };
+
         processed
+            .replace("{bracket_title}", &bracket_title_val)
             .replace("{title}", &title_val)
+            .replace("{author_initial}", &author_initial)
+            .replace("{author[0]}", &author_initial)
             .replace("{author}", &author_val)
             .replace("{series}", &series_val)
             .replace("{series_index:03}", &idx_03)

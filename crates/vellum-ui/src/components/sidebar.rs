@@ -376,6 +376,35 @@ pub fn Sidebar(
                             span { "{translate(locale, \"nav.statistics\")}" }
                         }
                     }
+                    if !connected_devices.is_empty() {
+                        {
+                            let dev_badge = connected_devices
+                                .first()
+                                .map(|d| match d.kind {
+                                    DeviceKind::Kobo => "Kobo",
+                                    DeviceKind::Kindle => "Kindle",
+                                    DeviceKind::Generic => "USB",
+                                })
+                                .unwrap_or("");
+                            rsx! {
+                                div {
+                                    class: if cur_view == ViewMode::DeviceManager { "nav-item active" } else { "nav-item" },
+                                    style: if cur_view == ViewMode::DeviceManager {
+                                        "color: #34d399; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.16);"
+                                    } else {
+                                        "color: #34d399; border: 1px solid rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.08);"
+                                    },
+                                    title: translate(locale, "header.device_manager_tooltip"),
+                                    onclick: move |_| on_open_device_manager.call(()),
+                                    span { style: "display: flex; align-items: center; gap: 8px;",
+                                        LucideIcon { kind: IconKind::BookOpen, size: 15 }
+                                        span { "{translate(locale, \"nav.ereader\")}" }
+                                    }
+                                    span { class: "nav-badge", style: "background: rgba(52, 211, 153, 0.2); color: #34d399;", "{dev_badge}" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

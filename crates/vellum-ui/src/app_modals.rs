@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
 use vellum_core::{
     translate, translate_fmt, CatalogExporter, CatalogFormat, CustomColumnService, Locale,
-    NewsService, SyncService,
+    NewsService, SeriesSuggestion, SyncService,
 };
 use vellum_domain::{
     Book, CloudSyncConfig, CustomColumnDefinition, CustomColumnType, PluginDescriptor,
@@ -20,7 +20,7 @@ use crate::components::{
     BracketSeriesModal, BulkConvertModal, BulkEditModal, BulkRegexModal, CalibreImportModal,
     CommandPalette, ContentSearchModal, DeviceManagerModal, EpubEditorModal, ImportRulesModal,
     LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal, ReadingStatsModal,
-    SettingsModal, TranslateModal, TranslationRequest,
+    SeriesSuggestionModal, SettingsModal, TranslateModal, TranslationRequest,
 };
 use crate::state::ReaderSession;
 
@@ -73,6 +73,7 @@ pub(crate) struct OverlayState {
     pub bracket_series_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
 }
@@ -489,6 +490,58 @@ pub(crate) fn render_app_overlays(
                 book_service: book_service.clone(),
                 on_close: move |_| st.bracket_series_open.set(false),
                 on_updated: move |_| hd.on_refresh.call(()),
+            }
+        }
+
+        // Single-Book Import Series Suggestion Modal
+        if let Some(ref suggestion) = *st.pending_series_suggestion.read() {
+            SeriesSuggestionModal {
+                locale: *st.ui_locale.read(),
+                book_service: book_service.clone(),
+                suggestion: suggestion.clone(),
+                on_close: move |_| st.pending_series_suggestion.set(None),
+                on_apply: {
+                    let bs = book_service.clone();
+                    move |(book_id, series, series_index, new_title): (
+                        String,
+                        String,
+                        Option<f64>,
+                        Option<String>,
+                    )| {
+                        let loc = *st.ui_locale.read();
+                        match bs.apply_series_suggestion(
+                            &book_id,
+                            &series,
+                            series_index,
+                            new_title.as_deref(),
+                        ) {
+                            Ok(updated) => {
+                                st.pending_series_suggestion.set(None);
+                                hd.on_refresh.call(());
+                                crate::app_actions::show_toast(
+                                    st.toast_msg,
+                                    translate_fmt(
+                                        loc,
+                                        "series_suggest.applied",
+                                        &[("series", &series), ("title", &updated.title)],
+                                    ),
+                                    true,
+                                );
+                            }
+                            Err(e) => {
+                                crate::app_actions::show_toast(
+                                    st.toast_msg,
+                                    translate_fmt(
+                                        loc,
+                                        "common.error",
+                                        &[("error", &e.to_string())],
+                                    ),
+                                    false,
+                                );
+                            }
+                        }
+                    }
+                },
             }
         }
 

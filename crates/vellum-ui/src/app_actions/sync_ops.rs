@@ -55,45 +55,96 @@ pub(super) fn build_sync_handlers(
         let ds = ctx.device_service.clone();
         move |(b_id, kind): (String, DeviceKind)| {
             let locale = *ctx.ui_locale.read();
-            match ds.export_book_to_device(&b_id, kind, None) {
-                Ok(_) => show_toast(
-                    ctx.toast_msg,
-                    translate_fmt(
-                        locale,
-                        "actions.device_exported",
-                        &[("device", &format!("{kind:?}"))],
-                    ),
-                    true,
+            show_toast(
+                ctx.toast_msg,
+                translate_fmt(
+                    locale,
+                    "actions.device_exporting",
+                    &[("device", &format!("{kind:?}"))],
                 ),
-                Err(e) => {
-                    tracing::error!("Device export error ({kind:?}): {e}");
-                    show_toast(
-                        ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                        false,
-                    );
+                true,
+            );
+            let ds_task = ds.clone();
+            let toast_msg = ctx.toast_msg;
+            spawn(async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    ds_task.export_book_to_device(&b_id, kind, None)
+                })
+                .await;
+                match res {
+                    Ok(Ok(_)) => show_toast(
+                        toast_msg,
+                        translate_fmt(
+                            locale,
+                            "actions.device_exported",
+                            &[("device", &format!("{kind:?}"))],
+                        ),
+                        true,
+                    ),
+                    Ok(Err(e)) => {
+                        tracing::error!("Device export error ({kind:?}): {e}");
+                        show_toast(
+                            toast_msg,
+                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            false,
+                        );
+                    }
+                    Err(e) => {
+                        tracing::error!("Device export join error ({kind:?}): {e}");
+                        show_toast(
+                            toast_msg,
+                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            false,
+                        );
+                    }
                 }
-            }
+            });
         }
     });
 
     let on_sync_device = EventHandler::new({
         let ds = ctx.device_service.clone();
         move |kind: DeviceKind| {
+            if *ctx.is_syncing.read() {
+                return;
+            }
             let locale = *ctx.ui_locale.read();
-            let _ = ds.sync_reading_progress(kind, None);
-            let _ = ds.import_books_from_device(kind, None);
-            on_refresh.call(());
-            ctx.connected_devices.set(ds.detect_connected_devices());
+            ctx.is_syncing.set(true);
             show_toast(
                 ctx.toast_msg,
                 translate_fmt(
                     locale,
-                    "actions.device_synced",
+                    "actions.device_syncing",
                     &[("device", &format!("{kind:?}"))],
                 ),
                 true,
             );
+            let ds_task = ds.clone();
+            let mut is_syncing = ctx.is_syncing;
+            let mut connected_devices = ctx.connected_devices;
+            let toast_msg = ctx.toast_msg;
+            spawn(async move {
+                let devs = tokio::task::spawn_blocking(move || {
+                    let _ = ds_task.sync_reading_progress(kind, None);
+                    let _ = ds_task.import_books_from_device(kind, None);
+                    ds_task.detect_connected_devices()
+                })
+                .await;
+                is_syncing.set(false);
+                if let Ok(list) = devs {
+                    connected_devices.set(list);
+                }
+                on_refresh.call(());
+                show_toast(
+                    toast_msg,
+                    translate_fmt(
+                        locale,
+                        "actions.device_synced",
+                        &[("device", &format!("{kind:?}"))],
+                    ),
+                    true,
+                );
+            });
         }
     });
 

@@ -14,9 +14,11 @@ pub fn BracketSeriesModal(
 ) -> Element {
     let mut is_scanning = use_signal(|| false);
     let mut is_applying = use_signal(|| false);
+    let mut is_renaming_all = use_signal(|| false);
     let mut scan_report = use_signal(|| None::<BracketSeriesScanReport>);
     let mut selected_ids = use_signal(HashSet::<String>::new);
     let mut success_count = use_signal(|| None::<usize>);
+    let mut renamed_count = use_signal(|| None::<usize>);
     let mut error_msg = use_signal(|| None::<String>);
 
     // Scan automatique au montage
@@ -109,6 +111,41 @@ pub fn BracketSeriesModal(
         }
     };
 
+    let rename_all_action = {
+        let bs = book_service.clone();
+        move |_| {
+            is_renaming_all.set(true);
+            error_msg.set(None);
+            renamed_count.set(None);
+            let bs_task = bs.clone();
+            spawn(async move {
+                let res =
+                    tokio::task::spawn_blocking(move || bs_task.rename_all_series_titles()).await;
+                is_renaming_all.set(false);
+                match res {
+                    Ok(Ok(count)) => {
+                        renamed_count.set(Some(count));
+                        on_updated.call(());
+                    }
+                    Ok(Err(e)) => {
+                        error_msg.set(Some(translate_fmt(
+                            locale,
+                            "common.error",
+                            &[("error", &e.to_string())],
+                        )));
+                    }
+                    Err(e) => {
+                        error_msg.set(Some(translate_fmt(
+                            locale,
+                            "common.async_error",
+                            &[("error", &e.to_string())],
+                        )));
+                    }
+                }
+            });
+        }
+    };
+
     let report_opt = scan_report.read();
     let sel_len = selected_ids.read().len();
 
@@ -151,6 +188,32 @@ pub fn BracketSeriesModal(
                             style: "font-size: 12px; padding: 4px 12px;",
                             onclick: move |_| on_close.call(()),
                             "{translate(locale, \"action.close\")}"
+                        }
+                    }
+                }
+
+                // Rename all series titles action bar & result
+                div { style: "display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; background: var(--bg-secondary); border: 1px solid var(--border-subtle);",
+                    div { style: "font-size: 12px; color: var(--text-muted);",
+                        if let Some(count) = *renamed_count.read() {
+                            span { style: "color: var(--accent-success, #22c55e); font-weight: 600;",
+                                "✅ {count} titre(s) de série renommé(s) dans toute la bibliothèque."
+                            }
+                        } else {
+                            span {
+                                "Applique le préfixe [Série-02] aux livres de la bibliothèque qui ont déjà une série mais pas encore ce préfixe."
+                            }
+                        }
+                    }
+                    button {
+                        class: "btn btn-secondary",
+                        style: "white-space: nowrap; font-size: 12px; padding: 6px 12px;",
+                        disabled: *is_renaming_all.read() || *is_applying.read(),
+                        onclick: rename_all_action,
+                        if *is_renaming_all.read() {
+                            "⏳ Renommage en cours…"
+                        } else {
+                            "🏷️ Renommer tous les titres de séries"
                         }
                     }
                 }

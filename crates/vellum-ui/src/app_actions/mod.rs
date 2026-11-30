@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
-use vellum_core::{DeviceService, Locale, MailService, SyncService};
+use vellum_core::{DeviceService, Locale, MailService, SeriesSuggestion, SyncService};
 use vellum_domain::{Book, DeviceKind, SmtpConfig};
 
 use crate::app_modals::OverlayHandlers;
@@ -52,6 +52,7 @@ pub(crate) struct AppActionContext {
     pub bracket_series_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub ui_locale: Signal<Locale>,
     pub toast_msg: Signal<Option<(String, bool)>>,
@@ -158,7 +159,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         PaletteAction::OpenContentSearch => ctx.content_search_open.set(true),
         PaletteAction::OpenBulkRegex => ctx.bulk_regex_open.set(true),
         PaletteAction::OpenBracketSeries => ctx.bracket_series_open.set(true),
-        PaletteAction::OpenDeviceManager => ctx.device_manager_open.set(true),
+        PaletteAction::OpenDeviceManager => ctx.view_mode.set(ViewMode::DeviceManager),
         PaletteAction::OpenImportRules => ctx.import_rules_open.set(true),
         PaletteAction::OpenWebCompanion => {
             crate::platform::open_url(&format!("http://localhost:{opds_port}"));

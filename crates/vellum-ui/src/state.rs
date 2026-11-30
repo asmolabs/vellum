@@ -12,6 +12,7 @@ pub enum ViewMode {
     Series,
     History,
     Annotations,
+    DeviceManager,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

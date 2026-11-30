@@ -35,6 +35,46 @@ pub struct BracketSeriesScanReport {
     pub candidates: Vec<BracketSeriesCandidate>,
 }
 
+/// Formate un titre avec son préfixe de série entre crochets (`[Série-02] Titre` ou `[Série] Titre`).
+/// Si `replace_existing` est vrai et que le titre commence déjà par `[...]`, l'ancien préfixe est remplacé.
+pub fn apply_series_title_prefix(
+    title: &str,
+    series: Option<&str>,
+    series_index: Option<f64>,
+    replace_existing: bool,
+) -> String {
+    let trimmed_title = title.trim();
+    let Some(series_name) = series.map(str::trim).filter(|s| !s.is_empty()) else {
+        return trimmed_title.to_string();
+    };
+
+    let base_title = if trimmed_title.starts_with('[') {
+        if !replace_existing {
+            return trimmed_title.to_string();
+        }
+        RE_INSIDE
+            .find(trimmed_title)
+            .map(|m| trimmed_title[m.end()..].trim_start())
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(trimmed_title)
+    } else {
+        trimmed_title
+    };
+
+    let prefix = if let Some(idx) = series_index {
+        let idx_str = if idx.fract() == 0.0 {
+            format!("{:02}", idx as i64)
+        } else {
+            format!("{idx:04.1}")
+        };
+        format!("[{series_name}-{idx_str}]")
+    } else {
+        format!("[{series_name}]")
+    };
+
+    format!("{prefix} {base_title}")
+}
+
 /// Analyse un titre de livre pour en extraire la série, le numéro de tome et la langue sans toucher au titre.
 pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<String>)> {
     let cap_inside = RE_INSIDE.captures(title.trim())?;
@@ -111,6 +151,48 @@ impl BookService {
             .collect();
         self.book_repo.update_series_batch(&updates)
     }
+
+    /// Renomme les titres de toute la bibliothèque pour tous les livres ayant une série
+    /// (`[Série-02] Titre` ou `[Série] Titre`), sans modifier ceux qui commencent déjà par `[...]`.
+    pub fn rename_all_series_titles(&self) -> VellumResult<usize> {
+        let all_books = self.book_repo.find_all()?;
+        let mut updated_count = 0usize;
+
+        for mut book in all_books {
+            let has_series = book
+                .series
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            if !has_series {
+                continue;
+            }
+
+            let new_title = apply_series_title_prefix(
+                &book.title,
+                book.series.as_deref(),
+                book.series_index,
+                false,
+            );
+            if new_title != book.title {
+                book.title = new_title;
+                let saved = self.book_repo.save(&book)?;
+                if let Some(ref sr) = self.sync_repo {
+                    let event = vellum_domain::SyncEvent::new(
+                        &self.client_id,
+                        vellum_domain::SyncAction::BookUpdated {
+                            book: saved.clone(),
+                            tags: saved.tags.clone(),
+                        },
+                    );
+                    let _ = sr.record_event(&event);
+                }
+                updated_count += 1;
+            }
+        }
+
+        Ok(updated_count)
+    }
 }
 
 #[cfg(test)]
@@ -139,5 +221,37 @@ mod tests {
 
         // Pas de crochets
         assert!(parse_bracket_series("Fondation").is_none());
+    }
+
+    #[test]
+    fn test_apply_series_title_prefix() {
+        assert_eq!(
+            apply_series_title_prefix("Dune Messiah", Some("Dune"), Some(2.0), false),
+            "[Dune-02] Dune Messiah"
+        );
+        assert_eq!(
+            apply_series_title_prefix("Wulfrik", Some("Warhammer"), None, false),
+            "[Warhammer] Wulfrik"
+        );
+        // On import (replace_existing = false), keep existing bracket prefix intact
+        assert_eq!(
+            apply_series_title_prefix(
+                "[Ben Hope-En-07] The Sacred Sword",
+                Some("Ben Hope"),
+                Some(7.0),
+                false
+            ),
+            "[Ben Hope-En-07] The Sacred Sword"
+        );
+        // On series/index change (replace_existing = true), replace old bracket prefix
+        assert_eq!(
+            apply_series_title_prefix("[Dune-01] Dune", Some("Dune"), Some(2.0), true),
+            "[Dune-02] Dune"
+        );
+        // No series: keep title unchanged
+        assert_eq!(
+            apply_series_title_prefix("Standalone", None, None, true),
+            "Standalone"
+        );
     }
 }

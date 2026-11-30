@@ -1100,7 +1100,7 @@ async fn test_web_companion_upload_and_metadata_edit() {
         .unwrap();
     assert_eq!(edit_res.status(), 200);
     let updated: vellum_core::opds_server::BookDto = edit_res.json().await.unwrap();
-    assert_eq!(updated.title, "Dune Messiah");
+    assert_eq!(updated.title, "[Dune-02] Dune Messiah");
     assert_eq!(updated.author, "Frank Herbert");
     assert_eq!(updated.series.as_deref(), Some("Dune"));
     assert_eq!(updated.series_index, Some(2.0));

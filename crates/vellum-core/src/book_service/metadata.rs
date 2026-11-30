@@ -23,6 +23,8 @@ impl BookService {
         let mut updated_list = Vec::new();
         for (idx, id) in book_ids.iter().enumerate() {
             if let Some(mut book) = self.book_repo.find_by_id(id)? {
+                let prev_series = book.series.clone();
+                let prev_series_index = book.series_index;
                 if let Some(a) = author {
                     if !a.trim().is_empty() {
                         book.author = a.trim().to_string();
@@ -38,6 +40,14 @@ impl BookService {
                 if auto_index_series && book.series.is_some() {
                     book.series_index = Some((idx + 1) as f64);
                 }
+                let series_changed =
+                    book.series != prev_series || book.series_index != prev_series_index;
+                book.title = super::apply_series_title_prefix(
+                    &book.title,
+                    book.series.as_deref(),
+                    book.series_index,
+                    series_changed,
+                );
                 for t in add_tags {
                     let clean = t.trim();
                     if !clean.is_empty() {
@@ -127,6 +137,8 @@ impl BookService {
                 Some(pd.trim().to_string())
             };
         }
+        let prev_series = book.series.clone();
+        let prev_series_index = book.series_index;
         if let Some(s) = req.series {
             book.series = if s.trim().is_empty() {
                 None
@@ -135,6 +147,13 @@ impl BookService {
             };
         }
         book.series_index = req.series_index;
+        let series_changed = book.series != prev_series || book.series_index != prev_series_index;
+        book.title = super::apply_series_title_prefix(
+            &book.title,
+            book.series.as_deref(),
+            book.series_index,
+            series_changed,
+        );
 
         book.tags.clear();
         for t_name in req.tag_names {

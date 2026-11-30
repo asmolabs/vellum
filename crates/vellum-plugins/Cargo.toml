@@ -23,6 +23,8 @@ dirs.workspace = true
 rusqlite.workspace = true
 chrono.workspace = true
 base64.workspace = true
+tokio.workspace = true
+nusb.workspace = true
 wasmi = "2.0"
 
 
