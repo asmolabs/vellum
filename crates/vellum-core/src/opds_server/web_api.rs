@@ -40,6 +40,8 @@ pub struct BookDto {
     pub publisher: Option<String>,
     pub publish_date: Option<String>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     pub tags: Vec<String>,
     pub formats: Vec<FormatDto>,
     pub has_cover: bool,
@@ -115,6 +117,7 @@ impl BookDto {
             publisher: b.publisher,
             publish_date: b.publish_date,
             description: b.description,
+            language: b.language,
             tags,
             formats,
             has_cover,
@@ -515,6 +518,22 @@ pub(super) async fn api_book_upload_handler(
         .filter(|s| !s.is_empty())
         .unwrap_or("book.epub");
     let safe_name = BookService::sanitize_filename(raw_name);
+    let ext_ok = std::path::Path::new(&safe_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "epub" | "kepub" | "pdf" | "cbz" | "cbr" | "mobi" | "azw3" | "txt" | "m4b" | "mp3"
+            )
+        });
+    if !ext_ok {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Unsupported file extension" })),
+        )
+            .into_response();
+    }
 
     let res = tokio::task::spawn_blocking(move || -> Result<Book, String> {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;

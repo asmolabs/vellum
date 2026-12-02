@@ -1,6 +1,6 @@
-use crate::db::Database;
+use crate::db::{Database, DbBackend};
+use mysql::prelude::Queryable as _;
 use rusqlite::params;
-use serde_json;
 use vellum_domain::{SyncAction, SyncEvent, VellumError, VellumResult};
 
 #[derive(Clone)]
@@ -14,7 +14,6 @@ impl SyncRepository {
     }
 
     pub fn record_event(&self, event: &SyncEvent) -> VellumResult<()> {
-        let conn = self.db.lock()?;
         let action_type = match &event.action {
             SyncAction::BookCreated { .. } => "BOOK_CREATED",
             SyncAction::BookUpdated { .. } => "BOOK_UPDATED",
@@ -23,47 +22,109 @@ impl SyncRepository {
         };
         let payload = serde_json::to_string(&event.action).map_err(VellumError::Json)?;
 
-        conn.execute(
-            "INSERT INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
-            params![
-                event.id,
-                event.client_id,
-                event.timestamp,
-                action_type,
-                payload
-            ],
-        )
-        .map_err(|e| VellumError::Database(e.to_string()))?;
-
+        match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                conn.execute(
+                    "INSERT INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                    params![
+                        event.id,
+                        event.client_id,
+                        event.timestamp,
+                        action_type,
+                        payload
+                    ],
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                client
+                    .execute(
+                        "INSERT INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                         VALUES ($1, $2, $3, $4, $5, NULL)",
+                        &[
+                            &event.id,
+                            &event.client_id,
+                            &event.timestamp,
+                            &action_type,
+                            &payload,
+                        ],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.exec_drop(
+                    "INSERT INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                     VALUES (?, ?, ?, ?, ?, NULL)",
+                    (
+                        &event.id,
+                        &event.client_id,
+                        &event.timestamp,
+                        action_type,
+                        &payload,
+                    ),
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+        }
         Ok(())
     }
 
     pub fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
-        let conn = self.db.lock()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, client_id, timestamp, payload
-                 FROM sync_events
-                 WHERE synced_at IS NULL
-                 ORDER BY timestamp ASC",
-            )
-            .map_err(|e| VellumError::Database(e.to_string()))?;
+        let raw_rows: Vec<(String, String, String, String)> = match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, client_id, timestamp, payload
+                         FROM sync_events
+                         WHERE synced_at IS NULL
+                         ORDER BY timestamp ASC",
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r.map_err(|e| VellumError::Database(e.to_string()))?);
+                }
+                out
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                let rows = client
+                    .query(
+                        "SELECT id, client_id, timestamp, payload
+                         FROM sync_events
+                         WHERE synced_at IS NULL
+                         ORDER BY timestamp ASC",
+                        &[],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                rows.into_iter()
+                    .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+                    .collect()
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.query(
+                    "SELECT id, client_id, timestamp, payload
+                     FROM sync_events
+                     WHERE synced_at IS NULL
+                     ORDER BY timestamp ASC",
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?
+            }
+        };
 
-        let rows = stmt
-            .query_map([], |row| {
-                let id: String = row.get(0)?;
-                let client_id: String = row.get(1)?;
-                let timestamp: String = row.get(2)?;
-                let payload_str: String = row.get(3)?;
-                Ok((id, client_id, timestamp, payload_str))
-            })
-            .map_err(|e| VellumError::Database(e.to_string()))?;
-
-        let mut events = Vec::new();
-        for r in rows {
-            let (id, client_id, timestamp, payload_str) =
-                r.map_err(|e| VellumError::Database(e.to_string()))?;
+        let mut events = Vec::with_capacity(raw_rows.len());
+        for (id, client_id, timestamp, payload_str) in raw_rows {
             let action: SyncAction =
                 serde_json::from_str(&payload_str).map_err(VellumError::Json)?;
             events.push(SyncEvent {
@@ -73,75 +134,180 @@ impl SyncRepository {
                 action,
             });
         }
-
         Ok(events)
     }
 
     pub fn count_unsynced_events(&self) -> VellumResult<usize> {
-        let conn = self.db.lock()?;
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| VellumError::Database(e.to_string()))?;
-        Ok(count as usize)
+        let count: i64 = match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                conn.query_row(
+                    "SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                client
+                    .query_one(
+                        "SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL",
+                        &[],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?
+                    .get(0)
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.query_first("SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL")
+                    .map_err(|e| VellumError::Database(e.to_string()))?
+                    .unwrap_or(0)
+            }
+        };
+        Ok(count.max(0) as usize)
     }
 
     pub fn mark_events_synced(&self, ids: &[String], synced_at: &str) -> VellumResult<()> {
         if ids.is_empty() {
             return Ok(());
         }
-        let conn = self.db.lock()?;
-        let mut stmt = conn
-            .prepare("UPDATE sync_events SET synced_at = ?1 WHERE id = ?2")
-            .map_err(|e| VellumError::Database(e.to_string()))?;
-
-        for id in ids {
-            stmt.execute(params![synced_at, id])
-                .map_err(|e| VellumError::Database(e.to_string()))?;
+        match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                let mut stmt = conn
+                    .prepare("UPDATE sync_events SET synced_at = ?1 WHERE id = ?2")
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                for id in ids {
+                    stmt.execute(params![synced_at, id])
+                        .map_err(|e| VellumError::Database(e.to_string()))?;
+                }
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                let mut tx = client
+                    .transaction()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                for id in ids {
+                    tx.execute(
+                        "UPDATE sync_events SET synced_at = $1 WHERE id = $2",
+                        &[&synced_at, &id],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                }
+                tx.commit()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                for id in ids {
+                    conn.exec_drop(
+                        "UPDATE sync_events SET synced_at = ? WHERE id = ?",
+                        (synced_at, id),
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                }
+            }
         }
-
         Ok(())
     }
 
     pub fn is_delta_applied(&self, filename: &str) -> VellumResult<bool> {
-        let conn = self.db.lock()?;
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM applied_deltas WHERE filename = ?1",
-                params![filename],
-                |row| row.get(0),
-            )
-            .map_err(|e| VellumError::Database(e.to_string()))?;
+        let count: i64 = match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                conn.query_row(
+                    "SELECT COUNT(*) FROM applied_deltas WHERE filename = ?1",
+                    params![filename],
+                    |row| row.get(0),
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                client
+                    .query_one(
+                        "SELECT COUNT(*) FROM applied_deltas WHERE filename = $1",
+                        &[&filename],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?
+                    .get(0)
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.exec_first(
+                    "SELECT COUNT(*) FROM applied_deltas WHERE filename = ?",
+                    (filename,),
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?
+                .unwrap_or(0)
+            }
+        };
         Ok(count > 0)
     }
 
     pub fn mark_delta_applied(&self, filename: &str, client_id: &str) -> VellumResult<()> {
-        let conn = self.db.lock()?;
         let now = chrono::Utc::now().to_rfc3339();
-        conn.execute(
-            "INSERT OR IGNORE INTO applied_deltas (filename, client_id, applied_at)
-             VALUES (?1, ?2, ?3)",
-            params![filename, client_id, now],
-        )
-        .map_err(|e| VellumError::Database(e.to_string()))?;
+        match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                conn.execute(
+                    "INSERT OR IGNORE INTO applied_deltas (filename, client_id, applied_at)
+                     VALUES (?1, ?2, ?3)",
+                    params![filename, client_id, now],
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                client
+                    .execute(
+                        "INSERT INTO applied_deltas (filename, client_id, applied_at)
+                         VALUES ($1, $2, $3)
+                         ON CONFLICT (filename) DO NOTHING",
+                        &[&filename, &client_id, &now],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.exec_drop(
+                    "INSERT IGNORE INTO applied_deltas (filename, client_id, applied_at)
+                     VALUES (?, ?, ?)",
+                    (filename, client_id, &now),
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+        }
         Ok(())
     }
 
     pub fn get_applied_deltas(&self) -> VellumResult<Vec<String>> {
-        let conn = self.db.lock()?;
-        let mut stmt = conn
-            .prepare("SELECT filename FROM applied_deltas")
-            .map_err(|e| VellumError::Database(e.to_string()))?;
-
-        let rows = stmt
-            .query_map([], |row| row.get(0))
-            .map_err(|e| VellumError::Database(e.to_string()))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| VellumError::Database(e.to_string()))?;
-
-        Ok(rows)
+        match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.lock()?;
+                let mut stmt = conn
+                    .prepare("SELECT filename FROM applied_deltas")
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                let rows = stmt
+                    .query_map([], |row| row.get(0))
+                    .map_err(|e| VellumError::Database(e.to_string()))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                Ok(rows)
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                let rows = client
+                    .query("SELECT filename FROM applied_deltas", &[])
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                Ok(rows.into_iter().map(|r| r.get(0)).collect())
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.query("SELECT filename FROM applied_deltas")
+                    .map_err(|e| VellumError::Database(e.to_string()))
+            }
+        }
     }
 }

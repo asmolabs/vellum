@@ -30,7 +30,9 @@ async fn main() {
         let lib_path = arg_value(&args, "--library-dir")
             .map(PathBuf::from)
             .unwrap_or_else(|| data_path.join("library"));
+        let prev_db_url = cfg.database_url.clone();
         cfg = AppConfig::with_dirs(data_path, lib_path);
+        cfg.database_url = prev_db_url;
     } else if let Some(lib_dir) = arg_value(&args, "--library-dir") {
         cfg.library_path = PathBuf::from(lib_dir);
     }

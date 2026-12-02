@@ -203,6 +203,7 @@ impl BookFormatPlugin for MobiFormatPlugin {
             series: None,
             series_index: None,
             description,
+            language: None,
             tags,
             cover_data,
             cover_ext,

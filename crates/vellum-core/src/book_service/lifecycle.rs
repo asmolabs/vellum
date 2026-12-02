@@ -202,6 +202,15 @@ impl BookService {
         );
         book.add_format(format);
 
+        let enriched_lang = enriched
+            .get("language")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .or(meta.language);
+        book.language = super::detect_book_language(&book, enriched_lang.as_deref());
+
         let rules = self.get_import_rules();
         let rule_outcome = if !rules.is_empty() {
             let fname = book

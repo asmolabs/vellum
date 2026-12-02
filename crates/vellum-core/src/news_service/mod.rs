@@ -13,11 +13,77 @@ use crate::mail_service::MailService;
 
 pub const DEFAULT_NEWS_RECIPES_PARAM_KEY: &str = "news_recipes";
 
+fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
+/// Valide qu'une URL de flux RSS/Atom est HTTP(S) publique (anti-SSRF).
+pub fn validate_public_http_url(raw: &str) -> VellumResult<url::Url> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|e| VellumError::InvalidArgument(format!("URL flux invalide: {e}")))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(VellumError::InvalidArgument(format!(
+                "Schéma URL non autorisé: {other}"
+            )));
+        }
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| VellumError::InvalidArgument("Hôte URL manquant".to_string()))?;
+    let host_lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if host_lower == "localhost"
+        || host_lower.ends_with(".localhost")
+        || host_lower.ends_with(".local")
+        || host_lower.ends_with(".internal")
+    {
+        return Err(VellumError::InvalidArgument(format!(
+            "Hôte privé/interne interdit: {host}"
+        )));
+    }
+    if let Ok(ip) = host_lower.parse::<std::net::IpAddr>() {
+        if is_disallowed_ip(ip) {
+            return Err(VellumError::InvalidArgument(format!(
+                "Adresse IP privée/réservée interdite: {ip}"
+            )));
+        }
+    }
+    Ok(parsed)
+}
+
 fn shared_async_http_client() -> VellumResult<&'static reqwest::Client> {
     static ASYNC_CLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
+        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 3 {
+                return attempt.error("Trop de redirections HTTP");
+            }
+            if let Err(e) = validate_public_http_url(attempt.url().as_str()) {
+                return attempt.error(e.to_string());
+            }
+            attempt.follow()
+        });
         reqwest::Client::builder()
             .user_agent("Mozilla/5.0 (compatible; VellumNewsEngine/1.0; +https://vellum.local)")
             .timeout(std::time::Duration::from_secs(12))
+            .redirect(redirect_policy)
             .build()
             .map_err(|e| format!("Erreur client HTTP: {e}"))
     });
@@ -32,6 +98,7 @@ pub struct NewsService {
     book_service: BookService,
     param_repo: ParamRepository,
     mail_service: Option<Arc<MailService>>,
+    allow_local_feeds: bool,
 }
 
 impl PartialEq for NewsService {
@@ -50,7 +117,13 @@ impl NewsService {
             book_service,
             param_repo,
             mail_service,
+            allow_local_feeds: false,
         }
+    }
+
+    pub fn with_allow_local_feeds(mut self, allow: bool) -> Self {
+        self.allow_local_feeds = allow;
+        self
     }
 
     /// Returns the list of configured news recipes, providing default ones if empty
@@ -138,9 +211,15 @@ impl NewsService {
         feed: &NewsFeedConfig,
         max_articles: usize,
     ) -> VellumResult<Vec<NewsArticle>> {
+        let valid_url = if self.allow_local_feeds {
+            url::Url::parse(feed.url.trim())
+                .map_err(|e| VellumError::InvalidArgument(format!("URL flux invalide: {e}")))?
+        } else {
+            validate_public_http_url(&feed.url)?
+        };
         let client = shared_async_http_client()?;
 
-        let response = client.get(&feed.url).send().await.map_err(|e| {
+        let response = client.get(valid_url).send().await.map_err(|e| {
             VellumError::Plugin(format!("Échec téléchargement flux '{}': {e}", feed.name))
         })?;
 
@@ -380,5 +459,15 @@ mod tests {
         assert!(!clean.contains("onerror"));
         assert!(!clean.contains("javascript:"));
         assert!(!clean.contains("onload"));
+    }
+
+    #[test]
+    fn test_ssrf_url_validation_blocks_private_and_local_targets() {
+        assert!(validate_public_http_url("http://127.0.0.1:8080/api").is_err());
+        assert!(validate_public_http_url("http://169.254.169.254/latest/meta-data/").is_err());
+        assert!(validate_public_http_url("http://10.0.0.5/rss").is_err());
+        assert!(validate_public_http_url("http://localhost:5432/").is_err());
+        assert!(validate_public_http_url("file:///etc/passwd").is_err());
+        assert!(validate_public_http_url("https://news.ycombinator.com/rss").is_ok());
     }
 }

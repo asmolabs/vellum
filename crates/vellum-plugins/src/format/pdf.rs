@@ -71,6 +71,7 @@ impl BookFormatPlugin for PdfFormatPlugin {
             series: None,
             series_index: None,
             description,
+            language: None,
             tags: vec!["PDF".to_string()],
             cover_data: None,
             cover_ext: Some(".jpg".to_string()),

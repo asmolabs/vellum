@@ -1,4 +1,6 @@
-use crate::db::Database;
+use crate::book_repo_mysql;
+use crate::book_repo_pg;
+use crate::db::{Database, DbBackend};
 use rusqlite::{params, Connection, OptionalExtension};
 use vellum_domain::{Book, BookFormat, ContentSearchHit, Tag, VellumError, VellumResult};
 
@@ -36,6 +38,17 @@ impl BookRepository {
     }
 
     pub fn save(&self, book: &Book) -> VellumResult<Book> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::save(&mut client, book);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::save(&mut conn, book);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction()
@@ -45,8 +58,8 @@ impl BookRepository {
             "INSERT INTO books (
                 id, title, author, publisher, publish_date, isbn, series, series_index, description, cover_path,
                 added_at, current_chapter_index, total_chapters, progress_percent,
-                last_read_at, is_finished, rating
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                last_read_at, is_finished, rating, language
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 author = excluded.author,
@@ -63,7 +76,8 @@ impl BookRepository {
                 progress_percent = excluded.progress_percent,
                 last_read_at = excluded.last_read_at,
                 is_finished = excluded.is_finished,
-                rating = excluded.rating",
+                rating = excluded.rating,
+                language = excluded.language",
             params![
                 book.id,
                 book.title,
@@ -82,6 +96,7 @@ impl BookRepository {
                 book.last_read_at,
                 if book.is_finished { 1 } else { 0 },
                 book.rating,
+                book.language,
             ],
         )
         .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -135,6 +150,17 @@ impl BookRepository {
         if books.is_empty() {
             return Ok(());
         }
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::save_batch(&mut client, books);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::save_batch(&mut conn, books);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction()
@@ -144,8 +170,8 @@ impl BookRepository {
                 "INSERT INTO books (
                     id, title, author, publisher, publish_date, isbn, series, series_index, description, cover_path,
                     added_at, current_chapter_index, total_chapters, progress_percent,
-                    last_read_at, is_finished, rating
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                    last_read_at, is_finished, rating, language
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                 ON CONFLICT(id) DO UPDATE SET
                     title = excluded.title,
                     author = excluded.author,
@@ -162,7 +188,8 @@ impl BookRepository {
                     progress_percent = excluded.progress_percent,
                     last_read_at = excluded.last_read_at,
                     is_finished = excluded.is_finished,
-                    rating = excluded.rating",
+                    rating = excluded.rating,
+                    language = excluded.language",
             ).map_err(|e| VellumError::Database(e.to_string()))?;
 
             let mut del_fmt = tx.prepare_cached("DELETE FROM book_formats WHERE book_id = ?1")
@@ -198,6 +225,7 @@ impl BookRepository {
                     book.last_read_at,
                     if book.is_finished { 1 } else { 0 },
                     book.rating,
+                    book.language,
                 ]).map_err(|e| VellumError::Database(e.to_string()))?;
 
                 del_fmt.execute(params![book.id])
@@ -229,6 +257,17 @@ impl BookRepository {
     }
 
     pub fn find_by_id(&self, id: &str) -> VellumResult<Option<Book>> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::find_by_id(&mut client, id);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::find_by_id(&mut conn, id);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         Self::load_book_by_id(&conn, id)
     }
@@ -242,6 +281,17 @@ impl BookRepository {
         search: Option<&str>,
         tag_name: Option<&str>,
     ) -> VellumResult<Vec<Book>> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::search_books(&mut client, search, tag_name);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::search_books(&mut conn, search, tag_name);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         let search_pattern = search
             .map(str::trim)
@@ -288,6 +338,9 @@ impl BookRepository {
 
     /// Recherche plein texte via SQLite FTS5 (insensible aux accents, triée par pertinence BM25).
     pub fn search_fts(&self, query: &str, tag_name: Option<&str>) -> VellumResult<Vec<Book>> {
+        if !matches!(self.db.backend(), DbBackend::Sqlite(_)) {
+            return self.search_books(Some(query), tag_name);
+        }
         let Some(fts_expr) = to_fts_match_expr(query) else {
             return self.search_books(None, tag_name);
         };
@@ -318,6 +371,17 @@ impl BookRepository {
     }
 
     pub fn count(&self) -> VellumResult<usize> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::count(&mut client);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::count(&mut conn);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM books", [], |row| row.get(0))
@@ -326,6 +390,17 @@ impl BookRepository {
     }
 
     pub fn delete(&self, id: &str) -> VellumResult<()> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::delete(&mut client, id);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::delete(&mut conn, id);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         conn.execute("DELETE FROM book_formats WHERE book_id = ?1", params![id])
             .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -337,6 +412,17 @@ impl BookRepository {
     }
 
     pub fn delete_all(&self) -> VellumResult<()> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::delete_all(&mut client);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::delete_all(&mut conn);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         conn.execute_batch(
             "DELETE FROM book_formats;
@@ -349,6 +435,17 @@ impl BookRepository {
     }
 
     pub fn list_all_series(&self) -> VellumResult<Vec<(String, usize)>> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::list_all_series(&mut client);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::list_all_series(&mut conn);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let conn = self.db.lock()?;
         let mut stmt = conn
             .prepare(
@@ -377,6 +474,17 @@ impl BookRepository {
         if updates.is_empty() {
             return Ok(0);
         }
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::update_series_batch(&mut client, updates);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::update_series_batch(&mut conn, updates);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction()
@@ -397,6 +505,68 @@ impl BookRepository {
         Ok(count)
     }
 
+    /// Met à jour en masse la langue de livres existants.
+    pub fn update_language_batch(&self, updates: &[(String, Option<String>)]) -> VellumResult<usize> {
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::update_language_batch(&mut client, updates);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::update_language_batch(&mut conn, updates);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| VellumError::Database(e.to_string()))?;
+        let count = {
+            let mut stmt = tx
+                .prepare_cached("UPDATE books SET language = ?1 WHERE id = ?2")
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            let mut updated = 0;
+            for (id, lang) in updates {
+                updated += stmt
+                    .execute(params![lang, id])
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            updated
+        };
+        tx.commit().map_err(|e| VellumError::Database(e.to_string()))?;
+        Ok(count)
+    }
+
+    fn row_to_book(row: &rusqlite::Row<'_>) -> rusqlite::Result<Book> {
+        let is_fin: i32 = row.get::<_, Option<i32>>(15)?.unwrap_or(0);
+        Ok(Book {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            author: row.get(2)?,
+            publisher: row.get(3)?,
+            publish_date: row.get(4)?,
+            isbn: row.get(5)?,
+            series: row.get(6)?,
+            series_index: row.get(7)?,
+            description: row.get(8)?,
+            cover_path: row.get(9)?,
+            added_at: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+            current_chapter_index: row.get::<_, Option<i32>>(11)?.unwrap_or(0),
+            total_chapters: row.get::<_, Option<i32>>(12)?.unwrap_or(0),
+            progress_percent: row.get::<_, Option<f64>>(13)?.unwrap_or(0.0),
+            last_read_at: row.get(14)?,
+            is_finished: is_fin != 0,
+            rating: row.get(16)?,
+            language: row.get(17)?,
+            formats: Vec::new(),
+            tags: Vec::new(),
+        })
+    }
+
     fn load_books_by_ids_batch(conn: &Connection, ids: &[String]) -> VellumResult<Vec<Book>> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -415,34 +585,13 @@ impl BookRepository {
             let query = format!(
                 "SELECT id, title, author, publisher, publish_date, isbn, series, series_index, description, cover_path,
                         added_at, current_chapter_index, total_chapters, progress_percent,
-                        last_read_at, is_finished, rating
+                        last_read_at, is_finished, rating, language
                  FROM books WHERE id IN ({placeholders})"
             );
             let mut stmt = conn.prepare(&query).map_err(|e| VellumError::Database(e.to_string()))?;
-            let rows = stmt.query_map(rusqlite::params_from_iter(chunk), |row| {
-                let is_fin: i32 = row.get::<_, Option<i32>>(15)?.unwrap_or(0);
-                Ok(Book {
-                    id: row.get(0)?,
-                    title: row.get(1)?,
-                    author: row.get(2)?,
-                    publisher: row.get(3)?,
-                    publish_date: row.get(4)?,
-                    isbn: row.get(5)?,
-                    series: row.get(6)?,
-                    series_index: row.get(7)?,
-                    description: row.get(8)?,
-                    cover_path: row.get(9)?,
-                    added_at: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
-                    current_chapter_index: row.get::<_, Option<i32>>(11)?.unwrap_or(0),
-                    total_chapters: row.get::<_, Option<i32>>(12)?.unwrap_or(0),
-                    progress_percent: row.get::<_, Option<f64>>(13)?.unwrap_or(0.0),
-                    last_read_at: row.get(14)?,
-                    is_finished: is_fin != 0,
-                    rating: row.get(16)?,
-                    formats: Vec::new(),
-                    tags: Vec::new(),
-                })
-            }).map_err(|e| VellumError::Database(e.to_string()))?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(chunk), Self::row_to_book)
+                .map_err(|e| VellumError::Database(e.to_string()))?;
 
             for r in rows {
                 let b = r.map_err(|e| VellumError::Database(e.to_string()))?;
@@ -508,33 +657,10 @@ impl BookRepository {
             .query_row(
                 "SELECT id, title, author, publisher, publish_date, isbn, series, series_index, description, cover_path,
                         added_at, current_chapter_index, total_chapters, progress_percent,
-                        last_read_at, is_finished, rating
+                        last_read_at, is_finished, rating, language
                  FROM books WHERE id = ?1",
                 params![id],
-                |row| {
-                    let is_fin: i32 = row.get::<_, Option<i32>>(15)?.unwrap_or(0);
-                    Ok(Book {
-                        id: row.get(0)?,
-                        title: row.get(1)?,
-                        author: row.get(2)?,
-                        publisher: row.get(3)?,
-                        publish_date: row.get(4)?,
-                        isbn: row.get(5)?,
-                        series: row.get(6)?,
-                        series_index: row.get(7)?,
-                        description: row.get(8)?,
-                        cover_path: row.get(9)?,
-                        added_at: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
-                        current_chapter_index: row.get::<_, Option<i32>>(11)?.unwrap_or(0),
-                        total_chapters: row.get::<_, Option<i32>>(12)?.unwrap_or(0),
-                        progress_percent: row.get::<_, Option<f64>>(13)?.unwrap_or(0.0),
-                        last_read_at: row.get(14)?,
-                        is_finished: is_fin != 0,
-                        rating: row.get(16)?,
-                        formats: Vec::new(),
-                        tags: Vec::new(),
-                    })
-                },
+                Self::row_to_book,
             )
             .optional()
             .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -587,6 +713,17 @@ impl BookRepository {
         book_id: &str,
         chapters: &[(usize, String, String)],
     ) -> VellumResult<()> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::replace_book_content(&mut client, book_id, chapters);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::replace_book_content(&mut conn, book_id, chapters);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction()
@@ -623,6 +760,17 @@ impl BookRepository {
         query: &str,
         limit: usize,
     ) -> VellumResult<Vec<ContentSearchHit>> {
+        match self.db.backend() {
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                return book_repo_pg::search_book_content(&mut client, query, limit);
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                return book_repo_mysql::search_book_content(&mut conn, query, limit);
+            }
+            DbBackend::Sqlite(_) => {}
+        }
         let Some(fts_expr) = to_fts_match_expr(query) else {
             return Ok(Vec::new());
         };

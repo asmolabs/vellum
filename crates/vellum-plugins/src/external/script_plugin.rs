@@ -233,6 +233,10 @@ impl BookFormatPlugin for ExternalScriptPlugin {
                 .get("description")
                 .and_then(|v| v.as_str())
                 .map(String::from),
+            language: parsed
+                .get("language")
+                .and_then(|v| v.as_str())
+                .map(String::from),
             tags: Vec::new(),
             cover_data: None,
             cover_ext: None,

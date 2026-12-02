@@ -543,7 +543,8 @@ async fn test_news_recipe_generation_and_library_import() {
 
     let param_repo =
         vellum_storage::ParamRepository::new(vellum_storage::Database::open_in_memory().unwrap());
-    let news_service = vellum_core::NewsService::new(book_service.clone(), param_repo, None);
+    let news_service = vellum_core::NewsService::new(book_service.clone(), param_repo, None)
+        .with_allow_local_feeds(true);
 
     let mut recipe = vellum_domain::NewsRecipe::new("custom-tech", "Echo Tech");
     recipe.feeds.push(vellum_domain::NewsFeedConfig::new(

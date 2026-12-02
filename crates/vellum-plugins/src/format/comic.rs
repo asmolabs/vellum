@@ -162,6 +162,7 @@ impl BookFormatPlugin for ComicFormatPlugin {
             series: series_name,
             series_index: series_idx,
             description,
+            language: None,
             tags,
             cover_data,
             cover_ext,

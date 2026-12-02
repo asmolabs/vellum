@@ -25,6 +25,7 @@ pub enum PaletteAction {
     OpenContentSearch,
     OpenBulkRegex,
     OpenBracketSeries,
+    DetectLanguages,
     OpenImportRules,
     OpenDeviceManager,
     OpenWebCompanion,
@@ -149,6 +150,11 @@ pub fn CommandPalette(
             translate(locale, "tools.bracket_series"),
             PaletteAction::OpenBracketSeries,
             "série saga crochets extraire déduire tomes brackets",
+        ),
+        (
+            translate(locale, "tools.detect_languages"),
+            PaletteAction::DetectLanguages,
+            "langue langues drapeau flag detect language fr en",
         ),
         (
             translate(locale, "device_manager.title"),

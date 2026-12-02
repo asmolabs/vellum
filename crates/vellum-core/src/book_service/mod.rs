@@ -5,6 +5,7 @@ mod bulk_regex;
 mod conversion;
 mod epub_and_audit;
 mod formats_progress;
+mod language;
 mod lifecycle;
 mod metadata;
 pub mod thumbnails;
@@ -14,6 +15,11 @@ pub use bracket_series::{
 };
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
 pub use conversion::BulkConvertReport;
+pub use language::{
+    detect_book_language, detect_language_from_text, detect_series_language,
+    effective_book_language, language_flag, language_flag_and_name, normalize_language_code,
+    LanguageScanReport,
+};
 pub use thumbnails::{
     ensure_thumbnail_for_cover, generate_webp_thumbnail, thumbnail_path_for_book,
 };
@@ -69,6 +75,7 @@ pub struct BookService {
     pub(super) param_repo: ParamRepository,
     pub(super) tag_repo: TagRepository,
     pub(super) sync_repo: Option<SyncRepository>,
+    pub(super) remote_client: Option<crate::RemoteServerClient>,
     pub(super) client_id: String,
     pub(super) metadata_service: MetadataService,
     pub(super) plugin_service: PluginService,
@@ -97,6 +104,7 @@ impl BookService {
             param_repo,
             tag_repo,
             sync_repo: None,
+            remote_client: None,
             client_id: "default-client".to_string(),
             metadata_service,
             plugin_service,
@@ -115,6 +123,41 @@ impl BookService {
         self.sync_repo = Some(sync_repo);
         self.client_id = client_id.into();
         self
+    }
+
+    pub fn with_remote_client(mut self, client: crate::RemoteServerClient) -> Self {
+        self.remote_client = Some(client);
+        self
+    }
+
+    pub fn remote_client(&self) -> Option<&crate::RemoteServerClient> {
+        self.remote_client.as_ref()
+    }
+
+    /// Résout le chemin local d'un format, et le télécharge depuis le serveur distant si configuré et absent localement.
+    pub fn ensure_format_file(
+        &self,
+        book_id: &str,
+        fmt: &vellum_domain::BookFormat,
+    ) -> PathBuf {
+        let rel = Path::new(&fmt.filepath);
+        if rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        }) {
+            return self.library_path.join(Self::sanitize_filename(&fmt.filename));
+        }
+        let abs_path = self.library_path.join(rel);
+        if !abs_path.exists() {
+            if let Some(ref client) = self.remote_client {
+                let _ = client.download_book_format(book_id, &fmt.format, &abs_path);
+            }
+        }
+        abs_path
     }
 
     pub fn library_path(&self) -> &Path {

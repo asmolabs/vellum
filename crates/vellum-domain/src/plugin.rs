@@ -149,6 +149,8 @@ pub struct ExtractedMetadata {
     pub series: Option<String>,
     pub series_index: Option<f64>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     pub tags: Vec<String>,
     pub cover_data: Option<Vec<u8>>,
     pub cover_ext: Option<String>,

@@ -34,6 +34,7 @@ pub mod opds_server;
 pub mod plugin_service;
 pub mod reader_provider;
 pub mod reader_store;
+pub mod remote_client;
 pub mod search_query;
 pub mod secret_store;
 pub mod sync_service;
@@ -43,12 +44,14 @@ pub mod web_companion_assets;
 
 pub use app_services::{
     define_passage_with_ai, init_services, init_services_headless, init_services_with_options,
-    scan_and_index_library, AppServices,
+    scan_and_index_library, test_database_connection, AppServices,
 };
 pub use book_service::{
+    detect_book_language, detect_language_from_text, detect_series_language,
+    effective_book_language, language_flag, language_flag_and_name, normalize_language_code,
     parse_bracket_series, BookService, BracketSeriesCandidate, BracketSeriesScanReport,
     BulkConvertReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo,
-    RegexTargetField, TranslateBookRequest, UpdateMetadataRequest,
+    LanguageScanReport, RegexTargetField, TranslateBookRequest, UpdateMetadataRequest,
 };
 pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};
@@ -69,6 +72,7 @@ pub use opds_server::OpdsServer;
 pub use plugin_service::PluginService;
 pub use reader_provider::{BookContentProvider, ReaderContent, ReaderSection};
 pub use reader_store::*;
+pub use remote_client::RemoteServerClient;
 pub use search_query::SearchQuery;
 pub use secret_store::SecretStore;
 pub use sync_service::{

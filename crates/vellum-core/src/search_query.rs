@@ -8,6 +8,7 @@ pub enum SearchToken {
     Tag(String, bool),
     Format(String, bool),
     Status(String, bool),
+    Language(String, bool),
     Text(String, bool),
 }
 
@@ -75,6 +76,20 @@ impl SearchToken {
                     }
                     _ => true,
                 };
+                if *negated {
+                    !m
+                } else {
+                    m
+                }
+            }
+            SearchToken::Language(val, negated) => {
+                let norm_q = crate::normalize_language_code(val).unwrap_or_else(|| val.clone());
+                let m = book
+                    .language
+                    .as_deref()
+                    .and_then(crate::normalize_language_code)
+                    .map(|l| l == norm_q)
+                    .unwrap_or(false);
                 if *negated {
                     !m
                 } else {
@@ -174,6 +189,7 @@ fn parse_single_token(s: &str, negated: bool) -> Option<SearchToken> {
             "tag" | "tags" | "genre" => Some(SearchToken::Tag(clean_val, negated)),
             "format" | "fmt" => Some(SearchToken::Format(clean_val, negated)),
             "status" | "statut" => Some(SearchToken::Status(clean_val, negated)),
+            "language" | "lang" | "langue" => Some(SearchToken::Language(clean_val, negated)),
             _ => Some(SearchToken::Text(s.to_lowercase(), negated)),
         }
     } else {

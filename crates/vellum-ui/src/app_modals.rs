@@ -329,6 +329,36 @@ pub(crate) fn render_app_overlays(
                 on_disconnect_gdrive: hd.on_disconnect_gdrive,
                 on_save_smtp: hd.on_save_smtp,
                 on_test_smtp: hd.on_test_smtp,
+                on_upload_to_server: {
+                    let bs = book_service.clone();
+                    move |(url, tok): (String, String)| {
+                        let bs_task = bs.clone();
+                        let mut toast = st.toast_msg;
+                        spawn(async move {
+                            let res = tokio::task::spawn_blocking(move || {
+                                let client = vellum_core::RemoteServerClient::new(&url, Some(tok))?;
+                                client.upload_local_library(&bs_task)
+                            })
+                            .await;
+                            match res {
+                                Ok(Ok((uploaded, skipped))) => {
+                                    toast.set(Some((
+                                        format!(
+                                            "Envoi vers le serveur terminé : {uploaded} livre(s) envoyé(s), {skipped} ignoré(s)."
+                                        ),
+                                        true,
+                                    )));
+                                }
+                                Ok(Err(e)) => {
+                                    toast.set(Some((format!("Erreur upload serveur : {e}"), false)));
+                                }
+                                Err(e) => {
+                                    toast.set(Some((format!("Erreur tâche : {e}"), false)));
+                                }
+                            }
+                        });
+                    }
+                },
                 on_close: move |_| st.settings_open.set(false),
             }
         }

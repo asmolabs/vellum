@@ -51,14 +51,36 @@ impl OpdsServer {
     ) -> Router {
         let shared = Arc::new(book_service);
         let expected_token = Arc::new(auth_token.filter(|t| !t.trim().is_empty()));
-        let cors = CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
-            .allow_headers([
-                CONTENT_TYPE,
-                AUTHORIZATION,
-                HeaderName::from_static("x-vellum-user"),
-            ]);
+        let cors_origins: Option<Vec<HeaderValue>> = std::env::var("VELLUM_CORS_ORIGINS")
+            .ok()
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .filter_map(|s| HeaderValue::from_str(s).ok())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| !v.is_empty());
+
+        let cors = if let Some(origins) = cors_origins {
+            CorsLayer::new()
+                .allow_origin(origins)
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
+                .allow_headers([
+                    CONTENT_TYPE,
+                    AUTHORIZATION,
+                    HeaderName::from_static("x-vellum-user"),
+                ])
+        } else {
+            CorsLayer::new()
+                .allow_origin(Any)
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
+                .allow_headers([
+                    CONTENT_TYPE,
+                    AUTHORIZATION,
+                    HeaderName::from_static("x-vellum-user"),
+                ])
+        };
 
         let protected = Router::new()
             // 1. Web Companion & Mobile Reader UI
@@ -178,6 +200,17 @@ impl OpdsServer {
         auth_token: Option<String>,
     ) -> VellumResult<()> {
         let ip: IpAddr = host.parse().unwrap_or_else(|_| IpAddr::from([0, 0, 0, 0]));
+        if auth_token
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+            && !ip.is_loopback()
+        {
+            tracing::warn!(
+                "Sécurité: le serveur HTTP écoute sur {} sans VELLUM_OPDS_TOKEN défini.",
+                ip
+            );
+        }
         let app = Self::router_with_services(book_service, sync_service, auth_token);
         let addr = SocketAddr::new(ip, port);
         let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -220,25 +253,40 @@ where
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 async fn auth_and_security_headers(
     State(expected_token): State<Arc<Option<String>>>,
     req: Request,
     next: Next,
 ) -> Response {
     if let Some(ref token) = *expected_token {
+        let token_bytes = token.as_bytes();
         let header_ok = req
             .headers()
             .get(AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.strip_prefix("Bearer "))
-            .is_some_and(|t| t == token);
+            .is_some_and(|t| constant_time_eq(t.as_bytes(), token_bytes));
 
         let query_ok = req.uri().query().is_some_and(|q| {
-            q.split('&')
-                .any(|pair| pair.strip_prefix("token=").is_some_and(|t| t == token))
+            q.split('&').any(|pair| {
+                pair.strip_prefix("token=")
+                    .is_some_and(|t| constant_time_eq(t.as_bytes(), token_bytes))
+            })
         });
 
         if !header_ok && !query_ok {
+            tracing::warn!(uri = %req.uri(), "Unauthorized HTTP request");
             return (
                 StatusCode::UNAUTHORIZED,
                 [(
@@ -260,6 +308,12 @@ async fn auth_and_security_headers(
     headers.insert(
         axum::http::header::X_FRAME_OPTIONS,
         HeaderValue::from_static("SAMEORIGIN"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
+        ),
     );
     resp
 }

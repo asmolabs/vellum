@@ -17,6 +17,8 @@ pub fn LibraryToolbar(
     mut selected_series: Signal<Option<String>>,
     mut selected_tag: Signal<Option<String>>,
     mut format_filter: Signal<Option<String>>,
+    mut language_filter: Signal<Option<String>>,
+    available_languages: Vec<String>,
     mut min_rating: Signal<Option<i32>>,
     mut collapse_series: Signal<bool>,
     on_shuffle: EventHandler<()>,
@@ -37,6 +39,7 @@ pub fn LibraryToolbar(
     let cur_filter = *current_filter.read();
     let cur_query = search_query.read().clone();
     let cur_fmt = format_filter.read().clone();
+    let cur_lang = language_filter.read().clone();
     let cur_rating = *min_rating.read();
     let is_collapsed = *collapse_series.read();
     let count_str = filtered_count.to_string();
@@ -57,6 +60,7 @@ pub fn LibraryToolbar(
         + usize::from(selected_series.read().is_some())
         + usize::from(selected_tag.read().is_some())
         + usize::from(cur_fmt.is_some())
+        + usize::from(cur_lang.is_some())
         + usize::from(cur_rating.is_some());
 
     rsx! {
@@ -93,6 +97,28 @@ pub fn LibraryToolbar(
                                     style: "background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px;",
                                     onclick: move |_| selected_tag.set(None),
                                     "✕"
+                                }
+                            }
+                        }
+                        if let Some(ref lang_code) = cur_lang {
+                            {
+                                let label = if lang_code == "unknown" {
+                                    "🏳️ Inconnue".to_string()
+                                } else if let Some((flag, name)) = vellum_core::language_flag_and_name(lang_code) {
+                                    format!("{flag} {name}")
+                                } else {
+                                    format!("🌐 {}", lang_code.to_uppercase())
+                                };
+                                rsx! {
+                                    div {
+                                        style: "display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.4); font-size: 12px; color: #6ee7b7;",
+                                        span { "{label}" }
+                                        button {
+                                            style: "background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px;",
+                                            onclick: move |_| language_filter.set(None),
+                                            "✕"
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -240,6 +266,54 @@ pub fn LibraryToolbar(
                                 }
                             }
 
+                            // Langue
+                            div {
+                                div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
+                                    "Langue"
+                                }
+                                div { style: "display: flex; flex-wrap: wrap; gap: 5px;",
+                                    button {
+                                        style: if cur_lang.is_none() {
+                                            "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                        } else {
+                                            "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                        },
+                                        onclick: move |_| language_filter.set(None),
+                                        "Toutes"
+                                    }
+                                    for code in available_languages.iter() {
+                                        {
+                                            let is_on = cur_lang.as_deref() == Some(code.as_str());
+                                            let code_click = code.clone();
+                                            let (flag, lang_name) = vellum_core::language_flag_and_name(code)
+                                                .unwrap_or(("🌐", code.as_str()));
+                                            let short_code = code.to_uppercase();
+                                            rsx! {
+                                                button {
+                                                    title: "{lang_name}",
+                                                    style: if is_on {
+                                                        "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                                    } else {
+                                                        "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                                    },
+                                                    onclick: move |_| language_filter.set(Some(code_click.clone())),
+                                                    "{flag} {short_code}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                    button {
+                                        style: if cur_lang.as_deref() == Some("unknown") {
+                                            "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                        } else {
+                                            "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                        },
+                                        onclick: move |_| language_filter.set(Some("unknown".to_string())),
+                                        "Inconnue"
+                                    }
+                                }
+                            }
+
                             // Note minimale
                             div {
                                 div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
@@ -279,6 +353,7 @@ pub fn LibraryToolbar(
                                             selected_series.set(None);
                                             selected_tag.set(None);
                                             format_filter.set(None);
+                                            language_filter.set(None);
                                             min_rating.set(None);
                                             filter_open.set(false);
                                         },

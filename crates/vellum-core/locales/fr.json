@@ -672,6 +672,7 @@
   "settings.font_normal": "Normal",
   "settings.font_large": "Grand",
   "tools.bracket_series": "Recréer les séries depuis [Série-Tome]",
+  "tools.detect_languages": "Détecter les langues des livres",
   "tools.bracket_series_desc": "Détecte automatiquement les séries et numéros de tomes entre crochets sans modifier vos titres.",
   "tools.bracket_series_scan": "Analyser la bibliothèque",
   "tools.bracket_series_scanning": "Analyse en cours...",

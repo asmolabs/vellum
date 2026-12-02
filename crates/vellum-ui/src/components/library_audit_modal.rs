@@ -16,12 +16,27 @@ pub fn LibraryAuditModal(
     on_close: EventHandler<()>,
     on_updated: EventHandler<()>,
 ) -> Element {
-    let audit_report = use_signal(|| book_service.audit_library().ok());
+    let mut audit_report = use_signal(|| None::<vellum_domain::LibraryHealthReport>);
+    let mut is_loading = use_signal(|| true);
     let mut active_tab = use_signal(|| AuditTab::Duplicates);
     let is_processing = use_signal(|| false);
     let notification = use_signal(|| None::<(String, bool)>);
     let enriching_id = use_signal(|| None::<String>);
     let ignored_pairs = use_signal(std::collections::HashSet::<(String, String)>::new);
+
+    {
+        let bs_init = book_service.clone();
+        use_effect(move || {
+            let bs_task = bs_init.clone();
+            spawn(async move {
+                let res = tokio::task::spawn_blocking(move || bs_task.audit_library()).await;
+                if let Ok(Ok(rep)) = res {
+                    audit_report.set(Some(rep));
+                }
+                is_loading.set(false);
+            });
+        });
+    }
 
     let bs = book_service.clone();
 
@@ -127,20 +142,39 @@ pub fn LibraryAuditModal(
         let bs = bs.clone();
         let mut rep = audit_report;
         let mut notif = notification;
-        move |_| match bs.audit_library() {
-            Ok(new_rep) => {
-                rep.set(Some(new_rep));
-                notif.set(Some((
-                    translate(locale, "audit.refreshed").to_string(),
-                    true,
-                )));
-            }
-            Err(e) => {
-                notif.set(Some((
-                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                    false,
-                )));
-            }
+        let mut loading = is_loading;
+        move |_| {
+            loading.set(true);
+            let bs_task = bs.clone();
+            spawn(async move {
+                let res = tokio::task::spawn_blocking(move || bs_task.audit_library()).await;
+                loading.set(false);
+                match res {
+                    Ok(Ok(new_rep)) => {
+                        rep.set(Some(new_rep));
+                        notif.set(Some((
+                            translate(locale, "audit.refreshed").to_string(),
+                            true,
+                        )));
+                    }
+                    Ok(Err(e)) => {
+                        notif.set(Some((
+                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            false,
+                        )));
+                    }
+                    Err(e) => {
+                        notif.set(Some((
+                            translate_fmt(
+                                locale,
+                                "common.async_error",
+                                &[("error", &e.to_string())],
+                            ),
+                            false,
+                        )));
+                    }
+                }
+            });
         }
     };
 
@@ -192,7 +226,11 @@ pub fn LibraryAuditModal(
                     }
                 }
 
-                if let Some(report) = report_opt {
+                if *is_loading.read() && report_opt.is_none() {
+                    div { style: "padding: 48px 24px; text-align: center; color: var(--text-muted); font-size: 13px;",
+                        "Analyse de la bibliothèque en cours..."
+                    }
+                } else if let Some(report) = report_opt {
                     // Global Score Banner
                     {
                         let score = report.overall_score;

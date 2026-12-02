@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 vellum-domain.workspace = true
 rusqlite.workspace = true
+postgres.workspace = true
+mysql.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

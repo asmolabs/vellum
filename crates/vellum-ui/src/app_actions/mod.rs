@@ -77,6 +77,7 @@ pub(crate) struct AppActions {
     pub on_sync_cloud: EventHandler<()>,
     pub on_send_to_kindle: EventHandler<Book>,
     pub on_open_web_companion: EventHandler<()>,
+    pub on_detect_languages: EventHandler<()>,
     pub overlay_handlers: OverlayHandlers,
 }
 
@@ -111,6 +112,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
     let on_import_calibre = lib.on_import_calibre;
     let on_sync_now = sync.on_sync_now;
     let opds_port = ctx.opds_port;
+    let bs_for_palette = ctx.book_service.clone();
     let on_palette_action = EventHandler::new(move |act: PaletteAction| match act {
         PaletteAction::SelectBook(b) => ctx.selected_book.set(Some(b)),
         PaletteAction::ReadBook(b) => on_read.call(b),
@@ -158,6 +160,38 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         PaletteAction::OpenContentSearch => ctx.content_search_open.set(true),
         PaletteAction::OpenBulkRegex => ctx.bulk_regex_open.set(true),
         PaletteAction::OpenBracketSeries => ctx.bracket_series_open.set(true),
+        PaletteAction::DetectLanguages => {
+            let bs_task = bs_for_palette.clone();
+            let mut books_sig = ctx.books;
+            let toast = ctx.toast_msg;
+            spawn(async move {
+                match tokio::task::spawn_blocking(move || {
+                    let report = bs_task.detect_and_update_languages(true)?;
+                    let refreshed = bs_task.get_books(None, None).unwrap_or_default();
+                    Ok::<_, vellum_domain::VellumError>((report, refreshed))
+                })
+                .await
+                {
+                    Ok(Ok((report, refreshed))) => {
+                        books_sig.set(refreshed);
+                        show_toast(
+                            toast,
+                            format!(
+                                "Langues détectées : {} ({} mis à jour)",
+                                report.detected_count, report.updated_count
+                            ),
+                            true,
+                        );
+                    }
+                    Ok(Err(e)) => {
+                        show_toast(toast, format!("Erreur détection langues : {e}"), false);
+                    }
+                    Err(e) => {
+                        show_toast(toast, format!("Erreur tâche : {e}"), false);
+                    }
+                }
+            });
+        }
         PaletteAction::OpenDeviceManager => ctx.device_manager_open.set(true),
         PaletteAction::OpenImportRules => ctx.import_rules_open.set(true),
         PaletteAction::OpenWebCompanion => {
@@ -169,6 +203,10 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
 
     let on_open_web_companion = EventHandler::new(move |_| {
         crate::platform::open_url(&format!("http://localhost:{opds_port}"));
+    });
+
+    let on_detect_languages = EventHandler::new(move |_| {
+        on_palette_action.call(PaletteAction::DetectLanguages);
     });
 
     let overlay_handlers = OverlayHandlers {
@@ -214,6 +252,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         on_sync_cloud: on_sync_now,
         on_send_to_kindle: sync.on_send_to_kindle,
         on_open_web_companion,
+        on_detect_languages,
         overlay_handlers,
     }
 }

@@ -39,6 +39,7 @@ pub fn Sidebar(
     on_open_import_rules: EventHandler<()>,
     on_open_bulk_regex: EventHandler<()>,
     on_open_bracket_series: EventHandler<()>,
+    on_detect_languages: EventHandler<()>,
     on_open_device_manager: EventHandler<()>,
     on_open_news: EventHandler<()>,
     on_open_web_companion: EventHandler<()>,
@@ -719,6 +720,15 @@ pub fn Sidebar(
                             },
                             span { "📚" }
                             span { "{translate(locale, \"tools.bracket_series\")}" }
+                        }
+                        button {
+                            class: "tools-menu-item",
+                            onclick: move |_| {
+                                tools_open.set(false);
+                                on_detect_languages.call(());
+                            },
+                            span { "🏳️" }
+                            span { "{translate(locale, \"tools.detect_languages\")}" }
                         }
                         button {
                             class: "tools-menu-item",

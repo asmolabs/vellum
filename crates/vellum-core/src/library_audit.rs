@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use vellum_domain::{
     Book, DuplicatePair, IncompleteBookIssue, LibraryHealthReport, MissingFileIssue,
@@ -182,53 +183,76 @@ pub fn token_set_ratio(s1: &str, s2: &str) -> f64 {
     levenshtein_ratio(&str_inter, &combined_full).max(match_ratio * 0.9)
 }
 
-/// Calcule la similarité entre deux livres.
-/// Renvoie (score_entre_0_et_1, raison).
-pub fn compute_similarity(b1: &Book, b2: &Book) -> (f64, String) {
+struct BookAuditKey {
+    clean_isbn: Option<String>,
+    norm_title: String,
+    raw_title: String,
+    norm_author: String,
+}
+
+impl BookAuditKey {
+    fn from_book(b: &Book) -> Self {
+        let clean_isbn = b.isbn.as_deref().and_then(|isbn| {
+            let clean: String = isbn.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            if clean.len() >= 10 {
+                Some(clean)
+            } else {
+                None
+            }
+        });
+        Self {
+            clean_isbn,
+            norm_title: normalize_string(&b.title),
+            raw_title: b.title.trim().to_lowercase(),
+            norm_author: normalize_string(&b.author),
+        }
+    }
+}
+
+fn compute_similarity_with_keys(
+    b1: &Book,
+    k1: &BookAuditKey,
+    b2: &Book,
+    k2: &BookAuditKey,
+) -> (f64, String) {
     if b1.id == b2.id {
         return (0.0, String::new());
     }
 
-    // 1. Détection stricte par ISBN si renseigné des deux côtés
-    if let (Some(isbn1), Some(isbn2)) = (&b1.isbn, &b2.isbn) {
-        let clean1: String = isbn1
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect();
-        let clean2: String = isbn2
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect();
-        if clean1.len() >= 10 && clean1 == clean2 {
+    if let (Some(clean1), Some(clean2)) = (&k1.clean_isbn, &k2.clean_isbn) {
+        if clean1 == clean2 {
             return (1.0, "Code ISBN strictement identique".to_string());
         }
     }
 
-    // 2. Normalisation du titre et de l'auteur
-    let t1 = normalize_string(&b1.title);
-    let t2 = normalize_string(&b2.title);
+    let t1 = &k1.norm_title;
+    let t2 = &k2.norm_title;
+    let raw_t1 = &k1.raw_title;
+    let raw_t2 = &k2.raw_title;
 
-    let a1 = normalize_string(&b1.author);
-    let a2 = normalize_string(&b2.author);
-
-    // Titres originaux normalisés
-    let raw_t1 = b1.title.trim().to_lowercase();
-    let raw_t2 = b2.title.trim().to_lowercase();
-
-    // Ratios sur les titres
-    let title_ratio = levenshtein_ratio(&t1, &t2)
-        .max(token_sort_ratio(&t1, &t2))
-        .max(token_set_ratio(&t1, &t2))
-        .max(levenshtein_ratio(&raw_t1, &raw_t2));
-
-    // Ratios sur les auteurs
-    let author_ratio = if a1.is_empty() || a2.is_empty() {
-        0.5
+    let title_ratio = if (t1 == t2 && !t1.is_empty()) || (raw_t1 == raw_t2 && !raw_t1.is_empty()) {
+        1.0
     } else {
-        levenshtein_ratio(&a1, &a2).max(token_sort_ratio(&a1, &a2))
+        levenshtein_ratio(t1, t2)
+            .max(token_sort_ratio(t1, t2))
+            .max(token_set_ratio(t1, t2))
+            .max(levenshtein_ratio(raw_t1, raw_t2))
     };
 
-    // Cas 1 : Titres et auteurs très proches
+    if title_ratio < 0.85 {
+        return (0.0, String::new());
+    }
+
+    let a1 = &k1.norm_author;
+    let a2 = &k2.norm_author;
+    let author_ratio = if a1.is_empty() || a2.is_empty() {
+        0.5
+    } else if a1 == a2 {
+        1.0
+    } else {
+        levenshtein_ratio(a1, a2).max(token_sort_ratio(a1, a2))
+    };
+
     if title_ratio >= 0.85 && author_ratio >= 0.65 {
         let combined = title_ratio * 0.7 + author_ratio * 0.3;
         let pct = (combined * 100.0).round();
@@ -238,7 +262,6 @@ pub fn compute_similarity(b1: &Book, b2: &Book) -> (f64, String) {
         );
     }
 
-    // Cas 2 : Titres identiques à 95%+ même si auteur imprécis
     if title_ratio >= 0.94 {
         let combined = title_ratio * 0.85 + author_ratio * 0.15;
         let pct = (combined * 100.0).round();
@@ -246,6 +269,14 @@ pub fn compute_similarity(b1: &Book, b2: &Book) -> (f64, String) {
     }
 
     (0.0, String::new())
+}
+
+/// Calcule la similarité entre deux livres.
+/// Renvoie (score_entre_0_et_1, raison).
+pub fn compute_similarity(b1: &Book, b2: &Book) -> (f64, String) {
+    let k1 = BookAuditKey::from_book(b1);
+    let k2 = BookAuditKey::from_book(b2);
+    compute_similarity_with_keys(b1, &k1, b2, &k2)
 }
 
 /// Vérifie si l'auteur est considéré comme manquant ou générique
@@ -269,22 +300,77 @@ pub fn audit_library(books: &[Book], library_path: &Path) -> LibraryHealthReport
     let mut incomplete_issues = Vec::new();
     let mut missing_file_issues = Vec::new();
 
-    // 1. Détection des doublons (paires uniques)
-    for i in 0..books.len() {
-        for j in (i + 1)..books.len() {
-            let b1 = &books[i];
-            let b2 = &books[j];
+    // 1. Détection des doublons par indexation en buckets (évite le O(N²) sur 10k+ livres)
+    let keys: Vec<BookAuditKey> = books.iter().map(BookAuditKey::from_book).collect();
+    let mut isbn_buckets: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut exact_title_buckets: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut token_buckets: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut author_buckets: HashMap<&str, Vec<usize>> = HashMap::new();
 
-            let (score, reason) = compute_similarity(b1, b2);
-            if score >= 0.80 {
-                duplicate_pairs.push(DuplicatePair {
-                    primary_book: b1.clone(),
-                    duplicate_book: b2.clone(),
-                    similarity_score: score,
-                    reason,
-                });
+    for (idx, k) in keys.iter().enumerate() {
+        if let Some(ref isbn) = k.clean_isbn {
+            isbn_buckets.entry(isbn.as_str()).or_default().push(idx);
+        }
+        if !k.norm_title.is_empty() {
+            exact_title_buckets
+                .entry(k.norm_title.as_str())
+                .or_default()
+                .push(idx);
+            for tok in k.norm_title.split_whitespace() {
+                if tok.len() >= 3 {
+                    token_buckets.entry(tok).or_default().push(idx);
+                }
+            }
+        } else if !k.raw_title.is_empty() {
+            exact_title_buckets
+                .entry(k.raw_title.as_str())
+                .or_default()
+                .push(idx);
+        }
+        if !k.norm_author.is_empty() {
+            author_buckets
+                .entry(k.norm_author.as_str())
+                .or_default()
+                .push(idx);
+        }
+    }
+
+    let mut seen_pairs: HashSet<(usize, usize)> = HashSet::new();
+    let mut check_bucket = |bucket: &[usize], max_size: usize| {
+        if bucket.len() < 2 || bucket.len() > max_size {
+            return;
+        }
+        for a in 0..bucket.len() {
+            for b in (a + 1)..bucket.len() {
+                let i = bucket[a].min(bucket[b]);
+                let j = bucket[a].max(bucket[b]);
+                if seen_pairs.insert((i, j)) {
+                    let (score, reason) =
+                        compute_similarity_with_keys(&books[i], &keys[i], &books[j], &keys[j]);
+                    if score >= 0.80 {
+                        duplicate_pairs.push(DuplicatePair {
+                            primary_book: books[i].clone(),
+                            duplicate_book: books[j].clone(),
+                            similarity_score: score,
+                            reason,
+                        });
+                    }
+                }
             }
         }
+    };
+
+    for bucket in isbn_buckets.values() {
+        check_bucket(bucket, usize::MAX);
+    }
+    for bucket in exact_title_buckets.values() {
+        check_bucket(bucket, usize::MAX);
+    }
+    for bucket in author_buckets.values() {
+        check_bucket(bucket, 250);
+    }
+    for bucket in token_buckets.values() {
+        check_bucket(bucket, 120);
     }
 
     // Trier les doublons par similarité décroissante

@@ -68,6 +68,8 @@ pub struct Book {
     pub last_read_at: Option<String>,
     pub is_finished: bool,
     pub rating: Option<i32>,
+    #[serde(default)]
+    pub language: Option<String>,
     pub formats: Vec<BookFormat>,
     pub tags: Vec<Tag>,
 }
@@ -92,6 +94,7 @@ impl Book {
             last_read_at: None,
             is_finished: false,
             rating: None,
+            language: None,
             formats: Vec::new(),
             tags: Vec::new(),
         }

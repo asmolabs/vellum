@@ -141,7 +141,7 @@ impl DeviceService {
             .iter()
             .find(|f| f.format.eq_ignore_ascii_case(preferred_format))
         {
-            source_file = Some(self.book_service.library_path().join(&fmt.filepath));
+            source_file = Some(self.book_service.ensure_format_file(&book.id, fmt));
         }
 
         // 2. Kindle fallback: check for MOBI or PDF
@@ -149,7 +149,7 @@ impl DeviceService {
             if let Some(fmt) = book.formats.iter().find(|f| {
                 f.format.eq_ignore_ascii_case("mobi") || f.format.eq_ignore_ascii_case("pdf")
             }) {
-                source_file = Some(self.book_service.library_path().join(&fmt.filepath));
+                source_file = Some(self.book_service.ensure_format_file(&book.id, fmt));
             }
         }
 
@@ -174,7 +174,7 @@ impl DeviceService {
                     ))
                 })?;
 
-            self.book_service.library_path().join(&fmt.filepath)
+            self.book_service.ensure_format_file(&updated_book.id, fmt)
         };
 
         plugin.export_book(&book, &final_source_path, &mount, &config)

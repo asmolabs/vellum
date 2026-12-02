@@ -20,7 +20,10 @@ pub mod plugin;
 pub mod sync;
 pub mod template;
 
-pub use config::{AppConfig, LitestreamConfig, SmtpConfig};
+pub use config::{
+    default_data_dir, load_connection_profile, save_connection_profile, AppConfig,
+    ConnectionProfile, LitestreamConfig, SmtpConfig,
+};
 pub use entity::{
     Book, BookFormat, ContentSearchHit, CustomColumnDefinition, CustomColumnType, Param,
     ReadingStats, Tag, VirtualLibrary,

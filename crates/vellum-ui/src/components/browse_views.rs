@@ -194,6 +194,7 @@ struct SeriesItem {
     total: usize,
     finished: usize,
     covers: Vec<(String, Option<String>)>,
+    lang_counts: HashMap<String, usize>,
 }
 
 #[component]
@@ -224,10 +225,14 @@ pub fn SeriesView(
                         total: 0,
                         finished: 0,
                         covers: Vec::with_capacity(3),
+                        lang_counts: HashMap::new(),
                     });
                     entry.total += 1;
                     if b.is_finished {
                         entry.finished += 1;
+                    }
+                    if let Some(lang) = vellum_core::effective_book_language(b) {
+                        *entry.lang_counts.entry(lang).or_insert(0) += 1;
                     }
                     if entry.covers.len() < 3 && b.cover_path.is_some() {
                         entry.covers.push((b.id.clone(), b.cover_path.clone()));
@@ -318,6 +323,11 @@ pub fn SeriesView(
                                     let count = series_item.total;
                                     let finished_count = series_item.finished;
                                     let pct = (finished_count * 100).checked_div(count).unwrap_or(0);
+                                    let series_flag = series_item
+                                        .lang_counts
+                                        .iter()
+                                        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                                        .and_then(|(code, _)| vellum_core::language_flag_and_name(code));
                                     let covers: Vec<String> = series_item
                                         .covers
                                         .iter()
@@ -348,7 +358,16 @@ pub fn SeriesView(
                                                 }
                                             }
                                             div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;",
-                                                div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{series_item.name}" }
+                                                div { style: "display: flex; align-items: center; gap: 6px; min-width: 0;",
+                                                    if let Some((flag, lang_name)) = series_flag {
+                                                        span {
+                                                            title: "{lang_name}",
+                                                            style: "font-size: 14px; line-height: 1; flex-shrink: 0;",
+                                                            "{flag}"
+                                                        }
+                                                    }
+                                                    div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{series_item.name}" }
+                                                }
                                                 div { style: "font-size: 11.5px; color: var(--text-muted);", "{count} vol. • {finished_count} terminé(s)" }
                                                 div { style: "height: 5px; background: var(--border-subtle); border-radius: 4px; overflow: hidden;",
                                                     div { style: "width: {pct}%; height: 100%; background: var(--accent-primary);" }

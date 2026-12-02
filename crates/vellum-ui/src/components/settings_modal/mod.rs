@@ -4,9 +4,12 @@ mod extras_section;
 mod smtp_section;
 
 use dioxus::prelude::*;
-use vellum_core::{translate, translate_fmt, CatalogFormat, Locale};
+use vellum_core::{
+    test_database_connection, translate, translate_fmt, CatalogFormat, Locale, RemoteServerClient,
+};
 use vellum_domain::{
-    CloudSyncConfig, CloudSyncMode, CustomColumnDefinition, CustomColumnType, PluginDescriptor,
+    default_data_dir, load_connection_profile, save_connection_profile, CloudSyncConfig,
+    CloudSyncMode, ConnectionProfile, CustomColumnDefinition, CustomColumnType, PluginDescriptor,
     SmtpConfig,
 };
 
@@ -49,6 +52,7 @@ pub fn SettingsModal(
     on_disconnect_gdrive: EventHandler<()>,
     on_save_smtp: EventHandler<SmtpConfig>,
     on_test_smtp: EventHandler<SmtpConfig>,
+    on_upload_to_server: EventHandler<(String, String)>,
     on_close: EventHandler<()>,
 ) -> Element {
     let opds_url = format!("http://localhost:{opds_port}/opds");
@@ -96,6 +100,37 @@ pub fn SettingsModal(
         None => translate(locale, "settings.gdrive_connected_anon").to_string(),
     };
     let mut active_tab = use_signal(|| "cloud");
+    let data_dir = use_hook(default_data_dir);
+    let initial_profile = use_hook(|| load_connection_profile(&data_dir));
+    let mut db_mode = use_signal(|| {
+        if initial_profile
+            .server_url
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            "http".to_string()
+        } else {
+            match initial_profile
+                .database_url
+                .as_deref()
+                .map(str::to_ascii_lowercase)
+            {
+                Some(ref u) if u.starts_with("postgres://") || u.starts_with("postgresql://") => {
+                    "postgres".to_string()
+                }
+                Some(ref u) if u.starts_with("mysql://") || u.starts_with("mariadb://") => {
+                    "mysql".to_string()
+                }
+                _ => "sqlite".to_string(),
+            }
+        }
+    });
+    let mut db_url_input = use_signal(|| initial_profile.database_url.unwrap_or_default());
+    let mut db_lib_input = use_signal(|| initial_profile.library_path.unwrap_or_default());
+    let mut server_url_input = use_signal(|| initial_profile.server_url.unwrap_or_default());
+    let mut server_token_input = use_signal(|| initial_profile.server_token.unwrap_or_default());
+    let mut db_status = use_signal(|| None::<(bool, String)>);
+    let mut db_testing = use_signal(|| false);
 
     rsx! {
         div {
@@ -383,6 +418,223 @@ pub fn SettingsModal(
                 }
 
                 if *active_tab.read() == "server" {
+                // 0. Base de données (Standalone SQLite ou Serveur PostgreSQL / MySQL)
+                div { style: "display: flex; flex-direction: column; gap: 10px; padding: 14px; background: rgba(99, 102, 241, 0.05); border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 10px;",
+                    div { style: "display: flex; justify-content: space-between; align-items: center;",
+                        span { style: "font-weight: 600; font-size: 13px;", "🗄️ Base de données (Standalone / Serveur)" }
+                        span { class: "format-pill", "{db_mode.read().to_uppercase()}" }
+                    }
+                    p { style: "font-size: 12px; color: var(--text-secondary);",
+                        "Utilisez SQLite en local (standalone) ou connectez l'application à un serveur PostgreSQL / MySQL."
+                    }
+                    div { style: "display: flex; gap: 6px; flex-wrap: wrap;",
+                        for (id, label) in [
+                            ("sqlite", "SQLite (Standalone)"),
+                            ("http", "Serveur Vellum (API HTTP)"),
+                            ("postgres", "PostgreSQL"),
+                            ("mysql", "MySQL / MariaDB"),
+                        ] {
+                            {
+                                let active = *db_mode.read() == id;
+                                rsx! {
+                                    button {
+                                        class: if active { "btn btn-primary" } else { "btn btn-secondary" },
+                                        style: "font-size: 12px; padding: 5px 10px;",
+                                        onclick: move |_| {
+                                            db_mode.set(id.to_string());
+                                            db_status.set(None);
+                                            if id == "postgres" && db_url_input.read().trim().is_empty() {
+                                                db_url_input.set("postgres://vellum:vellum@127.0.0.1:5432/vellum".to_string());
+                                            } else if id == "mysql" && db_url_input.read().trim().is_empty() {
+                                                db_url_input.set("mysql://vellum:vellum@127.0.0.1:3306/vellum".to_string());
+                                            } else if id == "http" && server_url_input.read().trim().is_empty() {
+                                                server_url_input.set("http://127.0.0.1:8080".to_string());
+                                            }
+                                        },
+                                        "{label}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if *db_mode.read() == "http" {
+                        div { style: "display: flex; flex-direction: column; gap: 6px;",
+                            input {
+                                r#type: "text",
+                                class: "input",
+                                value: "{server_url_input}",
+                                placeholder: "http://mon-serveur:8080",
+                                style: "font-family: monospace; font-size: 12px;",
+                                oninput: move |e| server_url_input.set(e.value()),
+                            }
+                            input {
+                                r#type: "password",
+                                class: "input",
+                                value: "{server_token_input}",
+                                placeholder: "Token API (VELLUM_OPDS_TOKEN, optionnel)",
+                                style: "font-size: 12px;",
+                                oninput: move |e| server_token_input.set(e.value()),
+                            }
+                        }
+                    } else if *db_mode.read() != "sqlite" {
+                        div { style: "display: flex; flex-direction: column; gap: 6px;",
+                            input {
+                                r#type: "text",
+                                class: "input",
+                                value: "{db_url_input}",
+                                placeholder: "postgres://user:pass@host:5432/vellum",
+                                style: "font-family: monospace; font-size: 12px;",
+                                oninput: move |e| db_url_input.set(e.value()),
+                            }
+                            input {
+                                r#type: "text",
+                                class: "input",
+                                value: "{db_lib_input}",
+                                placeholder: "Dossier bibliothèque partagé / NAS (optionnel)",
+                                style: "font-size: 12px;",
+                                oninput: move |e| db_lib_input.set(e.value()),
+                            }
+                        }
+                    }
+                    div { style: "display: flex; gap: 8px; align-items: center; flex-wrap: wrap;",
+                        if *db_mode.read() == "http" {
+                            button {
+                                class: "btn btn-secondary",
+                                style: "font-size: 12px; padding: 5px 12px;",
+                                disabled: *db_testing.read(),
+                                onclick: move |_| {
+                                    let url = server_url_input.read().trim().to_string();
+                                    let tok = server_token_input.read().trim().to_string();
+                                    if url.is_empty() {
+                                        db_status.set(Some((false, "URL serveur vide.".to_string())));
+                                        return;
+                                    }
+                                    db_testing.set(true);
+                                    db_status.set(None);
+                                    spawn(async move {
+                                        let res = tokio::task::spawn_blocking(move || {
+                                            let client = RemoteServerClient::new(&url, Some(tok))?;
+                                            client.test_health()?;
+                                            let books = client.fetch_books()?;
+                                            Ok::<_, vellum_domain::VellumError>(books.len())
+                                        })
+                                        .await;
+                                        db_testing.set(false);
+                                        match res {
+                                            Ok(Ok(count)) => {
+                                                db_status.set(Some((true, format!("Serveur Vellum joignable ({count} livre(s) dans le catalogue)."))));
+                                            }
+                                            Ok(Err(e)) => {
+                                                db_status.set(Some((false, format!("Échec connexion : {e}"))));
+                                            }
+                                            Err(e) => {
+                                                db_status.set(Some((false, format!("Erreur : {e}"))));
+                                            }
+                                        }
+                                    });
+                                },
+                                if *db_testing.read() { "Test..." } else { "Tester la connexion" }
+                            }
+                            button {
+                                class: "btn btn-secondary",
+                                style: "font-size: 12px; padding: 5px 12px;",
+                                onclick: move |_| {
+                                    let url = server_url_input.read().trim().to_string();
+                                    let tok = server_token_input.read().trim().to_string();
+                                    if url.is_empty() {
+                                        db_status.set(Some((false, "URL serveur vide.".to_string())));
+                                        return;
+                                    }
+                                    db_status.set(Some((true, "Envoi de la bibliothèque locale en cours...".to_string())));
+                                    on_upload_to_server.call((url, tok));
+                                },
+                                "📤 Envoyer ma bibliothèque locale"
+                            }
+                        } else if *db_mode.read() != "sqlite" {
+                            button {
+                                class: "btn btn-secondary",
+                                style: "font-size: 12px; padding: 5px 12px;",
+                                disabled: *db_testing.read(),
+                                onclick: move |_| {
+                                    let url = db_url_input.read().trim().to_string();
+                                    if url.is_empty() {
+                                        db_status.set(Some((false, "URL de connexion vide.".to_string())));
+                                        return;
+                                    }
+                                    db_testing.set(true);
+                                    db_status.set(None);
+                                    spawn(async move {
+                                        let res = tokio::task::spawn_blocking(move || test_database_connection(&url)).await;
+                                        db_testing.set(false);
+                                        match res {
+                                            Ok(Ok(count)) => {
+                                                db_status.set(Some((true, format!("Connexion réussie ({count} livre(s) en base)."))));
+                                            }
+                                            Ok(Err(e)) => {
+                                                db_status.set(Some((false, format!("Échec connexion : {e}"))));
+                                            }
+                                            Err(e) => {
+                                                db_status.set(Some((false, format!("Erreur : {e}"))));
+                                            }
+                                        }
+                                    });
+                                },
+                                if *db_testing.read() { "Test..." } else { "Tester la connexion" }
+                            }
+                        }
+                        button {
+                            class: "btn btn-primary",
+                            style: "font-size: 12px; padding: 5px 12px;",
+                            onclick: {
+                                let dir = data_dir.clone();
+                                move |_| {
+                                    let mode = db_mode.read().clone();
+                                    let profile = if mode == "sqlite" {
+                                        ConnectionProfile::default()
+                                    } else if mode == "http" {
+                                        let url = server_url_input.read().trim().to_string();
+                                        let tok = server_token_input.read().trim().to_string();
+                                        ConnectionProfile {
+                                            database_url: None,
+                                            library_path: None,
+                                            server_url: if url.is_empty() { None } else { Some(url) },
+                                            server_token: if tok.is_empty() { None } else { Some(tok) },
+                                        }
+                                    } else {
+                                        let url = db_url_input.read().trim().to_string();
+                                        let lib = db_lib_input.read().trim().to_string();
+                                        ConnectionProfile {
+                                            database_url: if url.is_empty() { None } else { Some(url) },
+                                            library_path: if lib.is_empty() { None } else { Some(lib) },
+                                            server_url: None,
+                                            server_token: None,
+                                        }
+                                    };
+                                    match save_connection_profile(&dir, &profile) {
+                                        Ok(()) => {
+                                            db_status.set(Some((true, "Enregistré — redémarrez Vellum pour appliquer.".to_string())));
+                                        }
+                                        Err(e) => {
+                                            db_status.set(Some((false, format!("Erreur sauvegarde : {e}"))));
+                                        }
+                                    }
+                                }
+                            },
+                            "Enregistrer"
+                        }
+                    }
+                    if let Some((ok, ref msg)) = *db_status.read() {
+                        div {
+                            style: if ok {
+                                "font-size: 12px; color: #34d399;"
+                            } else {
+                                "font-size: 12px; color: #f87171;"
+                            },
+                            "{msg}"
+                        }
+                    }
+                }
+
                 // 2. Envoi sans-fil Kindle (Send-to-Kindle via SMTP)
                 SmtpSettingsSection {
                     locale,

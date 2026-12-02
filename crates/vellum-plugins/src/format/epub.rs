@@ -99,6 +99,7 @@ impl BookFormatPlugin for EpubFormatPlugin {
         let publisher = find_first_element_text(&opf_doc, "publisher");
         let publish_date = find_first_element_text(&opf_doc, "date");
         let description = find_first_element_text(&opf_doc, "description");
+        let language = find_first_element_text(&opf_doc, "language");
         let isbn = find_isbn(&opf_doc);
         let (series, series_index) = find_series(&opf_doc);
 
@@ -151,6 +152,7 @@ impl BookFormatPlugin for EpubFormatPlugin {
             series,
             series_index,
             description,
+            language,
             tags,
             cover_data,
             cover_ext,

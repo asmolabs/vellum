@@ -50,21 +50,30 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
     let _ = std::fs::create_dir_all(&app_cfg.library_path);
     let _ = std::fs::create_dir_all(&app_cfg.plugins_path);
 
-    let db = match Database::open(&app_cfg.database_path) {
-        Ok(db) => db,
-        Err(e) => {
-            tracing::error!(
-                "Impossible d'ouvrir la base principale {:?}: {e}. Tentative avec base locale.",
-                app_cfg.database_path
-            );
-            let fallback_dir = std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join("target");
-            let _ = std::fs::create_dir_all(&fallback_dir);
-            let fallback_path = fallback_dir.join("metadata.db");
-            Database::open(&fallback_path).unwrap_or_else(|err| {
-                panic!("Impossible d'ouvrir la base SQLite ({:?}: {e}, fallback {:?}: {err})", app_cfg.database_path, fallback_path);
-            })
+    let db = if let Some(ref db_url) = app_cfg.database_url {
+        Database::open_url(db_url).unwrap_or_else(|e| {
+            panic!("Impossible de se connecter à la base ({db_url}): {e}");
+        })
+    } else {
+        match Database::open(&app_cfg.database_path) {
+            Ok(db) => db,
+            Err(e) => {
+                tracing::error!(
+                    "Impossible d'ouvrir la base principale {:?}: {e}. Tentative avec base locale.",
+                    app_cfg.database_path
+                );
+                let fallback_dir = std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("target");
+                let _ = std::fs::create_dir_all(&fallback_dir);
+                let fallback_path = fallback_dir.join("metadata.db");
+                Database::open(&fallback_path).unwrap_or_else(|err| {
+                    panic!(
+                        "Impossible d'ouvrir la base SQLite ({:?}: {e}, fallback {:?}: {err})",
+                        app_cfg.database_path, fallback_path
+                    );
+                })
+            }
         }
     };
     let book_repo = BookRepository::new(db.clone());
@@ -106,18 +115,36 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
     let metadata_service = MetadataService::new(plugin_service.clone());
     let conversion_service = ConversionService::new(plugin_service.clone());
 
-    let book_service = Arc::new(
-        BookService::new(
-            book_repo,
-            param_repo.clone(),
-            tag_repo,
-            metadata_service,
-            plugin_service,
-            conversion_service,
-            app_cfg.library_path.clone(),
-        )
-        .with_sync_repo(sync_repo, sync_service.client_id()),
-    );
+    let mut book_service_val = BookService::new(
+        book_repo,
+        param_repo.clone(),
+        tag_repo,
+        metadata_service,
+        plugin_service,
+        conversion_service,
+        app_cfg.library_path.clone(),
+    )
+    .with_sync_repo(sync_repo, sync_service.client_id());
+
+    let remote_client_opt = app_cfg
+        .server_url
+        .as_deref()
+        .and_then(|url| crate::RemoteServerClient::new(url, app_cfg.server_token.clone()).ok());
+    if let Some(ref rc) = remote_client_opt {
+        book_service_val = book_service_val.with_remote_client(rc.clone());
+    }
+
+    let book_service = Arc::new(book_service_val);
+
+    if let Some(rc) = remote_client_opt {
+        let bs_sync = book_service.clone();
+        std::thread::spawn(move || {
+            match rc.sync_catalog_to_local(&bs_sync) {
+                Ok(n) => info!("Catalogue synchronisé depuis {}: {} livre(s)", rc.base_url(), n),
+                Err(e) => tracing::warn!("Échec synchro serveur distant {}: {e}", rc.base_url()),
+            }
+        });
+    }
 
     scan_and_index_library(&book_service);
 
@@ -368,6 +395,13 @@ pub fn scan_and_index_library(book_service: &BookService) {
             }
         }
     }
+}
+
+/// Teste une connexion à une base de données (SQLite, PostgreSQL, MySQL) et retourne le nombre de livres.
+pub fn test_database_connection(url: &str) -> Result<usize, String> {
+    let db = Database::open_url(url).map_err(|e| e.to_string())?;
+    let repo = BookRepository::new(db);
+    repo.count().map_err(|e| e.to_string())
 }
 
 /// Fournit une définition ou traduction littéraire d'un passage via le client LLM local (Ollama).

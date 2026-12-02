@@ -163,6 +163,16 @@ impl BookService {
             let _ = sr.record_event(&event);
         }
 
+        if let Some(ref client) = self.remote_client {
+            let client = client.clone();
+            let bid = saved.id.clone();
+            let ch = saved.current_chapter_index.max(0) as usize;
+            let pct = saved.progress_percent;
+            std::thread::spawn(move || {
+                let _ = client.push_progress(&bid, ch, pct);
+            });
+        }
+
         Ok(saved)
     }
 

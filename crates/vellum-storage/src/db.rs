@@ -1,16 +1,73 @@
+use mysql::prelude::Queryable as _;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tracing::info;
 use vellum_domain::{VellumError, VellumResult};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbKind {
+    Sqlite,
+    Postgres,
+    Mysql,
+}
+
+#[derive(Clone)]
+pub(crate) enum DbBackend {
+    Sqlite(Arc<Mutex<Connection>>),
+    Postgres(Arc<Mutex<postgres::Client>>),
+    Mysql(mysql::Pool),
+}
+
 #[derive(Clone)]
 pub struct Database {
-    conn: Arc<Mutex<Connection>>,
+    backend: DbBackend,
     path: PathBuf,
 }
 
 impl Database {
+    /// Ouvre une base de données à partir d'une URL (`postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `sqlite://`) ou d'un chemin SQLite.
+    pub fn open_url(url: &str) -> VellumResult<Self> {
+        let trimmed = url.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
+            info!("Connecting to PostgreSQL database");
+            let client = postgres::Client::connect(trimmed, postgres::NoTls)
+                .map_err(|e| VellumError::Database(format!("PostgreSQL connection error: {e}")))?;
+            let db = Self {
+                backend: DbBackend::Postgres(Arc::new(Mutex::new(client))),
+                path: PathBuf::from(trimmed),
+            };
+            db.init_schema_postgres()?;
+            return Ok(db);
+        }
+
+        if lower.starts_with("mysql://") || lower.starts_with("mariadb://") {
+            let normalized_url = if lower.starts_with("mariadb://") {
+                format!("mysql://{}", &trimmed["mariadb://".len()..])
+            } else {
+                trimmed.to_string()
+            };
+            info!("Connecting to MySQL/MariaDB database");
+            let opts = mysql::Opts::from_url(&normalized_url)
+                .map_err(|e| VellumError::Database(format!("Invalid MySQL URL: {e}")))?;
+            let pool = mysql::Pool::new(opts)
+                .map_err(|e| VellumError::Database(format!("MySQL pool error: {e}")))?;
+            let db = Self {
+                backend: DbBackend::Mysql(pool),
+                path: PathBuf::from(trimmed),
+            };
+            db.init_schema_mysql()?;
+            return Ok(db);
+        }
+
+        if let Some(rest) = trimmed.strip_prefix("sqlite://") {
+            return Self::open(rest);
+        }
+
+        Self::open(trimmed)
+    }
+
     pub fn open(path: impl AsRef<Path>) -> VellumResult<Self> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
@@ -35,7 +92,7 @@ impl Database {
         .map_err(|e| VellumError::Database(e.to_string()))?;
 
         let db = Self {
-            conn: Arc::new(Mutex::new(conn)),
+            backend: DbBackend::Sqlite(Arc::new(Mutex::new(conn))),
             path,
         };
         db.init_schema()?;
@@ -48,11 +105,23 @@ impl Database {
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(|e| VellumError::Database(e.to_string()))?;
         let db = Self {
-            conn: Arc::new(Mutex::new(conn)),
+            backend: DbBackend::Sqlite(Arc::new(Mutex::new(conn))),
             path: PathBuf::from(":memory:"),
         };
         db.init_schema()?;
         Ok(db)
+    }
+
+    pub fn kind(&self) -> DbKind {
+        match &self.backend {
+            DbBackend::Sqlite(_) => DbKind::Sqlite,
+            DbBackend::Postgres(_) => DbKind::Postgres,
+            DbBackend::Mysql(_) => DbKind::Mysql,
+        }
+    }
+
+    pub(crate) fn backend(&self) -> &DbBackend {
+        &self.backend
     }
 
     pub fn path(&self) -> &Path {
@@ -60,9 +129,256 @@ impl Database {
     }
 
     pub fn lock(&self) -> VellumResult<MutexGuard<'_, Connection>> {
-        self.conn
-            .lock()
-            .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}")))
+        match &self.backend {
+            DbBackend::Sqlite(conn) => conn
+                .lock()
+                .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}"))),
+            _ => Err(VellumError::Database(
+                "SQLite connection requested on non-SQLite backend".to_string(),
+            )),
+        }
+    }
+
+    pub(crate) fn lock_postgres(&self) -> VellumResult<MutexGuard<'_, postgres::Client>> {
+        match &self.backend {
+            DbBackend::Postgres(client) => client
+                .lock()
+                .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}"))),
+            _ => Err(VellumError::Database(
+                "PostgreSQL connection requested on non-PostgreSQL backend".to_string(),
+            )),
+        }
+    }
+
+    pub(crate) fn mysql_conn(&self) -> VellumResult<mysql::PooledConn> {
+        match &self.backend {
+            DbBackend::Mysql(pool) => pool
+                .get_conn()
+                .map_err(|e| VellumError::Database(format!("MySQL connection error: {e}"))),
+            _ => Err(VellumError::Database(
+                "MySQL connection requested on non-MySQL backend".to_string(),
+            )),
+        }
+    }
+
+    fn init_schema_postgres(&self) -> VellumResult<()> {
+        let mut client = self.lock_postgres()?;
+        client
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS books (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    title TEXT NOT NULL,
+                    author TEXT NOT NULL,
+                    publisher TEXT,
+                    publish_date TEXT,
+                    isbn TEXT,
+                    series TEXT,
+                    series_index DOUBLE PRECISION,
+                    description TEXT,
+                    cover_path TEXT,
+                    added_at TEXT,
+                    current_chapter_index INTEGER DEFAULT 0,
+                    total_chapters INTEGER DEFAULT 0,
+                    progress_percent DOUBLE PRECISION DEFAULT 0.0,
+                    last_read_at TEXT,
+                    is_finished INTEGER DEFAULT 0,
+                    rating INTEGER,
+                    language TEXT
+                );
+                ALTER TABLE books ADD COLUMN IF NOT EXISTS isbn TEXT;
+                ALTER TABLE books ADD COLUMN IF NOT EXISTS series TEXT;
+                ALTER TABLE books ADD COLUMN IF NOT EXISTS series_index DOUBLE PRECISION;
+                ALTER TABLE books ADD COLUMN IF NOT EXISTS language TEXT;
+
+                CREATE TABLE IF NOT EXISTS book_formats (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                    format TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    filepath TEXT NOT NULL,
+                    filesize BIGINT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS tags (
+                    name TEXT PRIMARY KEY NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS book_tags (
+                    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                    tag_name TEXT NOT NULL REFERENCES tags(name) ON DELETE CASCADE,
+                    PRIMARY KEY (book_id, tag_name)
+                );
+
+                CREATE TABLE IF NOT EXISTS params (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    plugin_id TEXT NOT NULL,
+                    key TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    updated_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS sync_events (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    client_id TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    action_type TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    synced_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS applied_deltas (
+                    filename TEXT PRIMARY KEY NOT NULL,
+                    client_id TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS virtual_libraries (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL UNIQUE,
+                    query TEXT NOT NULL,
+                    color TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS custom_columns (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    key TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,
+                    column_type TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS book_custom_values (
+                    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                    column_id TEXT NOT NULL REFERENCES custom_columns(id) ON DELETE CASCADE,
+                    value TEXT NOT NULL,
+                    PRIMARY KEY (book_id, column_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS book_content (
+                    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                    chapter_index INTEGER NOT NULL,
+                    chapter_title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    PRIMARY KEY (book_id, chapter_index)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_book_formats_book_id ON book_formats(book_id);
+                CREATE INDEX IF NOT EXISTS idx_book_tags_tag_name ON book_tags(tag_name);
+                CREATE INDEX IF NOT EXISTS idx_books_added_at ON books(added_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_books_series ON books(series);
+                CREATE INDEX IF NOT EXISTS idx_books_author ON books(author);
+                CREATE INDEX IF NOT EXISTS idx_params_key ON params(key);",
+            )
+            .map_err(|e| VellumError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    fn init_schema_mysql(&self) -> VellumResult<()> {
+        let mut conn = self.mysql_conn()?;
+        let statements = [
+            "CREATE TABLE IF NOT EXISTS books (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                author VARCHAR(191) NOT NULL,
+                publisher TEXT,
+                publish_date VARCHAR(64),
+                isbn VARCHAR(64),
+                series VARCHAR(191),
+                series_index DOUBLE,
+                description LONGTEXT,
+                cover_path TEXT,
+                added_at VARCHAR(64),
+                current_chapter_index INT DEFAULT 0,
+                total_chapters INT DEFAULT 0,
+                progress_percent DOUBLE DEFAULT 0.0,
+                last_read_at VARCHAR(64),
+                is_finished INT DEFAULT 0,
+                rating INT,
+                language VARCHAR(32),
+                INDEX idx_books_added_at (added_at),
+                INDEX idx_books_series (series),
+                INDEX idx_books_author (author)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS book_formats (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                book_id VARCHAR(191) NOT NULL,
+                format VARCHAR(32) NOT NULL,
+                filename TEXT NOT NULL,
+                filepath TEXT NOT NULL,
+                filesize BIGINT NOT NULL,
+                INDEX idx_book_formats_book_id (book_id),
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS tags (
+                name VARCHAR(191) PRIMARY KEY NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS book_tags (
+                book_id VARCHAR(191) NOT NULL,
+                tag_name VARCHAR(191) NOT NULL,
+                PRIMARY KEY (book_id, tag_name),
+                INDEX idx_book_tags_tag_name (tag_name),
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+                FOREIGN KEY (tag_name) REFERENCES tags(name) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS params (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                plugin_id VARCHAR(191) NOT NULL,
+                `key` VARCHAR(191) NOT NULL,
+                `value` LONGTEXT NOT NULL,
+                updated_at VARCHAR(64),
+                INDEX idx_params_key (`key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS sync_events (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                client_id VARCHAR(191) NOT NULL,
+                timestamp VARCHAR(64) NOT NULL,
+                action_type VARCHAR(64) NOT NULL,
+                payload LONGTEXT NOT NULL,
+                synced_at VARCHAR(64)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS applied_deltas (
+                filename VARCHAR(191) PRIMARY KEY NOT NULL,
+                client_id VARCHAR(191) NOT NULL,
+                applied_at VARCHAR(64) NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS virtual_libraries (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                name VARCHAR(191) NOT NULL UNIQUE,
+                query TEXT NOT NULL,
+                color VARCHAR(64),
+                created_at VARCHAR(64) NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS custom_columns (
+                id VARCHAR(191) PRIMARY KEY NOT NULL,
+                `key` VARCHAR(191) NOT NULL UNIQUE,
+                label VARCHAR(191) NOT NULL,
+                column_type VARCHAR(64) NOT NULL,
+                created_at VARCHAR(64) NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS book_custom_values (
+                book_id VARCHAR(191) NOT NULL,
+                column_id VARCHAR(191) NOT NULL,
+                `value` LONGTEXT NOT NULL,
+                PRIMARY KEY (book_id, column_id),
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+                FOREIGN KEY (column_id) REFERENCES custom_columns(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS book_content (
+                book_id VARCHAR(191) NOT NULL,
+                chapter_index INT NOT NULL,
+                chapter_title TEXT NOT NULL,
+                content LONGTEXT NOT NULL,
+                PRIMARY KEY (book_id, chapter_index),
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ];
+
+        for stmt in statements {
+            conn.query_drop(stmt)
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+        }
+        Ok(())
     }
 
     fn init_schema(&self) -> VellumResult<()> {
@@ -85,7 +401,8 @@ impl Database {
                 progress_percent REAL DEFAULT 0.0,
                 last_read_at TEXT,
                 is_finished INTEGER DEFAULT 0,
-                rating INTEGER
+                rating INTEGER,
+                language TEXT
             );
 
             CREATE TABLE IF NOT EXISTS book_formats (
@@ -195,6 +512,20 @@ impl Database {
         if !has_series {
             let _ = conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", []);
             let _ = conn.execute("ALTER TABLE books ADD COLUMN series_index REAL;", []);
+        }
+
+        // Automatic migration for existing databases without 'language' column
+        let has_language: bool = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('books') WHERE name = 'language'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|c| c > 0)
+            .unwrap_or(false);
+
+        if !has_language {
+            let _ = conn.execute("ALTER TABLE books ADD COLUMN language TEXT;", []);
         }
 
         // Full-Text Search (FTS5) virtual table with automatic sync triggers

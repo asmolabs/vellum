@@ -137,6 +137,7 @@ fn App() -> Element {
     let current_filter = use_signal(|| FilterStatus::All);
     let media_type = use_signal(|| MediaType::All);
     let format_filter = use_signal(|| None::<String>);
+    let language_filter = use_signal(|| None::<String>);
     let min_rating = use_signal(|| None::<i32>);
     let collapse_series = use_signal(|| false);
     let letter_filter = use_signal(|| None::<char>);
@@ -288,6 +289,15 @@ fn App() -> Element {
                 })
             });
         }
+        if let Some(ref lang_f) = *language_filter.read() {
+            if lang_f == "unknown" {
+                list.retain(|b| vellum_core::effective_book_language(b).is_none());
+            } else {
+                list.retain(|b| {
+                    vellum_core::effective_book_language(b).as_deref() == Some(lang_f.as_str())
+                });
+            }
+        }
         if let Some(min_r) = *min_rating.read() {
             list.retain(|b| b.rating.is_some_and(|r| r >= min_r));
         }
@@ -305,6 +315,8 @@ fn App() -> Element {
             *current_filter.read(),
             *media_type.read(),
             *letter_filter.read(),
+            format_filter.read().clone(),
+            language_filter.read().clone(),
             active_virtual_library_id.read().clone(),
         );
         visible_grid_count.set(120);
@@ -554,6 +566,7 @@ fn App() -> Element {
                 on_open_import_rules: move |_| import_rules_open.set(true),
                 on_open_bulk_regex: move |_| bulk_regex_open.set(true),
                 on_open_bracket_series: move |_| bracket_series_open.set(true),
+                on_detect_languages: actions.on_detect_languages,
                 on_open_device_manager: move |_| device_manager_open.set(true),
                 on_open_news: move |_| news_recipes_open.set(true),
                 on_open_web_companion: actions.on_open_web_companion,
@@ -622,6 +635,19 @@ fn App() -> Element {
                             selected_series,
                             selected_tag,
                             format_filter,
+                            language_filter,
+                            available_languages: {
+                                let mut counts: std::collections::HashMap<String, usize> =
+                                    std::collections::HashMap::new();
+                                for b in books.read().iter() {
+                                    if let Some(code) = vellum_core::effective_book_language(b) {
+                                        *counts.entry(code).or_insert(0) += 1;
+                                    }
+                                }
+                                let mut langs: Vec<(String, usize)> = counts.into_iter().collect();
+                                langs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                                langs.into_iter().map(|(c, _)| c).collect()
+                            },
                             min_rating,
                             collapse_series,
                             on_shuffle: {
@@ -776,6 +802,13 @@ fn App() -> Element {
                                                         let is_selected = selected_ids.read().contains(&id);
                                                         let selection_mode = !selected_ids.read().is_empty();
                                                         let stack_series = stack.as_ref().map(|(s, _)| s.clone());
+                                                        let series_lang = stack_series.as_ref().and_then(|s_name| {
+                                                            vellum_core::detect_series_language(
+                                                                all_filtered.iter().filter(|item| {
+                                                                    item.series.as_deref().map(str::trim) == Some(s_name.as_str())
+                                                                }),
+                                                            )
+                                                        });
                                                         rsx! {
                                                             BookCard {
                                                                 key: "col-{b.id}",
@@ -783,6 +816,7 @@ fn App() -> Element {
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
                                                                 series_stack: stack,
+                                                                series_language: series_lang,
                                                                 show_label: show_lbl,
                                                                 on_toggle_select: actions.on_toggle_select,
                                                                 on_select: move |selected| {

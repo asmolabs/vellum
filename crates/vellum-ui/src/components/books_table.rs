@@ -303,7 +303,19 @@ pub fn BooksTable(
                                                 }
                                             }
                                         }
-                                        td { style: "font-weight: 600;", "{b.title}" }
+                                        td { style: "font-weight: 600;",
+                                            if let Some((flag, lang_name)) = vellum_core::effective_book_language(b)
+                                                .as_deref()
+                                                .and_then(vellum_core::language_flag_and_name)
+                                            {
+                                                span {
+                                                    title: "{lang_name}",
+                                                    style: "margin-right: 6px; font-size: 13px;",
+                                                    "{flag}"
+                                                }
+                                            }
+                                            "{b.title}"
+                                        }
                                         if *show_author.read() { td { style: "color: var(--text-secondary);", "{b.author}" } }
                                         if *show_series.read() { td { style: "color: var(--text-muted);", "{series_label}" } }
                                         if *show_formats.read() {

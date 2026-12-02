@@ -13,6 +13,7 @@ pub fn BookCard(
     on_select: EventHandler<Book>,
     on_read: EventHandler<Book>,
     #[props(default)] series_stack: Option<(String, usize)>,
+    #[props(default)] series_language: Option<String>,
     #[props(default)] on_quick_view: Option<EventHandler<Book>>,
     #[props(default = false)] show_label: bool,
 ) -> Element {
@@ -22,6 +23,12 @@ pub fn BookCard(
     let progress = book.progress_percent;
     let is_finished = book.is_finished;
     let book_id = book.id.clone();
+    let effective_lang = series_language
+        .clone()
+        .or_else(|| vellum_core::effective_book_language(&book));
+    let lang_badge = effective_lang
+        .as_deref()
+        .and_then(vellum_core::language_flag_and_name);
 
     let is_audiobook_only =
         MediaType::Audiobooks.matches_book(&book) && !MediaType::Books.matches_book(&book);
@@ -104,10 +111,18 @@ pub fn BookCard(
                     }
                 }
 
-                // Format Badges (bottom-left, BookOrbit style)
+                // Format & Language Badges (bottom-left, BookOrbit style)
                 div {
                     class: "format-badges",
                     style: "top: auto; right: auto; bottom: 8px; left: 8px;",
+                    if let Some((flag, lang_name)) = lang_badge {
+                        span {
+                            class: "format-pill",
+                            title: "{lang_name}",
+                            style: "font-size: 12px; line-height: 1; padding: 2px 5px;",
+                            "{flag}"
+                        }
+                    }
                     for fmt in formats.iter().take(2) {
                         span { class: "format-pill", "{fmt.format.to_uppercase()}" }
                     }

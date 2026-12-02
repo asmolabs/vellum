@@ -167,12 +167,37 @@ pub(super) fn build_library_handlers(
     let on_read = EventHandler::new({
         let bs = ctx.book_service.clone();
         move |book: Book| {
-            if let Some(first_fmt) = book.formats.first() {
+            if let Some(first_fmt) = book.formats.first().cloned() {
                 let abs_path = bs.library_path().join(&first_fmt.filepath);
                 if abs_path.exists() {
                     let session = ReaderSession::new(book, abs_path);
                     ctx.active_reader.set(Some(session));
                     ctx.selected_book.set(None);
+                } else if bs.remote_client().is_some() {
+                    let bs_dl = bs.clone();
+                    let book_id = book.id.clone();
+                    let mut active_reader = ctx.active_reader;
+                    let mut selected_book = ctx.selected_book;
+                    let toast = ctx.toast_msg;
+                    spawn(async move {
+                        let res = tokio::task::spawn_blocking(move || {
+                            bs_dl.ensure_format_file(&book_id, &first_fmt)
+                        })
+                        .await;
+                        if let Ok(path) = res {
+                            if path.exists() {
+                                let session = ReaderSession::new(book, path);
+                                active_reader.set(Some(session));
+                                selected_book.set(None);
+                                return;
+                            }
+                        }
+                        super::show_toast(
+                            toast,
+                            "Impossible de télécharger le livre depuis le serveur.".to_string(),
+                            false,
+                        );
+                    });
                 }
             }
         }

@@ -672,6 +672,7 @@
   "settings.font_normal": "Normal",
   "settings.font_large": "Large",
   "tools.bracket_series": "Recreate Series from [Series-Volume]",
+  "tools.detect_languages": "Detect Book Languages",
   "tools.bracket_series_desc": "Automatically detects series names and volume numbers from brackets without modifying your book titles.",
   "tools.bracket_series_scan": "Scan Library",
   "tools.bracket_series_scanning": "Scanning...",

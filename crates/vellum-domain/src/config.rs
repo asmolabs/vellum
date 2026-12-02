@@ -1,6 +1,56 @@
 use crate::sync::CloudSyncConfig;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Profil de connexion local persisté dans `connection.json` (lu avant l'ouverture de la base).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionProfile {
+    pub database_url: Option<String>,
+    pub library_path: Option<String>,
+    #[serde(default)]
+    pub server_url: Option<String>,
+    #[serde(default)]
+    pub server_token: Option<String>,
+}
+
+pub fn default_data_dir() -> PathBuf {
+    std::env::var("VELLUM_DATA_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".vellum")
+        })
+}
+
+pub fn load_connection_profile(data_dir: &Path) -> ConnectionProfile {
+    let path = data_dir.join("connection.json");
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return ConnectionProfile::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_connection_profile(
+    data_dir: &Path,
+    profile: &ConnectionProfile,
+) -> std::io::Result<()> {
+    if !data_dir.exists() {
+        std::fs::create_dir_all(data_dir)?;
+    }
+    let path = data_dir.join("connection.json");
+    let json = serde_json::to_string_pretty(profile).map_err(std::io::Error::other)?;
+    std::fs::write(&path, json)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LitestreamConfig {
@@ -56,6 +106,12 @@ pub struct AppConfig {
     pub library_path: PathBuf,
     pub plugins_path: PathBuf,
     pub database_path: PathBuf,
+    #[serde(default)]
+    pub database_url: Option<String>,
+    #[serde(default)]
+    pub server_url: Option<String>,
+    #[serde(default)]
+    pub server_token: Option<String>,
     pub opds_port: u16,
     #[serde(default = "default_opds_enabled")]
     pub opds_enabled: bool,
@@ -78,6 +134,9 @@ impl AppConfig {
             library_path,
             plugins_path: data_dir.join("plugins"),
             database_path: data_dir.join("metadata.db"),
+            database_url: None,
+            server_url: None,
+            server_token: None,
             opds_port: 8085,
             opds_enabled: true,
             litestream: LitestreamConfig::default(),
@@ -87,22 +146,23 @@ impl AppConfig {
     }
 
     pub fn from_env() -> Self {
-        let data_dir = std::env::var("VELLUM_DATA_DIR")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                dirs::home_dir()
-                    .unwrap_or_else(|| PathBuf::from("."))
-                    .join(".vellum")
-            });
+        let data_dir = default_data_dir();
+        let profile = load_connection_profile(&data_dir);
 
-        let library_path = std::env::var("VELLUM_LIBRARY_DIR")
+        let env_library = std::env::var("VELLUM_LIBRARY_DIR")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
+            .map(PathBuf::from);
+        let library_path = env_library
+            .or_else(|| {
+                profile
+                    .library_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
             .unwrap_or_else(|| data_dir.join("library"));
 
         let mut cfg = Self::with_dirs(data_dir, library_path);
@@ -118,6 +178,40 @@ impl AppConfig {
             let lower = val.trim().to_ascii_lowercase();
             cfg.opds_enabled = !matches!(lower.as_str(), "0" | "false" | "no" | "off");
         }
+
+        cfg.database_url = std::env::var("VELLUM_DATABASE_URL")
+            .ok()
+            .or_else(|| std::env::var("DATABASE_URL").ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                profile
+                    .database_url
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            });
+
+        cfg.server_url = std::env::var("VELLUM_SERVER_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                profile
+                    .server_url
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            });
+
+        cfg.server_token = std::env::var("VELLUM_SERVER_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                profile
+                    .server_token
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            });
 
         cfg
     }
