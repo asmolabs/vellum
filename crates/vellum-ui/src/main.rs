@@ -514,7 +514,10 @@ fn App() -> Element {
     let on_change_font_size = use_callback({
         let bs = book_service.clone();
         move |sz: String| {
-            crate::platform::warn_on_err(bs.param_repo().set_value("ui_font_size", &sz), "Enregistrement de ui_font_size impossible");
+            crate::platform::warn_on_err(
+                bs.param_repo().set_value("ui_font_size", &sz),
+                "Enregistrement de ui_font_size impossible",
+            );
             ui_font_size.set(sz);
         }
     });

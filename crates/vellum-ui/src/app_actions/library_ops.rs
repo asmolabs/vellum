@@ -61,7 +61,8 @@ pub(super) fn build_library_handlers(
                 spawn(async move {
                     // Progress n/N streamed from the blocking import thread to the toast
                     let total = paths.len();
-                    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel::<usize>();
+                    let (progress_tx, mut progress_rx) =
+                        tokio::sync::mpsc::unbounded_channel::<usize>();
                     let mut toast = ctx.toast_msg;
                     if total > 1 {
                         spawn(async move {
@@ -70,7 +71,10 @@ pub(super) fn build_library_handlers(
                                     translate_fmt(
                                         locale,
                                         "actions.import_progress",
-                                        &[("done", &done.to_string()), ("total", &total.to_string())],
+                                        &[
+                                            ("done", &done.to_string()),
+                                            ("total", &total.to_string()),
+                                        ],
                                     ),
                                     true,
                                 )));
@@ -367,7 +371,11 @@ pub(super) fn build_library_handlers(
         }
         let count_str = count.to_string();
         ctx.pending_confirm.set(Some(ConfirmRequest {
-            title: translate_fmt(locale, "confirm.bulk_delete_title", &[("count", &count_str)]),
+            title: translate_fmt(
+                locale,
+                "confirm.bulk_delete_title",
+                &[("count", &count_str)],
+            ),
             message: translate(locale, "confirm.bulk_delete_message").to_string(),
             confirm_label: translate(locale, "confirm.delete_action").to_string(),
             offer_delete_files: true,
@@ -912,7 +920,11 @@ pub(super) fn build_library_handlers(
                 }
                 Err(e) => show_toast(
                     ctx.toast_msg,
-                    translate_fmt(*ctx.ui_locale.read(), "common.error", &[("error", &e.to_string())]),
+                    translate_fmt(
+                        *ctx.ui_locale.read(),
+                        "common.error",
+                        &[("error", &e.to_string())],
+                    ),
                     false,
                 ),
             }

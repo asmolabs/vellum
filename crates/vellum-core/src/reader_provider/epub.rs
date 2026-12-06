@@ -247,7 +247,9 @@ fn container_rootfile_path(container_xml: &str) -> Option<String> {
     static RE_ROOT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#).expect("valid rootfile regex")
     });
-    RE_ROOT.captures(container_xml).map(|caps| caps[1].to_string())
+    RE_ROOT
+        .captures(container_xml)
+        .map(|caps| caps[1].to_string())
 }
 
 /// HTML documents of the OPF spine, in reading order, as archive paths.
@@ -322,7 +324,10 @@ mod opf_tests {
             </opf:package>"#;
         assert_eq!(
             opf_spine_documents(opf, "OEBPS"),
-            vec!["OEBPS/text/ch1.xhtml".to_string(), "OEBPS/text/ch2.xhtml".to_string()]
+            vec![
+                "OEBPS/text/ch1.xhtml".to_string(),
+                "OEBPS/text/ch2.xhtml".to_string()
+            ]
         );
         assert_eq!(
             container_rootfile_path(r#"<container><rootfiles><rootfile media-type="x" full-path="OEBPS/content.opf"/></rootfiles></container>"#)

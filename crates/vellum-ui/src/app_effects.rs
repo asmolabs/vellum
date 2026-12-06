@@ -58,10 +58,7 @@ pub(crate) struct DetailExtraHandlers {
 }
 
 /// Observe l'arrivée près du bas de la liste pour charger les lots suivants de façon fluide, sans à-coups ni re-rendus intempestifs.
-pub(crate) fn use_infinite_scroll_observer(
-    mut visible_count: Signal<usize>,
-    total_count: usize,
-) {
+pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, total_count: usize) {
     use_effect(move || {
         let mut eval = document::eval(
             r#"
@@ -482,9 +479,11 @@ pub(crate) fn build_detail_extra_handlers(
     let bs_notes = book_service.clone();
     let on_export_notes_md = EventHandler::new(move |b_id: String| {
         let locale = *ui_locale.read();
-        if let Some(dest) =
-            crate::platform::save_file(translate(locale, "actions.export_notes_title"), "notes.md", &[("Markdown", &["md"])])
-        {
+        if let Some(dest) = crate::platform::save_file(
+            translate(locale, "actions.export_notes_title"),
+            "notes.md",
+            &[("Markdown", &["md"])],
+        ) {
             match bs_notes.export_book_notes_markdown(&b_id, Some(&dest)) {
                 Ok(_) => app_actions::show_toast(
                     toast_msg,

@@ -272,7 +272,12 @@ fn test_save_batch_and_load_batch() {
     let mut batch_books = Vec::new();
     for i in 0..25 {
         let mut b = Book::new(format!("Book {i}"), "Batch Author");
-        b.add_format(BookFormat::new("epub", format!("b{i}.epub"), format!("b{i}.epub"), 100));
+        b.add_format(BookFormat::new(
+            "epub",
+            format!("b{i}.epub"),
+            format!("b{i}.epub"),
+            100,
+        ));
         b.add_tag(Tag::new("BatchTag"));
         batch_books.push(b);
     }

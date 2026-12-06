@@ -191,7 +191,12 @@ pub fn extract_series_from_title(
         } else {
             None
         };
-        return Some((series, idx, clean_title, SeriesSuggestionSource::TitleBracket));
+        return Some((
+            series,
+            idx,
+            clean_title,
+            SeriesSuggestionSource::TitleBracket,
+        ));
     }
 
     // 1b. Motif entre crochets en fin de titre (ex: The Sacred Sword [Ben Hope-En-07])
@@ -205,7 +210,12 @@ pub fn extract_series_from_title(
             } else {
                 None
             };
-            return Some((series, idx, clean_title, SeriesSuggestionSource::TitleBracket));
+            return Some((
+                series,
+                idx,
+                clean_title,
+                SeriesSuggestionSource::TitleBracket,
+            ));
         }
     }
 
@@ -285,11 +295,18 @@ fn title_contains_series(title_lower: &str, series_lower: &str) -> bool {
     }
 }
 
-fn push_unique_choice(choices: &mut Vec<SeriesChoice>, seen: &mut HashSet<String>, choice: SeriesChoice) {
+fn push_unique_choice(
+    choices: &mut Vec<SeriesChoice>,
+    seen: &mut HashSet<String>,
+    choice: SeriesChoice,
+) {
     let key = format!(
         "{}|{}|{}",
         choice.series.to_lowercase(),
-        choice.series_index.map(|i| format!("{i:.2}")).unwrap_or_default(),
+        choice
+            .series_index
+            .map(|i| format!("{i:.2}"))
+            .unwrap_or_default(),
         choice.clean_title.as_deref().unwrap_or("")
     );
     if seen.insert(key) {
@@ -402,7 +419,9 @@ impl BookService {
             let title_lower = book.title.to_lowercase();
             let mut matched_series: Vec<&String> = existing_series
                 .iter()
-                .filter(|s| s.chars().count() >= 4 && title_contains_series(&title_lower, &s.to_lowercase()))
+                .filter(|s| {
+                    s.chars().count() >= 4 && title_contains_series(&title_lower, &s.to_lowercase())
+                })
                 .collect();
             matched_series.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
             for matched in matched_series {
@@ -482,9 +501,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -565,7 +584,10 @@ mod tests {
         let imported = Book::new("Les Enfants de Dune", "Frank Herbert");
         let saved_imported = book_repo.save(&imported).unwrap();
 
-        let suggestion = svc.suggest_series_for_book(&saved_imported).unwrap().unwrap();
+        let suggestion = svc
+            .suggest_series_for_book(&saved_imported)
+            .unwrap()
+            .unwrap();
         assert_eq!(suggestion.choices.len(), 2);
 
         // Règle personnalisée conservant les crochets dans le titre si souhaité
@@ -577,7 +599,10 @@ mod tests {
         svc.save_title_series_rules(&[rule]).unwrap();
 
         let bracket_book = book_repo
-            .save(&Book::new("[Fondation-02] Fondation et Empire", "Isaac Asimov"))
+            .save(&Book::new(
+                "[Fondation-02] Fondation et Empire",
+                "Isaac Asimov",
+            ))
             .unwrap();
         let s_custom = svc.suggest_series_for_book(&bracket_book).unwrap().unwrap();
         assert_eq!(s_custom.suggested_series, "Fondation");

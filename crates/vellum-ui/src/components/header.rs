@@ -46,7 +46,9 @@ pub fn Header(
         ViewMode::History => translate(locale, "nav.history").to_string(),
         ViewMode::Annotations => translate(locale, "nav.annotations").to_string(),
         ViewMode::DeviceManager => translate(locale, "nav.ereader").to_string(),
-        ViewMode::Grid | ViewMode::Table | ViewMode::TableCarousel => translate(locale, "nav.library").to_string(),
+        ViewMode::Grid | ViewMode::Table | ViewMode::TableCarousel => {
+            translate(locale, "nav.library").to_string()
+        }
     };
 
     rsx! {

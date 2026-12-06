@@ -82,10 +82,9 @@ pub fn BracketSeriesModal(
             let bs_task = bs.clone();
             spawn(async move {
                 let count_to_apply = to_apply.len();
-                let res = tokio::task::spawn_blocking(move || {
-                    bs_task.apply_bracket_series(&to_apply)
-                })
-                .await;
+                let res =
+                    tokio::task::spawn_blocking(move || bs_task.apply_bracket_series(&to_apply))
+                        .await;
                 is_applying.set(false);
                 match res {
                     Ok(Ok(_updated)) => {

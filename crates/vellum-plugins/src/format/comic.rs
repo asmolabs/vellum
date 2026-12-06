@@ -3,12 +3,12 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookFormatPlugin, ExtractedMetadata, PluginDescriptor, PluginType, VellumError, VellumPlugin,
     VellumResult,
 };
 use zip::ZipArchive;
-use vellum_domain::io::ReadLimitExt;
 
 pub struct ComicFormatPlugin {
     descriptor: PluginDescriptor,

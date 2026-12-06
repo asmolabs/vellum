@@ -11,8 +11,8 @@ mod series_suggestion;
 pub mod thumbnails;
 
 pub use bracket_series::{
-    apply_series_title_prefix, parse_bracket_series, retitle_for_series_change, strip_series_title_prefix, BracketSeriesCandidate,
-    BracketSeriesScanReport,
+    apply_series_title_prefix, parse_bracket_series, retitle_for_series_change,
+    strip_series_title_prefix, BracketSeriesCandidate, BracketSeriesScanReport,
 };
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
 pub use conversion::BulkConvertReport;

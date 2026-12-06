@@ -365,8 +365,7 @@ impl MtpSession {
             Ok(data) => Ok(parse_u32_array(&data)),
             Err(e) if parent == ROOT_PARENT => {
                 // Some MTP devices expect 0x00000000 instead of 0xFFFFFFFF for root
-                if let Ok(data) =
-                    self.exec_data_in(OP_GET_OBJECT_HANDLES, &[self.storage_id, 0, 0])
+                if let Ok(data) = self.exec_data_in(OP_GET_OBJECT_HANDLES, &[self.storage_id, 0, 0])
                 {
                     Ok(parse_u32_array(&data))
                 } else {
@@ -483,10 +482,15 @@ impl MtpSession {
         let size_u32 = u32::try_from(bytes.len()).map_err(|_| {
             VellumError::Plugin("Fichier trop volumineux (> 4 Go) pour MTP.".to_string())
         })?;
-    let send_parent = if parent == ROOT_PARENT { 0 } else { parent };
-    let obj_info =
-        build_object_info(self.storage_id, FMT_UNDEFINED, size_u32, send_parent, filename);
-    let tx1 = self.send_command(OP_SEND_OBJECT_INFO, &[self.storage_id, send_parent])?;
+        let send_parent = if parent == ROOT_PARENT { 0 } else { parent };
+        let obj_info = build_object_info(
+            self.storage_id,
+            FMT_UNDEFINED,
+            size_u32,
+            send_parent,
+            filename,
+        );
+        let tx1 = self.send_command(OP_SEND_OBJECT_INFO, &[self.storage_id, send_parent])?;
         self.send_data(OP_SEND_OBJECT_INFO, tx1, &obj_info)?;
         let (code1, params1) = self.read_response()?;
         if code1 != RESP_OK {
@@ -694,13 +698,7 @@ struct MtpObjectInfo {
     filename: String,
 }
 
-fn encode_container(
-    ctype: u16,
-    code: u16,
-    tx_id: u32,
-    params: &[u32],
-    payload: &[u8],
-) -> Vec<u8> {
+fn encode_container(ctype: u16, code: u16, tx_id: u32, params: &[u32], payload: &[u8]) -> Vec<u8> {
     let total_len = (12 + params.len() * 4 + payload.len()) as u32;
     let mut out = Vec::with_capacity(total_len as usize);
     out.extend_from_slice(&total_len.to_le_bytes());

@@ -2,10 +2,10 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use tempfile::NamedTempFile;
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{VellumError, VellumResult};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
-use vellum_domain::io::ReadLimitExt;
 
 /// Transforms a standard EPUB into a KEPUB (Kobo EPUB) by injecting koboSpan tags
 /// into paragraph elements (`<p>`), allowing the Kobo ACCESS rendering engine to handle

@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookTransformationPlugin, ConfigField, PluginDescriptor, PluginType, VellumError, VellumPlugin,
     VellumResult,
 };
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
-use vellum_domain::io::ReadLimitExt;
 
 pub struct OceanOfPdfCleanerPlugin {
     descriptor: PluginDescriptor,

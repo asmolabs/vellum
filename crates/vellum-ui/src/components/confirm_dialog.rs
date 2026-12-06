@@ -15,7 +15,11 @@ pub struct ConfirmRequest {
 }
 
 #[component]
-pub fn ConfirmDialog(locale: Locale, request: ConfirmRequest, on_close: EventHandler<()>) -> Element {
+pub fn ConfirmDialog(
+    locale: Locale,
+    request: ConfirmRequest,
+    on_close: EventHandler<()>,
+) -> Element {
     let mut delete_files = use_signal(|| true);
     let on_confirm = request.on_confirm;
     rsx! {

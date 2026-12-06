@@ -31,7 +31,11 @@ pub fn AuthorsView(
     let mut visible_count = use_signal(|| 60_usize);
 
     use_effect(move || {
-        let _ = (local_q.read().clone(), *active_letter.read(), *sort_by_count.read());
+        let _ = (
+            local_q.read().clone(),
+            *active_letter.read(),
+            *sort_by_count.read(),
+        );
         visible_count.set(60);
     });
 
@@ -210,7 +214,11 @@ pub fn SeriesView(
     let mut visible_count = use_signal(|| 60_usize);
 
     use_effect(move || {
-        let _ = (local_q.read().clone(), *active_letter.read(), *sort_by_count.read());
+        let _ = (
+            local_q.read().clone(),
+            *active_letter.read(),
+            *sort_by_count.read(),
+        );
         visible_count.set(60);
     });
 
@@ -220,12 +228,14 @@ pub fn SeriesView(
             if let Some(ref s) = b.series {
                 let trimmed = s.trim();
                 if !trimmed.is_empty() {
-                    let entry = map.entry(trimmed.to_string()).or_insert_with(|| SeriesItem {
-                        name: trimmed.to_string(),
-                        total: 0,
-                        finished: 0,
-                        covers: Vec::with_capacity(3),
-                    });
+                    let entry = map
+                        .entry(trimmed.to_string())
+                        .or_insert_with(|| SeriesItem {
+                            name: trimmed.to_string(),
+                            total: 0,
+                            finished: 0,
+                            covers: Vec::with_capacity(3),
+                        });
                     entry.total += 1;
                     if b.is_finished {
                         entry.finished += 1;

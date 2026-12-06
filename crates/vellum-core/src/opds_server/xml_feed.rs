@@ -233,5 +233,11 @@ pub(super) async fn download_handler(
         return StatusCode::NOT_FOUND.into_response();
     };
     let disposition = format!("attachment; filename=\"{safe_name}\"");
-    super::serve_file(&path, Some(get_mime_type(&format)), Some(&disposition), req_headers).await
+    super::serve_file(
+        &path,
+        Some(get_mime_type(&format)),
+        Some(&disposition),
+        req_headers,
+    )
+    .await
 }

@@ -16,7 +16,9 @@ pub enum ReadingStatus {
     Reading,
     Finished,
     /// Rated 5 stars and tagged with `tag_name` (localized by the caller).
-    Favorite { tag_name: String },
+    Favorite {
+        tag_name: String,
+    },
 }
 
 impl BookService {
@@ -61,7 +63,9 @@ impl BookService {
     /// Sets (or clears) the 0–5 star rating, recording a sync event like any other edit.
     pub fn set_rating(&self, book_id: &str, rating: Option<i32>) -> VellumResult<Book> {
         if let Some(r) = rating.filter(|r| !(0..=5).contains(r)) {
-            return Err(VellumError::InvalidArgument(format!("Note invalide: {r} (0 à 5)")));
+            return Err(VellumError::InvalidArgument(format!(
+                "Note invalide: {r} (0 à 5)"
+            )));
         }
         let mut book = self
             .book_repo
@@ -134,9 +138,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -169,9 +173,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -198,13 +202,13 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::ProgressUpdated {
-                    book_id: saved.id.clone(),
-                    progress_percent: saved.progress_percent,
-                    current_chapter_index: saved.current_chapter_index,
-                    total_chapters: saved.total_chapters,
-                    last_read_at: saved.last_read_at.clone().unwrap_or_default(),
-                    is_finished: saved.is_finished,
-                });
+            book_id: saved.id.clone(),
+            progress_percent: saved.progress_percent,
+            current_chapter_index: saved.current_chapter_index,
+            total_chapters: saved.total_chapters,
+            last_read_at: saved.last_read_at.clone().unwrap_or_default(),
+            is_finished: saved.is_finished,
+        });
 
         Ok(saved)
     }

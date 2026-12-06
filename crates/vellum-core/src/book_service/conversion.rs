@@ -189,9 +189,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }

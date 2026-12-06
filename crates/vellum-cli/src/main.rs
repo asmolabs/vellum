@@ -46,7 +46,10 @@ async fn main() {
             .unwrap_or(services.opds_port);
         let token = Some(services.opds_token.clone());
         println!("Serveur OPDS / Web Companion démarré sur http://{host}:{port}");
-        println!("Accès : http://{host}:{port}/?token={}", services.opds_token);
+        println!(
+            "Accès : http://{host}:{port}/?token={}",
+            services.opds_token
+        );
         if let Err(e) = OpdsServer::run_server_with_services_on(
             (*bs).clone(),
             Some(services.sync_service.clone()),

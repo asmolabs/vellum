@@ -236,7 +236,9 @@ impl PluginService {
                 let value = self.read_secret_field(store, &db_key);
                 map.insert(
                     field.key,
-                    value.map(serde_json::Value::String).unwrap_or(field.default_value),
+                    value
+                        .map(serde_json::Value::String)
+                        .unwrap_or(field.default_value),
                 );
                 continue;
             }
@@ -274,7 +276,11 @@ impl PluginService {
                 serde_json::Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            if let Some(store) = self.secret_store.as_ref().filter(|_| secret_keys.contains(k)) {
+            if let Some(store) = self
+                .secret_store
+                .as_ref()
+                .filter(|_| secret_keys.contains(k))
+            {
                 store.set_secret(&db_key, &val_str)?;
                 self.param_repo.set_value(&db_key, "")?;
                 continue;

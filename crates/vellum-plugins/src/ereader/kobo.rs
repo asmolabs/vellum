@@ -353,7 +353,11 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
 
         if is_kepub_convert {
             let display_title = format_kobo_bracket_title(book);
-            kepubify::convert_epub_to_kepub_with_title(source_file, &dest_file, Some(&display_title))?;
+            kepubify::convert_epub_to_kepub_with_title(
+                source_file,
+                &dest_file,
+                Some(&display_title),
+            )?;
         } else {
             std::fs::copy(source_file, &dest_file).map_err(|e| {
                 VellumError::Plugin(format!("Erreur lors de la copie sur la Kobo: {e}"))

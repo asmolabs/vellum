@@ -463,14 +463,11 @@ async fn test_calibre_library_import_with_progress_and_cancel() {
 
     // 1. Test normal progress tracking
     let mut progress_events = Vec::new();
-    let report = book_service.import_calibre_library_with_progress(
-        calibre_root,
-        true,
-        None,
-        |done, total, title| {
+    let report = book_service
+        .import_calibre_library_with_progress(calibre_root, true, None, |done, total, title| {
             progress_events.push((done, total, title.to_string()));
-        },
-    ).expect("import success");
+        })
+        .expect("import success");
 
     assert_eq!(report.books_imported, 2);
     assert!(!report.cancelled);
@@ -480,12 +477,9 @@ async fn test_calibre_library_import_with_progress_and_cancel() {
 
     // 2. Test cancellation token
     let cancel = AtomicBool::new(true);
-    let cancel_report = book_service.import_calibre_library_with_progress(
-        calibre_root,
-        true,
-        Some(&cancel),
-        |_, _, _| {},
-    ).expect("import handled with cancel");
+    let cancel_report = book_service
+        .import_calibre_library_with_progress(calibre_root, true, Some(&cancel), |_, _, _| {})
+        .expect("import handled with cancel");
 
     assert!(cancel_report.cancelled);
     assert_eq!(cancel_report.books_imported, 0);
@@ -908,7 +902,10 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
     let b3 = vellum_domain::Book::new("[Warhammer] Wulfrik", "C.L. Werner");
     let b4 = vellum_domain::Book::new("Fondation", "Isaac Asimov");
 
-    book_service.book_repo().save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()]).unwrap();
+    book_service
+        .book_repo()
+        .save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
+        .unwrap();
 
     let scan = book_service.scan_bracket_series().unwrap();
     assert_eq!(scan.total_books, 4);
@@ -965,9 +962,13 @@ fn test_plugin_api_keys_are_kept_out_of_sqlite() {
     // New keys go straight to the secret store
     let mut update = std::collections::HashMap::new();
     update.insert("api_key".to_string(), serde_json::json!("new-key"));
-    plugins.save_plugin_config("comicvine-enricher", &update).unwrap();
+    plugins
+        .save_plugin_config("comicvine-enricher", &update)
+        .unwrap();
     assert_eq!(
-        store.get_secret("plugin.comicvine-enricher.api_key").as_deref(),
+        store
+            .get_secret("plugin.comicvine-enricher.api_key")
+            .as_deref(),
         Some("new-key")
     );
     assert_eq!(
@@ -1010,6 +1011,9 @@ async fn test_reading_status_and_rating_rules() {
     assert_eq!(fav.rating, Some(5));
     assert!(fav.tags.iter().any(|t| t.name == "Favoris"));
 
-    assert_eq!(book_service.set_rating(&book.id, Some(3)).unwrap().rating, Some(3));
+    assert_eq!(
+        book_service.set_rating(&book.id, Some(3)).unwrap().rating,
+        Some(3)
+    );
     assert!(book_service.set_rating(&book.id, Some(9)).is_err());
 }

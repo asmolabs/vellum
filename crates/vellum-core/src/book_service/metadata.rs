@@ -61,9 +61,9 @@ impl BookService {
                 }
                 let saved = self.book_repo.save(&book)?;
                 self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                            book: saved.clone(),
-                            tags: saved.tags.clone(),
-                        });
+                    book: saved.clone(),
+                    tags: saved.tags.clone(),
+                });
                 updated_list.push(saved);
             }
         }
@@ -182,9 +182,9 @@ impl BookService {
         let _ = self.ensure_book_thumbnail(&saved);
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -309,9 +309,9 @@ impl BookService {
         let _ = self.ensure_book_thumbnail(&saved);
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -361,9 +361,9 @@ impl BookService {
         let _ = self.ensure_book_thumbnail(&saved);
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }

@@ -36,6 +36,9 @@ mod tests {
         let nfc = "García Márquez – Søren Ærø, Łódź, cœur";
         let nfd: String = nfc.nfd().collect();
         assert_eq!(fold_diacritics(nfc), fold_diacritics(&nfd));
-        assert_eq!(fold_diacritics(nfc), "Garcia Marquez – Soren AEro, Lodz, coeur");
+        assert_eq!(
+            fold_diacritics(nfc),
+            "Garcia Marquez – Soren AEro, Lodz, coeur"
+        );
     }
 }

@@ -20,6 +20,7 @@ Le workspace Rust (`crates/`) est découpé en 5 crates avec sens de dépendance
 
 ## Qualité & Validation avant commit
 - Toujours exécuter :
+  - `cargo fmt --all --check`
   - `cargo test`
   - `cargo clippy --workspace --all-targets`
 - Surveiller la taille de `target/` (éviter l'accumulation inutile d'artefacts debug).

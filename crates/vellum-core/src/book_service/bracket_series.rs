@@ -5,16 +5,16 @@ use vellum_domain::VellumResult;
 
 use super::BookService;
 
-static RE_INSIDE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\[(?P<inside>[^\]]+)\]").expect("valid regex")
-});
+static RE_INSIDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\[(?P<inside>[^\]]+)\]").expect("valid regex"));
 
 static RE_LANG_INDEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?P<series>.+?)[- _]+(?P<lang>EN|FR|VO|US|UK|ES|DE|IT|NL|PT|RU|JA|ZH)[- _]+T?(?P<idx>\d+(?:\.\d+)?)(?P<subidx>[a-zA-Z])?$").expect("valid regex")
 });
 
 static RE_INDEX_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?P<series>.+?)[- _]+T?(?P<idx>\d+(?:\.\d+)?)(?P<subidx>[a-zA-Z])?$").expect("valid regex")
+    Regex::new(r"(?i)^(?P<series>.+?)[- _]+T?(?P<idx>\d+(?:\.\d+)?)(?P<subidx>[a-zA-Z])?$")
+        .expect("valid regex")
 });
 
 /// Candidat à l'extraction de série depuis un titre entre crochets.
@@ -109,12 +109,21 @@ pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<
 
     // 1. Motif avec code langue explicite (ex: [Ben Hope-En-07] ou [Avatar - EN - 01])
     if let Some(caps) = RE_LANG_INDEX.captures(inside) {
-        let series = caps.name("series")?.as_str().trim_matches(&[' ', '-', '_'] as &[_]).to_string();
+        let series = caps
+            .name("series")?
+            .as_str()
+            .trim_matches(&[' ', '-', '_'] as &[_])
+            .to_string();
         let lang = caps.name("lang").map(|m| m.as_str().to_uppercase());
         let idx_str = caps.name("idx")?.as_str();
         let mut idx: f64 = idx_str.parse().ok()?;
         if let Some(sub) = caps.name("subidx") {
-            let ch = sub.as_str().chars().next().unwrap_or('a').to_ascii_lowercase();
+            let ch = sub
+                .as_str()
+                .chars()
+                .next()
+                .unwrap_or('a')
+                .to_ascii_lowercase();
             idx += ((ch as u8).saturating_sub(b'a') + 1) as f64 * 0.1;
         }
         return Some((series, Some(idx), lang));
@@ -122,11 +131,20 @@ pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<
 
     // 2. Motif avec série et numéro de tome (ex: [Le Virus Morningstar-03] ou [Gotrek et Felix-07])
     if let Some(caps) = RE_INDEX_ONLY.captures(inside) {
-        let series = caps.name("series")?.as_str().trim_matches(&[' ', '-', '_'] as &[_]).to_string();
+        let series = caps
+            .name("series")?
+            .as_str()
+            .trim_matches(&[' ', '-', '_'] as &[_])
+            .to_string();
         let idx_str = caps.name("idx")?.as_str();
         let mut idx: f64 = idx_str.parse().ok()?;
         if let Some(sub) = caps.name("subidx") {
-            let ch = sub.as_str().chars().next().unwrap_or('a').to_ascii_lowercase();
+            let ch = sub
+                .as_str()
+                .chars()
+                .next()
+                .unwrap_or('a')
+                .to_ascii_lowercase();
             idx += ((ch as u8).saturating_sub(b'a') + 1) as f64 * 0.1;
         }
         return Some((series, Some(idx), None));
@@ -168,7 +186,10 @@ impl BookService {
     }
 
     /// Applique les séries et tomes déduits sur les livres sélectionnés, SANS modifier les titres.
-    pub fn apply_bracket_series(&self, candidates: &[BracketSeriesCandidate]) -> VellumResult<usize> {
+    pub fn apply_bracket_series(
+        &self,
+        candidates: &[BracketSeriesCandidate],
+    ) -> VellumResult<usize> {
         let updates: Vec<(String, String, Option<f64>)> = candidates
             .iter()
             .map(|c| (c.book_id.clone(), c.series.clone(), c.series_index))
@@ -202,9 +223,9 @@ impl BookService {
                 book.title = new_title;
                 let saved = self.book_repo.save(&book)?;
                 self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                            book: saved.clone(),
-                            tags: saved.tags.clone(),
-                        });
+                    book: saved.clone(),
+                    tags: saved.tags.clone(),
+                });
                 updated_count += 1;
             }
         }

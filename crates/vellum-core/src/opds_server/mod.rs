@@ -81,7 +81,11 @@ impl OpdsAccess {
 pub fn lan_ip_address() -> Option<IpAddr> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:80").ok()?;
-    socket.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback())
+    socket
+        .local_addr()
+        .ok()
+        .map(|a| a.ip())
+        .filter(|ip| !ip.is_loopback())
 }
 
 #[derive(Clone)]
@@ -244,7 +248,9 @@ impl OpdsServer {
         port: u16,
         auth_token: Option<String>,
     ) -> VellumResult<()> {
-        let ip: IpAddr = host.parse().unwrap_or_else(|_| IpAddr::from([127, 0, 0, 1]));
+        let ip: IpAddr = host
+            .parse()
+            .unwrap_or_else(|_| IpAddr::from([127, 0, 0, 1]));
         let app = Self::router_with_services(book_service, sync_service, auth_token);
         let addr = SocketAddr::new(ip, port);
         let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -292,7 +298,9 @@ pub(super) async fn serve_file(
             req.headers_mut().insert(name, v.clone());
         }
     }
-    let Ok(resp) = tower_http::services::ServeFile::new(path).oneshot(req).await;
+    let Ok(resp) = tower_http::services::ServeFile::new(path)
+        .oneshot(req)
+        .await;
     let mut resp = resp.map(axum::body::Body::new);
     if resp.status().is_success() {
         if let Some(ct) = mime.and_then(|m| HeaderValue::from_str(m).ok()) {
@@ -384,7 +392,11 @@ fn is_cross_site_write(req: &Request) -> bool {
     let Some(origin) = req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()) else {
         return false;
     };
-    let host = req.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let host = req
+        .headers()
+        .get(HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     let origin_host = origin
         .split_once("://")
         .map(|(_, rest)| rest)

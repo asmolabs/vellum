@@ -359,10 +359,7 @@ pub trait DeviceSyncPlugin: VellumPlugin {
     fn delete_book(&self, mount_point: &Path, relative_path: &Path) -> VellumResult<()> {
         let target = resolve_device_book_path(mount_point, relative_path)?;
         std::fs::remove_file(&target).map_err(|e| {
-            crate::VellumError::Plugin(format!(
-                "Impossible de supprimer {}: {e}",
-                target.display()
-            ))
+            crate::VellumError::Plugin(format!("Impossible de supprimer {}: {e}", target.display()))
         })
     }
 }

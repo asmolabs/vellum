@@ -22,8 +22,8 @@ pub trait ReadLimitExt: Read {
     fn read_to_string_limited(&mut self, buf: &mut String) -> io::Result<usize> {
         let mut bytes = Vec::new();
         let n = self.read_to_end_limited(&mut bytes)?;
-        let text = String::from_utf8(bytes)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let text =
+            String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         buf.push_str(&text);
         Ok(n)
     }

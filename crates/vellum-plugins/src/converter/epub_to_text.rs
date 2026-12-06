@@ -3,12 +3,12 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookConverterPlugin, PluginDescriptor, PluginType, TestResult, VellumError, VellumPlugin,
     VellumResult,
 };
 use zip::ZipArchive;
-use vellum_domain::io::ReadLimitExt;
 
 pub struct EpubToTextConverterPlugin {
     descriptor: PluginDescriptor,

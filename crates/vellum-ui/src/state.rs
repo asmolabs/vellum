@@ -159,7 +159,10 @@ impl ReaderSession {
         let vellum_dir = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".vellum");
-        crate::platform::warn_on_err(self.user_data.save_to_dir(&vellum_dir, &self.book.id), "Sauvegarde impossible");
+        crate::platform::warn_on_err(
+            self.user_data.save_to_dir(&vellum_dir, &self.book.id),
+            "Sauvegarde impossible",
+        );
     }
 
     pub fn jump_to_page(&mut self, target: usize) {

@@ -262,11 +262,11 @@ impl DeviceService {
                     } else {
                         &[]
                     };
-                    if let Some(fmt) = book
-                        .formats
-                        .iter()
-                        .find(|f| fallback_exts.iter().any(|e| f.format.eq_ignore_ascii_case(e)))
-                    {
+                    if let Some(fmt) = book.formats.iter().find(|f| {
+                        fallback_exts
+                            .iter()
+                            .any(|e| f.format.eq_ignore_ascii_case(e))
+                    }) {
                         self.book_service.library_path().join(&fmt.filepath)
                     } else {
                         return Err(conv_err);
@@ -493,7 +493,8 @@ impl DeviceService {
             .iter()
             .map(|d_book| {
                 let norm_d_title = normalize_for_match(&d_book.title);
-                let norm_d_stripped = normalize_for_match(&strip_brackets_and_parens(&d_book.title));
+                let norm_d_stripped =
+                    normalize_for_match(&strip_brackets_and_parens(&d_book.title));
                 let raw_stem = Path::new(&d_book.filename)
                     .file_stem()
                     .and_then(|s| s.to_str())
@@ -705,7 +706,10 @@ impl DeviceService {
             match plugin.delete_book(&mount, rel) {
                 Ok(()) => deleted += 1,
                 Err(e) => {
-                    warn!("Erreur lors de la suppression de {:?} sur {:?}: {e}", rel, kind);
+                    warn!(
+                        "Erreur lors de la suppression de {:?} sur {:?}: {e}",
+                        rel, kind
+                    );
                 }
             }
         }
@@ -713,11 +717,7 @@ impl DeviceService {
     }
 
     /// Safely unmounts / ejects a connected eReader volume from the OS.
-    pub fn eject_device(
-        &self,
-        kind: DeviceKind,
-        custom_mount: Option<&Path>,
-    ) -> VellumResult<()> {
+    pub fn eject_device(&self, kind: DeviceKind, custom_mount: Option<&Path>) -> VellumResult<()> {
         let mount = if let Some(custom) = custom_mount.filter(|p| p.exists()) {
             custom.to_path_buf()
         } else {
@@ -810,7 +810,9 @@ fn strip_brackets_and_parens(s: &str) -> String {
     let mut out = s.trim().to_string();
     while out.starts_with('[') {
         if let Some(end) = out.find(']') {
-            out = out[end + 1..].trim_start_matches(&[' ', '-', '–', '—', ':', '_'][..]).to_string();
+            out = out[end + 1..]
+                .trim_start_matches(&[' ', '-', '–', '—', ':', '_'][..])
+                .to_string();
         } else {
             break;
         }
@@ -906,7 +908,9 @@ impl TransferFilter {
             || series == self.series;
         let author_ok = self.author.is_empty() || b.author.trim() == self.author;
         let format_ok = self.format.is_empty()
-            || b.formats.iter().any(|f| f.format.eq_ignore_ascii_case(&self.format));
+            || b.formats
+                .iter()
+                .any(|f| f.format.eq_ignore_ascii_case(&self.format));
         let status_ok = match self.status.as_str() {
             "reading" => b.progress_percent > 0.0 && !b.is_finished,
             "to_read" => b.progress_percent == 0.0 && !b.is_finished,
@@ -979,7 +983,10 @@ mod tests {
         assert!(authors_match("Herbert, Frank", "Frank Herbert"));
         assert!(authors_match("Frank Herbert", "Frank Herbert"));
         assert!(authors_match("", "Frank Herbert"));
-        assert!(authors_match("Gabriel García Márquez", "Garcia Marquez, Gabriel"));
+        assert!(authors_match(
+            "Gabriel García Márquez",
+            "Garcia Marquez, Gabriel"
+        ));
         assert!(!authors_match("Isaac Asimov", "Frank Herbert"));
     }
 }

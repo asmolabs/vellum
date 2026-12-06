@@ -19,10 +19,7 @@ pub fn DeviceManagerModal(
     on_updated: EventHandler<()>,
 ) -> Element {
     let devs = connected_devices.read().clone();
-    let initial_kind = devs
-        .first()
-        .map(|d| d.kind)
-        .unwrap_or(DeviceKind::Generic);
+    let initial_kind = devs.first().map(|d| d.kind).unwrap_or(DeviceKind::Generic);
 
     let mut selected_kind = use_signal(|| initial_kind);
     let mut user_picked_kind = use_signal(|| false);
@@ -65,7 +62,9 @@ pub fn DeviceManagerModal(
             let ds_task = ds.clone();
             spawn(async move {
                 // Re-detect connected devices so hot-plugged eReaders are picked up
-                if let Ok(devs) = tokio::task::spawn_blocking(move || ds_detect.detect_connected_devices()).await {
+                if let Ok(devs) =
+                    tokio::task::spawn_blocking(move || ds_detect.detect_connected_devices()).await
+                {
                     if *connected_devices.peek() != devs {
                         connected_devices.set(devs.clone());
                     }
@@ -136,7 +135,11 @@ pub fn DeviceManagerModal(
             let kind = *selected_kind.peek();
             let custom = custom_mount.peek().clone();
             let fmt_sel = target_format.peek().clone();
-            let fmt_opt = if fmt_sel == "auto" { None } else { Some(fmt_sel) };
+            let fmt_opt = if fmt_sel == "auto" {
+                None
+            } else {
+                Some(fmt_sel)
+            };
             let ids: Vec<String> = selected_transfer_ids.peek().iter().cloned().collect();
             if ids.is_empty() {
                 return;

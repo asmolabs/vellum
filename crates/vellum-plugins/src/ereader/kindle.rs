@@ -144,7 +144,8 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
 
     fn detect_device(&self, custom_mount: Option<&Path>) -> Option<PathBuf> {
         if let Some(custom) = custom_mount {
-            if custom.exists() && (custom.join("documents").exists() || custom.join("system").exists())
+            if custom.exists()
+                && (custom.join("documents").exists() || custom.join("system").exists())
             {
                 return Some(custom.to_path_buf());
             }
@@ -434,11 +435,18 @@ fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
     if rec0 + 132 > data.len() {
         return None;
     }
-    let mobi_header_len =
-        u32::from_be_bytes([data[rec0 + 20], data[rec0 + 21], data[rec0 + 22], data[rec0 + 23]])
-            as usize;
-    let exth_flags =
-        u32::from_be_bytes([data[rec0 + 128], data[rec0 + 129], data[rec0 + 130], data[rec0 + 131]]);
+    let mobi_header_len = u32::from_be_bytes([
+        data[rec0 + 20],
+        data[rec0 + 21],
+        data[rec0 + 22],
+        data[rec0 + 23],
+    ]) as usize;
+    let exth_flags = u32::from_be_bytes([
+        data[rec0 + 128],
+        data[rec0 + 129],
+        data[rec0 + 130],
+        data[rec0 + 131],
+    ]);
     if (exth_flags & 0x40) == 0 {
         return None;
     }
@@ -469,9 +477,8 @@ fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
             break;
         }
         let tag = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-        let len =
-            u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
-                as usize;
+        let len = u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+            as usize;
         if len < 8 || pos + len > exth_end {
             break;
         }

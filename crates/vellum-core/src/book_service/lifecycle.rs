@@ -234,10 +234,10 @@ impl BookService {
         }
 
         self.record_sync_action(vellum_domain::SyncAction::BookCreated {
-                    book: saved.clone(),
-                    formats: saved.formats.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            formats: saved.formats.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -319,9 +319,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
 
         self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                });
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -331,8 +331,8 @@ impl BookService {
     /// malformed path can never wipe the library root or anything outside it.
     fn delete_book_files(&self, book: &Book) {
         let first_rel = Path::new(&book.formats[0].filepath);
-        let is_book_folder_layout = vellum_domain::is_safe_relative_path(first_rel)
-            && first_rel.components().count() >= 3;
+        let is_book_folder_layout =
+            vellum_domain::is_safe_relative_path(first_rel) && first_rel.components().count() >= 3;
         let book_dir = is_book_folder_layout
             .then(|| self.library_path.join(first_rel))
             .and_then(|p| p.parent().map(Path::to_path_buf));
@@ -375,8 +375,8 @@ impl BookService {
         self.invalidate_book_thumbnail(book_id);
 
         self.record_sync_action(vellum_domain::SyncAction::BookDeleted {
-                    book_id: book_id.to_string(),
-                });
+            book_id: book_id.to_string(),
+        });
 
         Ok(())
     }

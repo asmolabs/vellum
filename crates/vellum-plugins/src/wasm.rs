@@ -202,7 +202,10 @@ impl WasmPluginRunner {
         let out_len = ((packed as u64) & 0xFFFF_FFFF) as usize;
         // The plugin controls `out_len`: check it fits in its (bounded) memory before allocating
         let memory_len = memory.data(&store).len();
-        if out_ptr.checked_add(out_len).is_none_or(|end| end > memory_len) {
+        if out_ptr
+            .checked_add(out_len)
+            .is_none_or(|end| end > memory_len)
+        {
             return Err(VellumError::Plugin(format!(
                 "WASM hook '{hook_fn}' returned an out-of-bounds output ({out_len} bytes at {out_ptr})"
             )));

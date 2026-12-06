@@ -56,7 +56,10 @@ pub fn resolve_opds_token(secret_store: &crate::SecretStore) -> String {
     {
         return t;
     }
-    if let Some(t) = secret_store.get_secret("opds_token").filter(|t| !t.trim().is_empty()) {
+    if let Some(t) = secret_store
+        .get_secret("opds_token")
+        .filter(|t| !t.trim().is_empty())
+    {
         return t;
     }
     let token = crate::opds_server::generate_access_token();
@@ -97,7 +100,10 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
             let _ = std::fs::create_dir_all(&fallback_dir);
             let fallback_path = fallback_dir.join("metadata.db");
             Database::open(&fallback_path).unwrap_or_else(|err| {
-                panic!("Impossible d'ouvrir la base SQLite ({:?}: {e}, fallback {:?}: {err})", app_cfg.database_path, fallback_path);
+                panic!(
+                    "Impossible d'ouvrir la base SQLite ({:?}: {e}, fallback {:?}: {err})",
+                    app_cfg.database_path, fallback_path
+                );
             })
         }
     };
@@ -226,7 +232,12 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
         .get_value("opds_lan_enabled")
         .ok()
         .flatten()
-        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+        .is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
     if opds_running {
         let opds_bs = book_service.clone();
         let opds_sync = sync_service.clone();

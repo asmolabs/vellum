@@ -11,9 +11,9 @@ use regex::Regex;
 use roxmltree::Document;
 use std::fs::File;
 use std::path::Path;
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{VellumError, VellumResult};
 use zip::ZipArchive;
-use vellum_domain::io::ReadLimitExt;
 
 pub(super) fn map_zip<T>(res: zip::result::ZipResult<T>) -> VellumResult<T> {
     res.map_err(|e| VellumError::Zip(e.to_string()))

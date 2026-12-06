@@ -365,7 +365,8 @@ mod tests {
         assert!(clean.contains("<h1>Chapitre 1</h1>"));
         assert!(clean.contains("Texte normal"));
         assert!(clean.contains("data:image/png;base64,iVBORw0KGgo="));
-        let link = sanitize_reader_html(r#"<a href="data:text/html,<script>alert(1)</script>">x</a>"#);
+        let link =
+            sanitize_reader_html(r#"<a href="data:text/html,<script>alert(1)</script>">x</a>"#);
         assert!(!link.contains("data:"));
         assert!(!clean.contains("onerror"));
         assert!(!clean.contains("onclick"));
