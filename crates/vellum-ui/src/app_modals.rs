@@ -197,7 +197,7 @@ pub(crate) fn render_app_overlays(
                 on_change_font_size: {
                     let bs = book_service.clone();
                     move |sz: String| {
-                        let _ = bs.param_repo().set_value("ui_font_size", &sz);
+                        crate::platform::warn_on_err(bs.param_repo().set_value("ui_font_size", &sz), "Enregistrement de ui_font_size impossible");
                         st.ui_font_size.set(sz);
                     }
                 },
@@ -268,7 +268,7 @@ pub(crate) fn render_app_overlays(
                     let bs = book_service.clone();
                     move |dir: String| {
                         let locale = *st.ui_locale.read();
-                        let _ = bs.param_repo().set_value("watch_folder_path", &dir);
+                        crate::platform::warn_on_err(bs.param_repo().set_value("watch_folder_path", &dir), "Enregistrement de watch_folder_path impossible");
                         st.watch_folder_path.set(dir.clone());
                         match vellum_core::WatchFolderService::scan_once(
                             &bs,

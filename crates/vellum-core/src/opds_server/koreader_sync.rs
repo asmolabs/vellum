@@ -69,12 +69,16 @@ pub(super) async fn put_progress_handler(
 
     if let Err(status) = super::run_blocking(move || {
         if let Some(json_str) = payload_json {
-            let _ = service.param_repo().set_value(&param_key, &json_str);
+            if let Err(e) = service.param_repo().set_value(&param_key, &json_str) {
+                tracing::warn!("KOReader : progression de {doc_key_bg} non enregistrée : {e}");
+            }
         }
 
         // Si le document correspond à un book_id Vellum ou à un hash/titre connu, on répercute la progression
         if let Ok(Some(_book)) = service.get_book_by_id(&doc_key_bg) {
-            let _ = service.update_reading_progress(&doc_key_bg, 0, 0, pct, finished);
+            if let Err(e) = service.update_reading_progress(&doc_key_bg, 0, 0, pct, finished) {
+                tracing::warn!("KOReader : progression du livre {doc_key_bg} non appliquée : {e}");
+            }
         }
     })
     .await

@@ -249,7 +249,7 @@ impl BookRepository {
             .map(|s| format!("%{}%", s.to_lowercase()));
         let tag_filter = tag_name
             .map(str::trim)
-            .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("Tous"))
+            .filter(|t| !t.is_empty())
             .map(String::from);
 
         let ids: Vec<String> = if search_pattern.is_none() && tag_filter.is_none() {
@@ -293,7 +293,7 @@ impl BookRepository {
         };
         let tag_filter = tag_name
             .map(str::trim)
-            .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("Tous"))
+            .filter(|t| !t.is_empty())
             .map(String::from);
 
         let conn = self.db.lock()?;

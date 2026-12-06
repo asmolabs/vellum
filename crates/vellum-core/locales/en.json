@@ -604,6 +604,7 @@
   "actions.deleted_one": "🗑️ Book deleted from library",
   "actions.bulk_updated": "✅ {count} book(s) updated",
   "actions.bulk_deleted": "🗑️ {count} book(s) deleted",
+  "actions.bulk_deleted_partial": "⚠️ {count} book(s) deleted, {failed} failed — see the log",
   "actions.watch_folder_ok": "📥 Watch Folder: {imported} imported, {skipped} duplicate(s) skipped",
   "actions.watch_folder_err": "Watch Folder error: {error}",
   "actions.catalog_filter": "Catalog",

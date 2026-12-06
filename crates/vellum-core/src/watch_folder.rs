@@ -71,7 +71,13 @@ impl WatchFolderService {
                                 let safe_name =
                                     BookService::sanitize_filename(&fname.to_string_lossy());
                                 let dest = processed_dir.join(safe_name);
-                                let _ = fs::rename(&file_path, &dest);
+                                // Report it: a file left in place would be re-imported next scan
+                                if let Err(e) = fs::rename(&file_path, &dest) {
+                                    report.errors.push(format!(
+                                        "{}: importé mais impossible de le déplacer vers processed/ ({e})",
+                                        file_path.display()
+                                    ));
+                                }
                             }
                         }
                     }

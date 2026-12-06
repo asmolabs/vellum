@@ -279,19 +279,42 @@ pub(super) fn build_library_handlers(
             let set = ctx.selected_ids.read().clone();
             let ids: Vec<String> = set.into_iter().collect();
             if !ids.is_empty() {
-                let count = ids.len().to_string();
-                let _ = bs.bulk_delete_books(&ids, true);
+                let report = match bs.bulk_delete_books(&ids, true) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        show_toast(
+                            ctx.toast_msg,
+                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            false,
+                        );
+                        return;
+                    }
+                };
                 for id in &ids {
                     cover_cache::invalidate_book_cover(id);
                 }
                 ctx.selected_ids.set(HashSet::new());
                 ctx.selected_book.set(None);
                 on_refresh.call(());
-                show_toast(
-                    ctx.toast_msg,
-                    translate_fmt(locale, "actions.bulk_deleted", &[("count", &count)]),
-                    true,
-                );
+                let count = report.deleted.to_string();
+                if report.failed.is_empty() {
+                    show_toast(
+                        ctx.toast_msg,
+                        translate_fmt(locale, "actions.bulk_deleted", &[("count", &count)]),
+                        true,
+                    );
+                } else {
+                    let failed = report.failed.len().to_string();
+                    show_toast(
+                        ctx.toast_msg,
+                        translate_fmt(
+                            locale,
+                            "actions.bulk_deleted_partial",
+                            &[("count", &count), ("failed", &failed)],
+                        ),
+                        false,
+                    );
+                }
             }
         }
     });
@@ -300,37 +323,21 @@ pub(super) fn build_library_handlers(
         let bs = ctx.book_service.clone();
         move |(book_id, target_status): (String, KanbanTargetStatus)| {
             let locale = *ctx.ui_locale.read();
-            if let Ok(Some(mut b)) = bs.book_repo().find_by_id(&book_id) {
-                match target_status {
-                    KanbanTargetStatus::ToRead => {
-                        b.progress_percent = 0.0;
-                        b.current_chapter_index = 0;
-                        b.is_finished = false;
-                    }
-                    KanbanTargetStatus::Reading => {
-                        if b.progress_percent == 0.0 {
-                            b.progress_percent = 5.0;
-                        }
-                        b.is_finished = false;
-                        b.last_read_at = Some(chrono::Utc::now().to_rfc3339());
-                    }
-                    KanbanTargetStatus::Finished => {
-                        b.progress_percent = 100.0;
-                        b.is_finished = true;
-                        b.last_read_at = Some(chrono::Utc::now().to_rfc3339());
-                    }
-                    KanbanTargetStatus::Favorite => {
-                        b.rating = Some(5);
-                        let fav_name = translate(locale, "actions.favorite_tag");
-                        let fav_tag = vellum_domain::Tag::new(fav_name);
-                        let _ = bs.tag_repo().save(&fav_tag);
-                        if !b.tags.iter().any(|t| t.name == fav_name) {
-                            b.add_tag(fav_tag);
-                        }
-                    }
-                }
-                let _ = bs.update_book(&b);
-                on_refresh.call(());
+            let status = match target_status {
+                KanbanTargetStatus::ToRead => vellum_core::ReadingStatus::ToRead,
+                KanbanTargetStatus::Reading => vellum_core::ReadingStatus::Reading,
+                KanbanTargetStatus::Finished => vellum_core::ReadingStatus::Finished,
+                KanbanTargetStatus::Favorite => vellum_core::ReadingStatus::Favorite {
+                    tag_name: translate(locale, "actions.favorite_tag").to_string(),
+                },
+            };
+            match bs.set_reading_status(&book_id, status) {
+                Ok(_) => on_refresh.call(()),
+                Err(e) => show_toast(
+                    ctx.toast_msg,
+                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                    false,
+                ),
             }
         }
     });
@@ -837,14 +844,16 @@ pub(super) fn build_library_handlers(
         on_rate_book: EventHandler::new({
             let bs = ctx.book_service.clone();
             let mut sel_book = ctx.selected_book;
-            move |(b_id, rating): (String, Option<i32>)| {
-                if let Ok(Some(mut book)) = bs.book_repo().find_by_id(&b_id) {
-                    book.rating = rating;
-                    if let Ok(saved) = bs.book_repo().save(&book) {
-                        sel_book.set(Some(saved));
-                        on_refresh.call(());
-                    }
+            move |(b_id, rating): (String, Option<i32>)| match bs.set_rating(&b_id, rating) {
+                Ok(saved) => {
+                    sel_book.set(Some(saved));
+                    on_refresh.call(());
                 }
+                Err(e) => show_toast(
+                    ctx.toast_msg,
+                    translate_fmt(*ctx.ui_locale.read(), "common.error", &[("error", &e.to_string())]),
+                    false,
+                ),
             }
         }),
     }

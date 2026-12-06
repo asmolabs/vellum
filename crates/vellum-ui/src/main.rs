@@ -509,7 +509,7 @@ fn App() -> Element {
     let on_change_font_size = use_callback({
         let bs = book_service.clone();
         move |sz: String| {
-            let _ = bs.param_repo().set_value("ui_font_size", &sz);
+            crate::platform::warn_on_err(bs.param_repo().set_value("ui_font_size", &sz), "Enregistrement de ui_font_size impossible");
             ui_font_size.set(sz);
         }
     });
@@ -586,7 +586,7 @@ fn App() -> Element {
                 on_change_theme: {
                     let bs = book_service.clone();
                     move |t: String| {
-                        let _ = bs.param_repo().set_value("ui_theme", &t);
+                        crate::platform::warn_on_err(bs.param_repo().set_value("ui_theme", &t), "Enregistrement de ui_theme impossible");
                         ui_theme.set(t);
                     }
                 },

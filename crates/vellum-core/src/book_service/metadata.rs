@@ -60,27 +60,33 @@ impl BookService {
                     book.tags.retain(|t| !t.name.eq_ignore_ascii_case(r.trim()));
                 }
                 let saved = self.book_repo.save(&book)?;
-                if let Some(ref sr) = self.sync_repo {
-                    let event = vellum_domain::SyncEvent::new(
-                        &self.client_id,
-                        vellum_domain::SyncAction::BookUpdated {
+                self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                             book: saved.clone(),
                             tags: saved.tags.clone(),
-                        },
-                    );
-                    let _ = sr.record_event(&event);
-                }
+                        });
                 updated_list.push(saved);
             }
         }
         Ok(updated_list)
     }
 
-    pub fn bulk_delete_books(&self, book_ids: &[String], delete_files: bool) -> VellumResult<()> {
+    /// Deletes several books and reports, book by book, those that could not be deleted.
+    pub fn bulk_delete_books(
+        &self,
+        book_ids: &[String],
+        delete_files: bool,
+    ) -> VellumResult<super::BulkDeleteReport> {
+        let mut report = super::BulkDeleteReport::default();
         for id in book_ids {
-            let _ = self.delete_book(id, delete_files);
+            match self.delete_book(id, delete_files) {
+                Ok(()) => report.deleted += 1,
+                Err(e) => {
+                    tracing::warn!("Suppression du livre {id} impossible : {e}");
+                    report.failed.push((id.clone(), e.to_string()));
+                }
+            }
         }
-        Ok(())
+        Ok(report)
     }
 
     pub fn update_book_metadata(
@@ -175,16 +181,10 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }
@@ -308,16 +308,10 @@ impl BookService {
         self.invalidate_book_thumbnail(book_id);
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }
@@ -366,16 +360,10 @@ impl BookService {
         self.invalidate_book_thumbnail(book_id);
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }

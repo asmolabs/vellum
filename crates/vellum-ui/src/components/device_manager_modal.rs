@@ -637,53 +637,18 @@ pub fn DeviceManagerModal(
                             let f_format = filter_format.read().clone();
                             let f_status = filter_status.read().clone();
 
-                            // Collect unique series, authors, formats with counts from `in_vellum_not_on_device`
-                            let mut series_counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-                            let mut author_counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-                            let mut format_counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-                            for b in &comp.in_vellum_not_on_device {
-                                if let Some(s) = b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                                    *series_counts.entry(s.to_string()).or_insert(0) += 1;
-                                }
-                                let a = b.author.trim();
-                                if !a.is_empty() {
-                                    *author_counts.entry(a.to_string()).or_insert(0) += 1;
-                                }
-                                for fmt in &b.formats {
-                                    *format_counts.entry(fmt.format.to_uppercase()).or_insert(0) += 1;
-                                }
-                            }
-
-                            let to_transfer: Vec<_> = comp.in_vellum_not_on_device
-                                .iter()
-                                .filter(|b| {
-                                    let text_ok = q.is_empty()
-                                        || b.title.to_lowercase().contains(&q)
-                                        || b.author.to_lowercase().contains(&q)
-                                        || b.series.as_deref().unwrap_or("").to_lowercase().contains(&q);
-                                    let series_ok = f_series.is_empty()
-                                        || (f_series == "__none__" && b.series.as_deref().map(str::trim).unwrap_or("").is_empty())
-                                        || b.series.as_deref().map(str::trim) == Some(f_series.as_str());
-                                    let author_ok = f_author.is_empty()
-                                        || b.author.trim() == f_author.as_str();
-                                    let format_ok = f_format.is_empty()
-                                        || b.formats.iter().any(|f| f.format.eq_ignore_ascii_case(&f_format));
-                                    let status_ok = match f_status.as_str() {
-                                        "reading" => b.progress_percent > 0.0 && !b.is_finished,
-                                        "to_read" => b.progress_percent == 0.0 && !b.is_finished,
-                                        "finished" => b.is_finished,
-                                        _ => true,
-                                    };
-                                    text_ok && series_ok && author_ok && format_ok && status_ok
-                                })
-                                .cloned()
-                                .collect();
-
-                            let has_active_filters = !q.is_empty()
-                                || !f_series.is_empty()
-                                || !f_author.is_empty()
-                                || !f_format.is_empty()
-                                || f_status != "all";
+                            let stats = comp.missing_stats();
+                            let (series_counts, author_counts, format_counts) =
+                                (stats.series, stats.authors, stats.formats);
+                            let transfer_filter = vellum_core::TransferFilter {
+                                query: q.clone(),
+                                series: f_series.clone(),
+                                author: f_author.clone(),
+                                format: f_format.clone(),
+                                status: f_status.clone(),
+                            };
+                            let to_transfer = comp.books_to_transfer(&transfer_filter);
+                            let has_active_filters = transfer_filter.is_active();
 
                             let all_ids: HashSet<String> = to_transfer.iter().map(|b| b.id.clone()).collect();
                             let ids_for_select = all_ids.clone();

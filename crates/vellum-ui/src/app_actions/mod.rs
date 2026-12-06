@@ -98,10 +98,25 @@ pub(crate) fn show_toast(mut toast_msg: Signal<Option<(String, bool)>>, msg: Str
 pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
     let bs = ctx.book_service.clone();
     let mut books_sig = ctx.books;
+    // Reloads the library off the UI thread; a generation counter drops results of refreshes
+    // superseded by a newer one so an older, slower load never overwrites fresher data.
+    let refresh_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let on_refresh = EventHandler::new(move |()| {
-        if let Ok(all) = bs.book_repo().find_all() {
-            books_sig.set(all);
-        }
+        let bs = bs.clone();
+        let generation = refresh_generation.clone();
+        let my_generation = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        spawn(async move {
+            let loaded = tokio::task::spawn_blocking(move || bs.book_repo().find_all()).await;
+            match loaded {
+                Ok(Ok(all)) => {
+                    if generation.load(std::sync::atomic::Ordering::SeqCst) == my_generation {
+                        books_sig.set(all);
+                    }
+                }
+                Ok(Err(e)) => tracing::warn!("Rechargement de la bibliothèque impossible : {e}"),
+                Err(e) => tracing::warn!("Rechargement de la bibliothèque interrompu : {e}"),
+            }
+        });
     });
 
     let lib = library_ops::build_library_handlers(ctx.clone(), on_refresh);

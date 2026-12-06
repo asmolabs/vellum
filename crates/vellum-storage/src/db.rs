@@ -164,7 +164,11 @@ impl Database {
             CREATE INDEX IF NOT EXISTS idx_books_added_at ON books(added_at DESC);
             CREATE INDEX IF NOT EXISTS idx_books_series ON books(series);
             CREATE INDEX IF NOT EXISTS idx_books_author ON books(author);
-            CREATE INDEX IF NOT EXISTS idx_params_key ON params(key);",
+            CREATE INDEX IF NOT EXISTS idx_params_key ON params(key);
+            -- Pending sync events are fetched by (synced_at IS NULL) ORDER BY timestamp
+            CREATE INDEX IF NOT EXISTS idx_sync_events_pending ON sync_events(synced_at, timestamp);
+            -- Deleting a custom column cascades through its values
+            CREATE INDEX IF NOT EXISTS idx_book_custom_values_column ON book_custom_values(column_id);",
         )
         .map_err(|e| VellumError::Database(e.to_string()))?;
 

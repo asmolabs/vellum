@@ -253,9 +253,11 @@ async fn test_bulk_update_and_bulk_delete_books() {
     }
 
     // 3. Bulk delete
-    book_service
+    let report = book_service
         .bulk_delete_books(&book_ids, true)
         .expect("bulk delete");
+    assert_eq!(report.deleted, book_ids.len());
+    assert!(report.failed.is_empty());
 
     for id in &book_ids {
         let found = book_service.book_repo().find_by_id(id).unwrap();
@@ -975,4 +977,39 @@ fn test_plugin_api_keys_are_kept_out_of_sqlite() {
             .as_deref(),
         Some("")
     );
+}
+
+#[tokio::test]
+async fn test_reading_status_and_rating_rules() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+    let txt_path = temp.path().join("status.txt");
+    std::fs::write(&txt_path, "Contenu.").unwrap();
+    let book = book_service.import_book(&txt_path).unwrap();
+
+    let reading = book_service
+        .set_reading_status(&book.id, vellum_core::ReadingStatus::Reading)
+        .unwrap();
+    assert_eq!(reading.progress_percent, 5.0);
+    assert!(!reading.is_finished);
+
+    let finished = book_service
+        .set_reading_status(&book.id, vellum_core::ReadingStatus::Finished)
+        .unwrap();
+    assert_eq!(finished.progress_percent, 100.0);
+    assert!(finished.is_finished);
+
+    let fav = book_service
+        .set_reading_status(
+            &book.id,
+            vellum_core::ReadingStatus::Favorite {
+                tag_name: "Favoris".to_string(),
+            },
+        )
+        .unwrap();
+    assert_eq!(fav.rating, Some(5));
+    assert!(fav.tags.iter().any(|t| t.name == "Favoris"));
+
+    assert_eq!(book_service.set_rating(&book.id, Some(3)).unwrap().rating, Some(3));
+    assert!(book_service.set_rating(&book.id, Some(9)).is_err());
 }

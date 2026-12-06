@@ -4,38 +4,14 @@ use vellum_domain::{
 };
 
 /// Normalise une chaîne de caractères pour la comparaison tolérante :
-/// minuscules, suppression des accents basiques, suppression de la ponctuation
+/// minuscules, suppression des accents (`fold_diacritics`), suppression de la ponctuation
 /// et élimination des mots de bruit (tome, vol, edition, collector, french, etc.).
 pub fn normalize_string(input: &str) -> String {
-    let lower = input.to_lowercase();
-    let mut clean = String::with_capacity(lower.len());
-
-    for ch in lower.chars() {
-        match ch {
-            'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => clean.push('a'),
-            'é' | 'è' | 'ê' | 'ë' => clean.push('e'),
-            'î' | 'ï' | 'í' | 'ì' => clean.push('i'),
-            'ô' | 'ö' | 'ó' | 'ò' | 'õ' | 'ø' | 'ō' => clean.push('o'),
-            'ù' | 'û' | 'ü' | 'ú' => clean.push('u'),
-            'ç' | 'ć' | 'č' => clean.push('c'),
-            'ñ' => clean.push('n'),
-            'ł' => clean.push('l'),
-            'š' | 'ś' => clean.push('s'),
-            'ž' | 'ź' | 'ż' => clean.push('z'),
-            'œ' => {
-                clean.push('o');
-                clean.push('e');
-            }
-            'æ' => {
-                clean.push('a');
-                clean.push('e');
-            }
-            // Ignore Unicode combining diacritical marks (macOS NFD filenames) instead of splitting words
-            '\u{0300}'..='\u{036F}' => {}
-            c if c.is_alphanumeric() => clean.push(c),
-            _ => clean.push(' '),
-        }
-    }
+    let folded = vellum_domain::text::fold_diacritics(&input.to_lowercase());
+    let clean: String = folded
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
 
     // Liste des mots de bruit à ignorer pour les titres et éditions
     let noise_words: &[&str] = &[

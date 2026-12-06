@@ -21,6 +21,7 @@ pub mod paths;
 pub mod plugin;
 pub mod sync;
 pub mod template;
+pub mod text;
 
 pub use config::{AppConfig, LitestreamConfig, SmtpConfig};
 pub use entity::{

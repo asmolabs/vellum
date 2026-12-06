@@ -36,13 +36,13 @@ fn persist_sync_config(
             let _ = secrets.set_secret("gdrive_client_secret", secret);
         }
         _ => {
-            let _ = secrets.delete_secret("gdrive_client_secret");
+            crate::platform::warn_on_err(secrets.delete_secret("gdrive_client_secret"), "Suppression du secret impossible");
         }
     }
     let mut persisted_cfg = cfg.clone();
     persisted_cfg.google_client_secret = None;
     if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-        let _ = bs.param_repo().set_value("cloud_sync_config", &cfg_json);
+        crate::platform::warn_on_err(bs.param_repo().set_value("cloud_sync_config", &cfg_json), "Enregistrement de cloud_sync_config impossible");
     }
     sync_config.set(cfg);
 }
@@ -166,7 +166,7 @@ pub(super) fn build_sync_handlers(
                     let r = ss_cloned.sync_now();
                     let cfg = ss_cloned.config();
                     if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        let _ = pr_cloned.set_value("cloud_sync_config", &cfg_json);
+                        crate::platform::warn_on_err(pr_cloned.set_value("cloud_sync_config", &cfg_json), "Enregistrement de cloud_sync_config impossible");
                     }
                     (r, cfg)
                 })
@@ -306,7 +306,7 @@ pub(super) fn build_sync_handlers(
                     let r = ss_cloned.connect_google_drive();
                     let cfg = ss_cloned.config();
                     if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        let _ = pr_cloned.set_value("cloud_sync_config", &cfg_json);
+                        crate::platform::warn_on_err(pr_cloned.set_value("cloud_sync_config", &cfg_json), "Enregistrement de cloud_sync_config impossible");
                     }
                     (r, cfg)
                 })
@@ -362,14 +362,14 @@ pub(super) fn build_sync_handlers(
             ctx.smtp_config.set(cfg.clone());
             let secrets = SecretStore::default();
             if cfg.password.trim().is_empty() {
-                let _ = secrets.delete_secret("smtp_password");
+                crate::platform::warn_on_err(secrets.delete_secret("smtp_password"), "Suppression du secret impossible");
             } else {
                 let _ = secrets.set_secret("smtp_password", &cfg.password);
             }
             let mut persisted_cfg = cfg;
             persisted_cfg.password.clear();
             if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-                let _ = pr.set_value("smtp_config", &cfg_json);
+                crate::platform::warn_on_err(pr.set_value("smtp_config", &cfg_json), "Enregistrement de smtp_config impossible");
             }
         }
     });

@@ -2,7 +2,6 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use unicode_normalization::UnicodeNormalization;
 
 use vellum_domain::{
     Book, ConfigField, DeviceAnnotation, DeviceBookInfo, DeviceKind, DeviceReadingProgress,
@@ -105,12 +104,9 @@ impl VellumPlugin for KoboSyncPlugin {
 }
 
 /// Normalizes a relative path key so macOS NFD filenames match NFC paths in `KoboReader.sqlite`:
-/// lowercases, decomposes (NFD) and drops every combining mark.
+/// lowercased, without diacritics.
 fn normalize_path_key(s: &str) -> String {
-    s.to_lowercase()
-        .nfd()
-        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
-        .collect()
+    vellum_domain::text::fold_diacritics(&s.to_lowercase())
 }
 
 /// Formats a book's display title with `[Series-02] Title` if it has a series
@@ -545,7 +541,7 @@ mod tests {
     #[test]
     fn test_normalize_path_key_matches_nfd_and_nfc() {
         let nfc = "García/Cien años – Søren Ærø.kepub.epub";
-        let nfd: String = nfc.nfd().collect();
+        let nfd: String = unicode_normalization::UnicodeNormalization::nfd(nfc).collect();
         assert_eq!(normalize_path_key(nfc), normalize_path_key(&nfd));
         assert_eq!(normalize_path_key("Éè/Ça"), "ee/ca");
     }

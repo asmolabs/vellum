@@ -147,7 +147,7 @@ pub fn NewsRecipesModal(
                                     let r_title = translate_fmt(locale, "news.new_recipe_name", &[("idx", &idx)]);
                                     let new_r = NewsRecipe::new(format!("recipe-custom-{idx}"), r_title);
                                     list.push(new_r);
-                                    let _ = ns.save_recipes(&list);
+                                    crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                     r_sig.set(list);
                                 }
                             },
@@ -173,7 +173,7 @@ pub fn NewsRecipesModal(
                                                 let mut list = r_sig.read().clone();
                                                 if let Some(r) = list.iter_mut().find(|r| r.id == r_id) {
                                                     r.title = e.value();
-                                                    let _ = ns.save_recipes(&list);
+                                                    crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                                     r_sig.set(list);
                                                 }
                                             }
@@ -236,7 +236,7 @@ pub fn NewsRecipesModal(
                                                             if let Some(r) = list.iter_mut().find(|r| r.id == r_id) {
                                                                 if feed_idx < r.feeds.len() {
                                                                     r.feeds.remove(feed_idx);
-                                                                    let _ = ns.save_recipes(&list);
+                                                                    crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                                                     r_sig.set(list);
                                                                 }
                                                             }
@@ -286,7 +286,7 @@ pub fn NewsRecipesModal(
                                                     if let Some(r) = list.iter_mut().find(|r| r.id == r_id) {
                                                         let f_id = format!("feed-{}", r.feeds.len() + 1);
                                                         r.feeds.push(NewsFeedConfig::new(f_id, name, url));
-                                                        let _ = ns.save_recipes(&list);
+                                                        crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                                         r_sig.set(list);
                                                         name_sig.set(String::new());
                                                         url_sig.set(String::new());
@@ -317,7 +317,7 @@ pub fn NewsRecipesModal(
                                                     let mut list = r_sig.read().clone();
                                                     if let Some(r) = list.iter_mut().find(|r| r.id == r_id) {
                                                         r.max_articles_per_feed = val;
-                                                        let _ = ns.save_recipes(&list);
+                                                        crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                                         r_sig.set(list);
                                                     }
                                                 }
@@ -339,7 +339,7 @@ pub fn NewsRecipesModal(
                                                 let mut list = r_sig.read().clone();
                                                 if let Some(r) = list.iter_mut().find(|r| r.id == r_id) {
                                                     r.auto_send_kindle = checked;
-                                                    let _ = ns.save_recipes(&list);
+                                                    crate::platform::warn_on_err(ns.save_recipes(&list), "Enregistrement des recettes impossible");
                                                     r_sig.set(list);
                                                 }
                                             }

@@ -233,17 +233,11 @@ impl BookService {
             let _ = self.polish_book(&saved.id, crate::PolishOptions::default());
         }
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookCreated {
+        self.record_sync_action(vellum_domain::SyncAction::BookCreated {
                     book: saved.clone(),
                     formats: saved.formats.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }
@@ -324,16 +318,10 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }
@@ -386,15 +374,9 @@ impl BookService {
         self.book_repo.delete(book_id)?;
         self.invalidate_book_thumbnail(book_id);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookDeleted {
+        self.record_sync_action(vellum_domain::SyncAction::BookDeleted {
                     book_id: book_id.to_string(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(())
     }

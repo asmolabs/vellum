@@ -16,6 +16,7 @@ pub use bracket_series::{
 };
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
 pub use conversion::BulkConvertReport;
+pub use formats_progress::ReadingStatus;
 pub use series_suggestion::{
     extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
     SeriesSuggestionSource, TitleSeriesRule,
@@ -57,6 +58,13 @@ pub struct UpdateMetadataRequest<'a> {
     pub tag_names: Vec<String>,
 }
 
+/// Résultat d'une suppression groupée : nombre de livres supprimés et échecs `(id, erreur)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BulkDeleteReport {
+    pub deleted: usize,
+    pub failed: Vec<(String, String)>,
+}
+
 /// Requête DTO pour la traduction d'un livre vers une langue cible.
 #[derive(Debug, Clone)]
 pub struct TranslateBookRequest<'a> {
@@ -89,6 +97,17 @@ impl PartialEq for BookService {
 }
 
 impl BookService {
+    /// Records a sync event for other clients. A failure is logged (not silently dropped):
+    /// a missing event means the other devices would never see this change.
+    pub(crate) fn record_sync_action(&self, action: vellum_domain::SyncAction) {
+        if let Some(ref sr) = self.sync_repo {
+            let event = vellum_domain::SyncEvent::new(&self.client_id, action);
+            if let Err(e) = sr.record_event(&event) {
+                tracing::warn!("Événement de synchronisation non enregistré : {e}");
+            }
+        }
+    }
+
     pub fn new(
         book_repo: BookRepository,
         param_repo: ParamRepository,
@@ -202,35 +221,6 @@ impl BookService {
     /// Recherche plein texte rapide via SQLite FTS5 (insensible aux accents, triée par pertinence BM25).
     pub fn search_books_fts(&self, query: &str, tag: Option<&str>) -> VellumResult<Vec<Book>> {
         self.book_repo.search_fts(query, tag)
-    }
-
-    pub fn get_books_filtered(
-        &self,
-        search: Option<&str>,
-        tag: Option<&str>,
-        status: Option<&str>,
-    ) -> VellumResult<Vec<Book>> {
-        let mut books = self.book_repo.search_books(search, tag)?;
-
-        if let Some(st) = status {
-            let filter = st.trim();
-            if !filter.is_empty() && !filter.eq_ignore_ascii_case("Tous") {
-                books.retain(|b| {
-                    if filter.eq_ignore_ascii_case("En cours") || filter.contains("cours") {
-                        b.progress_percent > 0.0 && !b.is_finished
-                    } else if filter.eq_ignore_ascii_case("Terminés") || filter.contains("Terminé")
-                    {
-                        b.is_finished
-                    } else if filter.eq_ignore_ascii_case("À lire") || filter.contains("lire") {
-                        b.progress_percent <= 0.0 && !b.is_finished
-                    } else {
-                        true
-                    }
-                });
-            }
-        }
-
-        Ok(books)
     }
 
     pub fn get_book_by_id(&self, id: &str) -> VellumResult<Option<Book>> {

@@ -481,16 +481,10 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+                });
 
         Ok(saved)
     }

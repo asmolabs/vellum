@@ -121,3 +121,10 @@ pub fn open_url(url: &str) {
 
 #[cfg(not(feature = "desktop"))]
 pub fn open_url(_url: &str) {}
+
+/// Logs a failed background save instead of dropping the error silently.
+pub(crate) fn warn_on_err<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) {
+    if let Err(e) = result {
+        tracing::warn!("{what} : {e}");
+    }
+}

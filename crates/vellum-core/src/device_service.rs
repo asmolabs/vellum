@@ -294,6 +294,13 @@ impl DeviceService {
 
         let device_books = plugin.list_books(&mount)?;
         let mut imported = Vec::new();
+        // Load the library once (not once per device book) and index titles
+        let mut known_titles: std::collections::HashSet<String> = self
+            .book_repo()
+            .find_all()?
+            .into_iter()
+            .map(|b| b.title.to_lowercase())
+            .collect();
 
         for d_book in device_books {
             let full_device_file = if d_book.relative_path.is_absolute() {
@@ -306,16 +313,14 @@ impl DeviceService {
                 continue;
             }
 
-            // Check if already in library by title
-            let all = self.book_repo().find_all().unwrap_or_default();
-            let already_exists = all
-                .iter()
-                .any(|b| b.title.eq_ignore_ascii_case(&d_book.title));
-
-            if !already_exists {
+            if !known_titles.contains(&d_book.title.to_lowercase()) {
                 info!("Importation du livre depuis {:?}: {}", kind, d_book.title);
                 match self.book_service.import_book(&full_device_file) {
-                    Ok(b) => imported.push(b),
+                    Ok(b) => {
+                        known_titles.insert(d_book.title.to_lowercase());
+                        known_titles.insert(b.title.to_lowercase());
+                        imported.push(b);
+                    }
                     Err(e) => {
                         warn!(
                             "Impossible d'importer {:?} depuis l'appareil: {e}",
@@ -856,6 +861,88 @@ pub struct DeviceComparison {
     pub present_on_device: Vec<DeviceBookInfo>,
     pub in_vellum_not_on_device: Vec<Book>,
     pub on_device_not_in_vellum: Vec<DeviceBookInfo>,
+}
+
+/// Counts by series, author and format of the library books missing from the device.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MissingBooksStats {
+    pub series: std::collections::BTreeMap<String, usize>,
+    pub authors: std::collections::BTreeMap<String, usize>,
+    pub formats: std::collections::BTreeMap<String, usize>,
+}
+
+/// Filter applied to the books to transfer. Empty fields match everything; `series` accepts
+/// [`TransferFilter::NO_SERIES`] for books without series, `status` is `all`, `reading`,
+/// `to_read` or `finished`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TransferFilter {
+    pub query: String,
+    pub series: String,
+    pub author: String,
+    pub format: String,
+    pub status: String,
+}
+
+impl TransferFilter {
+    pub const NO_SERIES: &'static str = "__none__";
+
+    pub fn is_active(&self) -> bool {
+        !self.query.is_empty()
+            || !self.series.is_empty()
+            || !self.author.is_empty()
+            || !self.format.is_empty()
+            || !matches!(self.status.as_str(), "" | "all")
+    }
+
+    pub fn matches(&self, b: &Book) -> bool {
+        let q = self.query.to_lowercase();
+        let series = b.series.as_deref().map(str::trim).unwrap_or("");
+        let text_ok = q.is_empty()
+            || b.title.to_lowercase().contains(&q)
+            || b.author.to_lowercase().contains(&q)
+            || series.to_lowercase().contains(&q);
+        let series_ok = self.series.is_empty()
+            || (self.series == Self::NO_SERIES && series.is_empty())
+            || series == self.series;
+        let author_ok = self.author.is_empty() || b.author.trim() == self.author;
+        let format_ok = self.format.is_empty()
+            || b.formats.iter().any(|f| f.format.eq_ignore_ascii_case(&self.format));
+        let status_ok = match self.status.as_str() {
+            "reading" => b.progress_percent > 0.0 && !b.is_finished,
+            "to_read" => b.progress_percent == 0.0 && !b.is_finished,
+            "finished" => b.is_finished,
+            _ => true,
+        };
+        text_ok && series_ok && author_ok && format_ok && status_ok
+    }
+}
+
+impl DeviceComparison {
+    pub fn missing_stats(&self) -> MissingBooksStats {
+        let mut stats = MissingBooksStats::default();
+        for b in &self.in_vellum_not_on_device {
+            if let Some(s) = b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                *stats.series.entry(s.to_string()).or_insert(0) += 1;
+            }
+            let a = b.author.trim();
+            if !a.is_empty() {
+                *stats.authors.entry(a.to_string()).or_insert(0) += 1;
+            }
+            for fmt in &b.formats {
+                *stats.formats.entry(fmt.format.to_uppercase()).or_insert(0) += 1;
+            }
+        }
+        stats
+    }
+
+    /// Library books missing from the device that match `filter`.
+    pub fn books_to_transfer(&self, filter: &TransferFilter) -> Vec<Book> {
+        self.in_vellum_not_on_device
+            .iter()
+            .filter(|b| filter.matches(b))
+            .cloned()
+            .collect()
+    }
 }
 
 #[cfg(test)]

@@ -47,6 +47,7 @@ pub use app_services::{
 };
 pub use book_service::{
     extract_series_from_title, parse_bracket_series, BookService, BracketSeriesCandidate,
+    BulkDeleteReport, ReadingStatus,
     BracketSeriesScanReport, BulkConvertReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest,
     DuplicateBookInfo, RegexTargetField, SeriesChoice, SeriesSuggestion, SeriesSuggestionSource,
     TitleSeriesRule, TranslateBookRequest, UpdateMetadataRequest, validate_title_series_pattern,
@@ -55,7 +56,9 @@ pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};
 pub use conversion_service::ConversionService;
 pub use custom_column_service::CustomColumnService;
-pub use device_service::{ConnectedDevice, DeviceComparison, DeviceService};
+pub use device_service::{
+    ConnectedDevice, DeviceComparison, DeviceService, MissingBooksStats, TransferFilter,
+};
 pub use epub_editor::{EpubEditor, PolishOptions, PolishReport};
 pub use i18n::{catalog_for, translate, translate_fmt, Locale};
 pub use import_rules::{apply_import_rules, ImportRule, ImportRuleOutcome, ImportRuleTarget};
