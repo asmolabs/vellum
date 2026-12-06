@@ -8,13 +8,15 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
-use tower_http::cors::{Any, CorsLayer};
+use base64::Engine;
+use md5::{Digest, Md5};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::book_service::BookService;
 use crate::sync_service::SyncService;
@@ -25,6 +27,62 @@ pub use web_api::{
     TocItemDto,
 };
 pub use xml_feed::{escape_xml, get_mime_type, CatalogQuery};
+
+/// Loopback by default: exposing the server on the LAN is an explicit opt-in.
+pub const DEFAULT_BIND_HOST: &str = "127.0.0.1";
+/// Bind address used when LAN sharing is enabled.
+pub const LAN_BIND_HOST: &str = "0.0.0.0";
+
+const SESSION_COOKIE: &str = "vellum_token";
+
+/// Generates a random access token for the server (122 bits of entropy).
+pub fn generate_access_token() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// How clients reach the server: port, access token and whether it is exposed on the LAN.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpdsAccess {
+    pub port: u16,
+    pub token: String,
+    pub lan_enabled: bool,
+}
+
+impl OpdsAccess {
+    /// Base URL: this computer's LAN address when LAN sharing is on, `localhost` otherwise.
+    pub fn base_url(&self) -> String {
+        let host = if self.lan_enabled {
+            lan_ip_address()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|| "localhost".to_string())
+        } else {
+            "localhost".to_string()
+        };
+        format!("http://{host}:{}", self.port)
+    }
+
+    /// Web Companion URL; the `?token=` is exchanged for a session cookie on first visit.
+    pub fn web_url(&self) -> String {
+        format!("{}/?token={}", self.base_url(), self.token)
+    }
+
+    /// Web Companion URL for a browser on this computer.
+    pub fn local_web_url(&self) -> String {
+        format!("http://localhost:{}/?token={}", self.port, self.token)
+    }
+
+    /// OPDS catalog URL (readers authenticate with any user name and the token as password).
+    pub fn opds_url(&self) -> String {
+        format!("{}/opds", self.base_url())
+    }
+}
+
+/// Best-effort LAN address of this computer (no packet is sent: UDP `connect` only picks a route).
+pub fn lan_ip_address() -> Option<IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:80").ok()?;
+    socket.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback())
+}
 
 #[derive(Clone)]
 pub struct OpdsServer {
@@ -51,8 +109,17 @@ impl OpdsServer {
     ) -> Router {
         let shared = Arc::new(book_service);
         let expected_token = Arc::new(auth_token.filter(|t| !t.trim().is_empty()));
+        // Explicit CORS allowlist (`VELLUM_OPDS_CORS_ORIGINS`, comma separated). The Web Companion is
+        // served from the same origin and needs none, so by default no cross-origin site is allowed.
+        let allowed_origins: Vec<HeaderValue> = std::env::var("VELLUM_OPDS_CORS_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+            .filter_map(|o| HeaderValue::from_str(o).ok())
+            .collect();
         let cors = CorsLayer::new()
-            .allow_origin(Any)
+            .allow_origin(AllowOrigin::list(allowed_origins))
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
             .allow_headers([
                 CONTENT_TYPE,
@@ -139,7 +206,7 @@ impl OpdsServer {
     }
 
     pub async fn run_server(book_service: BookService, port: u16) -> VellumResult<()> {
-        Self::run_server_on(book_service, "0.0.0.0", port).await
+        Self::run_server_on(book_service, DEFAULT_BIND_HOST, port).await
     }
 
     pub async fn run_server_on(
@@ -158,7 +225,7 @@ impl OpdsServer {
         port: u16,
         auth_token: Option<String>,
     ) -> VellumResult<()> {
-        Self::run_server_with_token_on(book_service, "0.0.0.0", port, auth_token).await
+        Self::run_server_with_token_on(book_service, DEFAULT_BIND_HOST, port, auth_token).await
     }
 
     pub async fn run_server_with_token_on(
@@ -177,7 +244,7 @@ impl OpdsServer {
         port: u16,
         auth_token: Option<String>,
     ) -> VellumResult<()> {
-        let ip: IpAddr = host.parse().unwrap_or_else(|_| IpAddr::from([0, 0, 0, 0]));
+        let ip: IpAddr = host.parse().unwrap_or_else(|_| IpAddr::from([127, 0, 0, 1]));
         let app = Self::router_with_services(book_service, sync_service, auth_token);
         let addr = SocketAddr::new(ip, port);
         let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -210,6 +277,35 @@ async fn health_handler() -> impl IntoResponse {
     )
 }
 
+/// Streams a file from disk (with HTTP `Range` support) instead of loading it in memory.
+pub(super) async fn serve_file(
+    path: &std::path::Path,
+    mime: Option<&str>,
+    content_disposition: Option<&str>,
+    req_headers: HeaderMap,
+) -> Response {
+    use tower::ServiceExt;
+
+    let mut req = Request::new(axum::body::Body::empty());
+    for name in [axum::http::header::RANGE, axum::http::header::IF_RANGE] {
+        if let Some(v) = req_headers.get(&name) {
+            req.headers_mut().insert(name, v.clone());
+        }
+    }
+    let Ok(resp) = tower_http::services::ServeFile::new(path).oneshot(req).await;
+    let mut resp = resp.map(axum::body::Body::new);
+    if resp.status().is_success() {
+        if let Some(ct) = mime.and_then(|m| HeaderValue::from_str(m).ok()) {
+            resp.headers_mut().insert(CONTENT_TYPE, ct);
+        }
+        if let Some(disp) = content_disposition.and_then(|d| HeaderValue::from_str(d).ok()) {
+            resp.headers_mut()
+                .insert(axum::http::header::CONTENT_DISPOSITION, disp);
+        }
+    }
+    resp.into_response()
+}
+
 pub(super) async fn run_blocking<F, T>(f: F) -> Result<T, StatusCode>
 where
     F: FnOnce() -> T + Send + 'static,
@@ -220,34 +316,112 @@ where
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+/// Constant-time string comparison, so the token cannot be guessed byte by byte from timings.
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Checks the token presented by the client, from (in order): `Authorization: Bearer`,
+/// `Authorization: Basic` password (OPDS readers such as KOReader), KOReader Progress Sync
+/// `x-auth-key` (raw or MD5 of the token), the session cookie, or the `?token=` query parameter.
+/// Returns `(authorized, upgrade_to_session_cookie)`.
+fn request_is_authorized(headers: &HeaderMap, query: Option<&str>, token: &str) -> (bool, bool) {
+    let auth = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
+    if let Some(t) = auth.and_then(|s| s.strip_prefix("Bearer ")) {
+        if constant_time_eq(t.trim(), token) {
+            return (true, false);
+        }
+    }
+    if let Some(b64) = auth.and_then(|s| s.strip_prefix("Basic ")) {
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok());
+        if let Some((_, password)) = decoded.as_deref().and_then(|d| d.split_once(':')) {
+            if constant_time_eq(password, token) {
+                return (true, false);
+            }
+        }
+    }
+    if let Some(key) = headers.get("x-auth-key").and_then(|v| v.to_str().ok()) {
+        let md5_hex: String = Md5::digest(token.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if constant_time_eq(key, token) || constant_time_eq(&key.to_ascii_lowercase(), &md5_hex) {
+            return (true, false);
+        }
+    }
+    let cookie_ok = headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().strip_prefix(SESSION_COOKIE)?.strip_prefix('='))
+        .any(|t| constant_time_eq(t, token));
+    if cookie_ok {
+        return (true, false);
+    }
+    let query_ok = query.is_some_and(|q| {
+        q.split('&')
+            .filter_map(|pair| pair.strip_prefix("token="))
+            .any(|t| constant_time_eq(t, token))
+    });
+    // A valid `?token=` upgrades the browser to a session cookie so the Web Companion's own
+    // requests (fetch, links, images) are authenticated without repeating the token in URLs.
+    (query_ok, query_ok)
+}
+
+/// Rejects cross-site state-changing requests: when a browser sends an `Origin`, it must match `Host`.
+fn is_cross_site_write(req: &Request) -> bool {
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        return false;
+    }
+    let Some(origin) = req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let host = req.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let origin_host = origin
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(origin)
+        .trim_end_matches('/');
+    !origin_host.eq_ignore_ascii_case(host)
+}
+
 async fn auth_and_security_headers(
     State(expected_token): State<Arc<Option<String>>>,
     req: Request,
     next: Next,
 ) -> Response {
+    if is_cross_site_write(&req) {
+        return (StatusCode::FORBIDDEN, "Cross-site request refused").into_response();
+    }
+
+    let mut set_session_cookie = None;
     if let Some(ref token) = *expected_token {
-        let header_ok = req
-            .headers()
-            .get(AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .is_some_and(|t| t == token);
-
-        let query_ok = req.uri().query().is_some_and(|q| {
-            q.split('&')
-                .any(|pair| pair.strip_prefix("token=").is_some_and(|t| t == token))
-        });
-
-        if !header_ok && !query_ok {
+        let (authorized, upgrade_to_cookie) =
+            request_is_authorized(req.headers(), req.uri().query(), token);
+        if !authorized {
             return (
                 StatusCode::UNAUTHORIZED,
                 [(
                     axum::http::header::WWW_AUTHENTICATE,
-                    "Bearer realm=\"Vellum\"",
+                    "Basic realm=\"Vellum\", Bearer realm=\"Vellum\"",
                 )],
                 "Unauthorized",
             )
                 .into_response();
+        }
+        if upgrade_to_cookie {
+            set_session_cookie = HeaderValue::from_str(&format!(
+                "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
+            ))
+            .ok();
         }
     }
 
@@ -261,5 +435,12 @@ async fn auth_and_security_headers(
         axum::http::header::X_FRAME_OPTIONS,
         HeaderValue::from_static("SAMEORIGIN"),
     );
+    headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    if let Some(cookie) = set_session_cookie {
+        headers.append(SET_COOKIE, cookie);
+    }
     resp
 }

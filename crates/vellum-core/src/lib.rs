@@ -66,7 +66,7 @@ pub use metadata_service::MetadataService;
 pub use naming_template::{NamingTemplate, DEFAULT_NAMING_TEMPLATE};
 pub use news_service::NewsService;
 pub use notes_exporter::NotesExporter;
-pub use opds_server::OpdsServer;
+pub use opds_server::{OpdsAccess, OpdsServer};
 pub use plugin_service::PluginService;
 pub use reader_provider::{BookContentProvider, ReaderContent, ReaderSection};
 pub use reader_store::*;

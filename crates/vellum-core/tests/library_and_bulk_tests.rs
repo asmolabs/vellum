@@ -936,3 +936,43 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
     assert_eq!(r4.title, "Fondation");
     assert_eq!(r4.series, None);
 }
+
+#[test]
+fn test_plugin_api_keys_are_kept_out_of_sqlite() {
+    let tmp = TempDir::new().expect("tempdir");
+    let db = vellum_storage::Database::open_in_memory().unwrap();
+    let param_repo = vellum_storage::ParamRepository::new(db);
+    let store = vellum_core::SecretStore::file_only(tmp.path().join("secrets.json"));
+
+    // A key saved in clear by an older version is migrated on first read
+    param_repo
+        .set_value("plugin.comicvine-enricher.api_key", "legacy-key")
+        .unwrap();
+    let plugins = vellum_core::PluginService::new(param_repo.clone(), Some(tmp.path().join("p")))
+        .with_secret_store(store.clone());
+    let cfg = plugins.get_plugin_config("comicvine-enricher").unwrap();
+    assert_eq!(cfg["api_key"], serde_json::json!("legacy-key"));
+    assert_eq!(
+        param_repo
+            .get_value("plugin.comicvine-enricher.api_key")
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+
+    // New keys go straight to the secret store
+    let mut update = std::collections::HashMap::new();
+    update.insert("api_key".to_string(), serde_json::json!("new-key"));
+    plugins.save_plugin_config("comicvine-enricher", &update).unwrap();
+    assert_eq!(
+        store.get_secret("plugin.comicvine-enricher.api_key").as_deref(),
+        Some("new-key")
+    );
+    assert_eq!(
+        param_repo
+            .get_value("plugin.comicvine-enricher.api_key")
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+}

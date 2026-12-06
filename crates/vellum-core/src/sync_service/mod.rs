@@ -359,6 +359,19 @@ impl SyncService {
                 formats,
                 tags,
             } => {
+                // Paths come from another client's delta: never let them escape the library folder
+                let unsafe_path = formats
+                    .iter()
+                    .map(|f| f.filepath.as_str())
+                    .chain(book.cover_path.as_deref())
+                    .find(|p| !vellum_domain::is_safe_relative_path(Path::new(p)));
+                if let Some(p) = unsafe_path {
+                    warn!(
+                        "Sync: livre '{}' ignoré, chemin de fichier invalide reçu: {p}",
+                        book.title
+                    );
+                    return Ok(());
+                }
                 if self.book_repo.find_by_id(&book.id)?.is_none() {
                     for tag in &tags {
                         let _ = self.tag_repo.save(tag);

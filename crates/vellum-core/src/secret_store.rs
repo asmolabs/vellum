@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -120,6 +120,21 @@ impl SecretStore {
     }
 }
 
+/// Creates the file with mode `0600` from the start (no window where it is world-readable).
+fn write_private_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(content)?;
+    file.sync_all()
+}
+
 fn save_map_atomic(path: &Path, map: &HashMap<String, String>) -> VellumResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -127,7 +142,7 @@ fn save_map_atomic(path: &Path, map: &HashMap<String, String>) -> VellumResult<(
 
     let content = serde_json::to_string_pretty(map)?;
     let temp_path = path.with_extension(format!("tmp_{}", Uuid::new_v4()));
-    fs::write(&temp_path, content)?;
+    write_private_file(&temp_path, content.as_bytes())?;
 
     #[cfg(unix)]
     {
@@ -215,24 +230,40 @@ fn try_keyring_delete(key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Quotes a value for `security -i` (double quotes, backslash escapes).
+#[cfg(target_os = "macos")]
+fn quote_for_security_cli(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Stores the secret through `security -i` so it travels on stdin instead of argv
+/// (command-line arguments are visible to every local user via `ps`).
 #[cfg(target_os = "macos")]
 fn try_keyring_set(key: &str, value: &str) -> bool {
-    Command::new("security")
-        .args([
-            "add-generic-password",
-            "-U",
-            "-s",
-            SERVICE_NAME,
-            "-a",
-            key,
-            "-w",
-            value,
-        ])
+    if value.contains(['\n', '\r']) || key.contains(['\n', '\r']) {
+        return false;
+    }
+    let command = format!(
+        "add-generic-password -U -s {} -a {} -w {}\n",
+        quote_for_security_cli(SERVICE_NAME),
+        quote_for_security_cli(key),
+        quote_for_security_cli(value)
+    );
+    let Ok(mut child) = Command::new("security")
+        .arg("-i")
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .spawn()
+    else {
+        return false;
+    };
+    let written = child
+        .stdin
+        .take()
+        .is_some_and(|mut stdin| stdin.write_all(command.as_bytes()).is_ok());
+    let exited_ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    written && exited_ok && try_keyring_get(key).as_deref() == Some(value)
 }
 
 #[cfg(target_os = "macos")]

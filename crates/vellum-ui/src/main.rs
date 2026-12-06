@@ -102,7 +102,7 @@ fn App() -> Element {
     let book_service = services.book_service.clone();
     let sync_service = services.sync_service.clone();
     let litestream = services.litestream_service.clone();
-    let opds_port = services.opds_port;
+    let opds_access = services.opds_access();
     let opds_running = services.opds_running;
     let device_service = services.device_service.clone();
     let virtual_library_service = services.virtual_library_service.clone();
@@ -367,7 +367,7 @@ fn App() -> Element {
         sync_service: sync_service.clone(),
         device_service: device_service.clone(),
         mail_service: mail_service.clone(),
-        opds_port,
+        opds: opds_access.clone(),
         books,
         selected_book,
         active_reader,
@@ -462,7 +462,7 @@ fn App() -> Element {
         news_service: news_service.clone(),
         custom_column_service: custom_column_service.clone(),
         sync_service: sync_service.clone(),
-        opds_port,
+        opds: opds_access.clone(),
         opds_running,
         litestream_status_str,
         plugin_descriptors,
@@ -966,7 +966,7 @@ fn App() -> Element {
             if *upload_open.read() {
                 UploadModal {
                     book_service: book_service.clone(),
-                    opds_port,
+                    opds: opds_access.clone(),
                     on_close: move |_| upload_open.set(false),
                     on_pick_files: actions.on_import,
                     on_pick_folder: actions.on_import_folder,

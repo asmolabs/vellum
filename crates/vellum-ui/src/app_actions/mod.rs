@@ -23,7 +23,7 @@ pub(crate) struct AppActionContext {
     pub sync_service: Arc<SyncService>,
     pub device_service: Arc<DeviceService>,
     pub mail_service: Arc<MailService>,
-    pub opds_port: u16,
+    pub opds: vellum_core::OpdsAccess,
     pub books: Signal<Vec<Book>>,
     pub selected_book: Signal<Option<Book>>,
     pub active_reader: Signal<Option<ReaderSession>>,
@@ -110,7 +110,8 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
     let on_import = lib.on_import;
     let on_import_calibre = lib.on_import_calibre;
     let on_sync_now = sync.on_sync_now;
-    let opds_port = ctx.opds_port;
+    let web_url = ctx.opds.local_web_url();
+    let web_url_palette = web_url.clone();
     let on_palette_action = EventHandler::new(move |act: PaletteAction| match act {
         PaletteAction::SelectBook(b) => ctx.selected_book.set(Some(b)),
         PaletteAction::ReadBook(b) => on_read.call(b),
@@ -161,14 +162,14 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         PaletteAction::OpenDeviceManager => ctx.view_mode.set(ViewMode::DeviceManager),
         PaletteAction::OpenImportRules => ctx.import_rules_open.set(true),
         PaletteAction::OpenWebCompanion => {
-            crate::platform::open_url(&format!("http://localhost:{opds_port}"));
+            crate::platform::open_url(&web_url_palette);
         }
         PaletteAction::SyncCloud => on_sync_now.call(()),
         PaletteAction::OpenSettings => ctx.settings_open.set(true),
     });
 
     let on_open_web_companion = EventHandler::new(move |_| {
-        crate::platform::open_url(&format!("http://localhost:{opds_port}"));
+        crate::platform::open_url(&web_url);
     });
 
     let overlay_handlers = OverlayHandlers {

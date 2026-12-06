@@ -30,7 +30,7 @@ pub(crate) struct OverlayServices {
     pub news_service: Arc<NewsService>,
     pub custom_column_service: Arc<CustomColumnService>,
     pub sync_service: Arc<SyncService>,
-    pub opds_port: u16,
+    pub opds: vellum_core::OpdsAccess,
     pub opds_running: bool,
     pub litestream_status_str: String,
     pub plugin_descriptors: Vec<PluginDescriptor>,
@@ -201,7 +201,18 @@ pub(crate) fn render_app_overlays(
                         st.ui_font_size.set(sz);
                     }
                 },
-                opds_port: svc.opds_port,
+                opds: svc.opds.clone(),
+                on_toggle_opds_lan: {
+                    let bs = book_service.clone();
+                    move |enabled: bool| {
+                        if let Err(e) = bs.param_repo().set_value(
+                            "opds_lan_enabled",
+                            if enabled { "true" } else { "false" },
+                        ) {
+                            tracing::warn!("Impossible d'enregistrer opds_lan_enabled : {e}");
+                        }
+                    }
+                },
                 opds_running: svc.opds_running,
                 opds_enabled: *st.opds_enabled.read(),
                 on_toggle_opds: {

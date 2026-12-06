@@ -19,10 +19,11 @@ pub fn SettingsModal(
     on_change_locale: EventHandler<Locale>,
     ui_font_size: String,
     on_change_font_size: EventHandler<String>,
-    opds_port: u16,
+    opds: vellum_core::OpdsAccess,
     opds_running: bool,
     opds_enabled: bool,
     on_toggle_opds: EventHandler<bool>,
+    on_toggle_opds_lan: EventHandler<bool>,
     litestream_status_text: String,
     plugins: Vec<PluginDescriptor>,
     sync_config: CloudSyncConfig,
@@ -51,7 +52,10 @@ pub fn SettingsModal(
     on_test_smtp: EventHandler<SmtpConfig>,
     on_close: EventHandler<()>,
 ) -> Element {
-    let opds_url = format!("http://localhost:{opds_port}/opds");
+    let opds_url = opds.opds_url();
+    let opds_port = opds.port;
+    let opds_token = opds.token.clone();
+    let opds_lan_enabled = opds.lan_enabled;
     let folder_display = sync_config
         .sync_folder_path
         .as_ref()
@@ -409,6 +413,19 @@ pub fn SettingsModal(
                     div { style: "display: flex; align-items: center; justify-content: space-between; font-size: 12px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; font-family: monospace;",
                         span { "{opds_url}" }
                         span { style: "color: var(--accent-primary);", "Port {opds_port}" }
+                    }
+                    div { style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; font-family: monospace;",
+                        span { {translate(locale, "settings.opds_token")} }
+                        span { style: "user-select: all; color: var(--accent-primary);", "{opds_token}" }
+                    }
+                    label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px; margin-top: 2px;",
+                        input {
+                            r#type: "checkbox",
+                            checked: opds_lan_enabled,
+                            onchange: move |evt| on_toggle_opds_lan.call(evt.value() == "true"),
+                        }
+                        span { style: "font-weight: 500;", {translate(locale, "settings.opds_lan")} }
+                        span { style: "font-size: 11px; color: var(--text-muted);", {translate(locale, "settings.opds_restart_hint")} }
                     }
                     label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px; margin-top: 2px;",
                         input {

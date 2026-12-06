@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::{Extension, Path as AxPath, Query, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+    CONTENT_DISPOSITION, CONTENT_TYPE,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -125,24 +125,33 @@ impl BookDto {
     }
 }
 
-pub(super) async fn web_library_handler() -> Response {
-    let html = library_page_html();
+/// Serves a Web Companion page with a per-response CSP nonce: only the page's own `<script>`
+/// may run, so injected markup (inline handlers, foreign scripts) is blocked by the browser.
+fn html_page_with_csp(template: &str) -> Response {
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let html = template.replace("__CSP_NONCE__", &nonce);
+    let csp = format!(
+        "default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; \
+         object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+    );
     let mut headers = HeaderMap::new();
     headers.insert(
         CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
+    if let Ok(value) = HeaderValue::from_str(&csp) {
+        headers.insert(axum::http::header::CONTENT_SECURITY_POLICY, value);
+    }
     (StatusCode::OK, headers, html).into_response()
 }
 
+pub(super) async fn web_library_handler() -> Response {
+    html_page_with_csp(library_page_html())
+}
+
 pub(super) async fn web_reader_handler(AxPath(_book_id): AxPath<String>) -> Response {
-    let html = reader_page_html();
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static("text/html; charset=utf-8"),
-    );
-    (StatusCode::OK, headers, html).into_response()
+    html_page_with_csp(reader_page_html())
 }
 
 pub(super) async fn api_status_handler(State(service): State<Arc<BookService>>) -> Response {
@@ -668,57 +677,7 @@ pub(super) async fn api_book_audio_handler(
     };
 
     let (path, mime) = audio_info;
-    let Ok(data) = tokio::fs::read(&path).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let total_len = data.len();
-
-    if let Some(range_val) = req_headers.get(RANGE).and_then(|v| v.to_str().ok()) {
-        if let Some(spec) = range_val.strip_prefix("bytes=") {
-            let mut parts = spec.splitn(2, '-');
-            let start = parts
-                .next()
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(0);
-            let end = parts
-                .next()
-                .and_then(|s| {
-                    if s.is_empty() {
-                        None
-                    } else {
-                        s.parse::<usize>().ok()
-                    }
-                })
-                .unwrap_or_else(|| total_len.saturating_sub(1))
-                .min(total_len.saturating_sub(1));
-
-            if start <= end && start < total_len {
-                let slice = data[start..=end].to_vec();
-                let mut headers = HeaderMap::new();
-                if let Ok(ct) = HeaderValue::from_str(mime) {
-                    headers.insert(CONTENT_TYPE, ct);
-                }
-                headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-                if let Ok(cr) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_len}")) {
-                    headers.insert(CONTENT_RANGE, cr);
-                }
-                if let Ok(cl) = HeaderValue::from_str(&slice.len().to_string()) {
-                    headers.insert(CONTENT_LENGTH, cl);
-                }
-                return (StatusCode::PARTIAL_CONTENT, headers, slice).into_response();
-            }
-        }
-    }
-
-    let mut headers = HeaderMap::new();
-    if let Ok(ct) = HeaderValue::from_str(mime) {
-        headers.insert(CONTENT_TYPE, ct);
-    }
-    headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    if let Ok(cl) = HeaderValue::from_str(&total_len.to_string()) {
-        headers.insert(CONTENT_LENGTH, cl);
-    }
-    (StatusCode::OK, headers, data).into_response()
+    super::serve_file(&path, Some(mime), None, req_headers).await
 }
 
 pub(super) async fn api_sync_now_handler(

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -13,6 +12,7 @@ use super::html::{
     paginate_html_into_pages, replace_image_sources, sanitize_reader_html, wrap_with_reader_theme,
 };
 use super::{BookContentProvider, PageInfo, ReaderPage, DEFAULT_TARGET_CHARS_PER_PAGE};
+use vellum_domain::io::ReadLimitExt;
 
 pub struct EpubContentProvider {
     pages: Vec<ReaderPage>,
@@ -48,7 +48,7 @@ impl EpubContentProvider {
 
                         if let Some(mime_type) = mime {
                             let mut bytes = Vec::new();
-                            if f.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                            if f.read_to_end_limited(&mut bytes).is_ok() && !bytes.is_empty() {
                                 let data_uri =
                                     format!("data:{};base64,{}", mime_type, BASE64.encode(&bytes));
                                 image_map.insert(name.clone(), data_uri.clone());
@@ -77,7 +77,7 @@ impl EpubContentProvider {
                     let mut p = None;
                     if let Ok(mut container) = archive.by_name("META-INF/container.xml") {
                         let mut content = String::new();
-                        if container.read_to_string(&mut content).is_ok() {
+                        if container.read_to_string_limited(&mut content).is_ok() {
                             static RE_ROOT: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
                                     Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#)
@@ -107,7 +107,7 @@ impl EpubContentProvider {
                 if let Some(opf_file_name) = &opf_path {
                     if let Ok(mut opf_file) = archive.by_name(opf_file_name) {
                         let mut opf_xml = String::new();
-                        if opf_file.read_to_string(&mut opf_xml).is_ok() {
+                        if opf_file.read_to_string_limited(&mut opf_xml).is_ok() {
                             let opf_dir = Path::new(opf_file_name)
                                 .parent()
                                 .and_then(|p| p.to_str())
@@ -194,7 +194,7 @@ impl EpubContentProvider {
                 for name in ordered_chapter_names {
                     if let Ok(mut ch_file) = archive.by_name(&name) {
                         let mut raw_content = String::new();
-                        if ch_file.read_to_string(&mut raw_content).is_ok()
+                        if ch_file.read_to_string_limited(&mut raw_content).is_ok()
                             && !raw_content.trim().is_empty()
                         {
                             let processed_html =

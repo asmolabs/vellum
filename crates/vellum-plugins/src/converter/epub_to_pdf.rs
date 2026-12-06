@@ -2,13 +2,14 @@ use crate::converter::epub_to_text::html_to_plain_text;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use vellum_domain::{
     BookConverterPlugin, ConfigField, PluginDescriptor, PluginType, TestResult, VellumError,
     VellumPlugin, VellumResult,
 };
 use zip::ZipArchive;
+use vellum_domain::io::ReadLimitExt;
 
 pub struct EpubToPdfConverterPlugin {
     descriptor: PluginDescriptor,
@@ -107,7 +108,7 @@ fn extract_lines_from_epub(epub_file: &Path) -> VellumResult<Vec<String>> {
     for name in names {
         if let Ok(mut entry) = zip.by_name(&name) {
             let mut html = String::new();
-            if entry.read_to_string(&mut html).is_ok() {
+            if entry.read_to_string_limited(&mut html).is_ok() {
                 let text = html_to_plain_text(&html);
                 for l in text.lines() {
                     lines.push(l.to_string());

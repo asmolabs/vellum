@@ -10,7 +10,7 @@ use crate::components::{IconKind, LucideIcon};
 #[component]
 pub fn UploadModal(
     book_service: Arc<BookService>,
-    opds_port: u16,
+    opds: vellum_core::OpdsAccess,
     on_close: EventHandler<()>,
     on_pick_files: EventHandler<()>,
     on_pick_folder: EventHandler<()>,
@@ -265,19 +265,19 @@ pub fn UploadModal(
                             (
                                 "Web Companion (Upload & Lecture navigateur)",
                                 "Téléversez des livres, comics ou audio depuis un navigateur mobile/PC.",
-                                format!("http://localhost:{opds_port}"),
+                                opds.web_url(),
                                 true,
                             ),
                             (
                                 "Catalogue OPDS (KOReader, Kobo, Moon+ Reader)",
-                                "Ajoutez cette adresse dans votre liseuse pour parcourir et télécharger.",
-                                format!("http://localhost:{opds_port}/opds"),
+                                "Ajoutez cette adresse dans votre liseuse (utilisateur au choix, mot de passe = jeton ci-dessous).",
+                                opds.opds_url(),
                                 false,
                             ),
                             (
                                 "Synchronisation KOReader",
-                                "Serveur de progression compatible KOReader Progress Sync.",
-                                format!("http://localhost:{opds_port}/koreader"),
+                                "Serveur personnalisé KOReader Progress Sync (mot de passe = jeton ci-dessous).",
+                                opds.base_url(),
                                 false,
                             ),
                         ] {
@@ -297,6 +297,11 @@ pub fn UploadModal(
                                     }
                                 }
                             }
+                        }
+                        div {
+                            style: "padding: 10px 12px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12px; display: flex; justify-content: space-between; gap: 12px;",
+                            span { style: "color: var(--text-secondary);", "Jeton d'accès" }
+                            code { style: "user-select: all; color: var(--accent-primary);", "{opds.token}" }
                         }
                     }
                 }

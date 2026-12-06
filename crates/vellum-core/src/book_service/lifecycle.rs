@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tracing::warn;
 use uuid::Uuid;
 
 use vellum_domain::{Book, BookFormat, Tag, VellumError, VellumResult};
@@ -337,24 +338,48 @@ impl BookService {
         Ok(saved)
     }
 
+    /// Removes a book's files. The `Author/Book/` folder is removed as a whole only when the
+    /// format path really has that shape; otherwise only the listed files are deleted, so a
+    /// malformed path can never wipe the library root or anything outside it.
+    fn delete_book_files(&self, book: &Book) {
+        let first_rel = Path::new(&book.formats[0].filepath);
+        let is_book_folder_layout = vellum_domain::is_safe_relative_path(first_rel)
+            && first_rel.components().count() >= 3;
+        let book_dir = is_book_folder_layout
+            .then(|| self.library_path.join(first_rel))
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+
+        if let Some(book_dir) = book_dir.filter(|d| d.is_dir()) {
+            if let Err(e) = fs::remove_dir_all(&book_dir) {
+                warn!("Impossible de supprimer {}: {e}", book_dir.display());
+            }
+            if let Some(author_dir) = book_dir.parent().filter(|d| *d != self.library_path) {
+                if fs::read_dir(author_dir).is_ok_and(|mut entries| entries.next().is_none()) {
+                    let _ = fs::remove_dir(author_dir);
+                }
+            }
+            return;
+        }
+
+        for fmt in &book.formats {
+            let Some(path) = vellum_domain::safe_join(&self.library_path, Path::new(&fmt.filepath))
+            else {
+                warn!("Chemin de format invalide ignoré: {}", fmt.filepath);
+                continue;
+            };
+            if path.is_file() {
+                if let Err(e) = fs::remove_file(&path) {
+                    warn!("Impossible de supprimer {}: {e}", path.display());
+                }
+            }
+        }
+    }
+
     pub fn delete_book(&self, book_id: &str, delete_files: bool) -> VellumResult<()> {
         let book_opt = self.book_repo.find_by_id(book_id)?;
         if let Some(book) = book_opt {
             if delete_files && !book.formats.is_empty() {
-                let first_fmt = &book.formats[0];
-                let file_path = self.library_path.join(&first_fmt.filepath);
-                if let Some(book_dir) = file_path.parent() {
-                    if book_dir.exists() {
-                        let _ = fs::remove_dir_all(book_dir);
-                        if let Some(author_dir) = book_dir.parent() {
-                            if let Ok(mut entries) = fs::read_dir(author_dir) {
-                                if entries.next().is_none() {
-                                    let _ = fs::remove_dir(author_dir);
-                                }
-                            }
-                        }
-                    }
-                }
+                self.delete_book_files(&book);
             }
         }
 

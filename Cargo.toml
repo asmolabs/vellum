@@ -49,7 +49,8 @@ lopdf = "0.47"
 tokio = { version = "1.42", features = ["full"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "blocking", "rustls", "query", "form"] }
 axum = "0.8"
-tower-http = { version = "0.7", features = ["cors"] }
+tower-http = { version = "0.7", features = ["cors", "fs"] }
+tower = { version = "0.5", features = ["util"] }
 sha2 = "0.10"
 url = "2.5"
 

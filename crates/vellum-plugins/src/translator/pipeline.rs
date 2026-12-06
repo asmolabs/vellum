@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
@@ -16,6 +16,7 @@ use super::html_parser::{
 use super::llm_client::{parse_numbered_response, LlmTranslationClient};
 use super::qa_validator::QualityAssuranceValidator;
 use super::segment_cache::TranslationSegmentCache;
+use vellum_domain::io::ReadLimitExt;
 
 #[derive(Debug, Default, Clone)]
 pub struct PipelineStats {
@@ -117,7 +118,7 @@ pub fn translate_epub(
         }
         let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
         let mut buf = Vec::new();
-        entry.read_to_end(&mut buf)?;
+        entry.read_to_end_limited(&mut buf)?;
 
         if is_translatable_xhtml(&name) && sample_paragraphs.len() < 15 {
             if let Ok(html) = String::from_utf8(buf.clone()) {

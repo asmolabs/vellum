@@ -18,9 +18,13 @@ use vellum_storage::ParamRepository;
 #[derive(Clone)]
 pub struct PluginService {
     param_repo: ParamRepository,
+    /// When set, `password` config fields (API keys) live in the OS keychain instead of SQLite.
+    secret_store: Option<crate::SecretStore>,
     external_loader: Arc<ExternalPluginLoader>,
     plugins: Arc<RwLock<Vec<LibraryPlugin>>>,
 }
+
+const SECRET_FIELD_TYPE: &str = "password";
 
 impl PluginService {
     pub fn new(param_repo: ParamRepository, external_dir: Option<PathBuf>) -> Self {
@@ -28,11 +32,40 @@ impl PluginService {
         let external_loader = Arc::new(ExternalPluginLoader::new(dir));
         let service = Self {
             param_repo,
+            secret_store: None,
             external_loader,
             plugins: Arc::new(RwLock::new(Vec::new())),
         };
         service.reload_all_plugins();
         service
+    }
+
+    /// Stores `password` config fields (API keys) in `store` instead of the SQLite params table.
+    pub fn with_secret_store(mut self, store: crate::SecretStore) -> Self {
+        self.secret_store = Some(store);
+        self
+    }
+
+    /// Reads a secret config field, migrating any plain-text value left in SQLite to the keychain.
+    fn read_secret_field(&self, store: &crate::SecretStore, db_key: &str) -> Option<String> {
+        let legacy = self
+            .param_repo
+            .get_value(db_key)
+            .ok()
+            .flatten()
+            .filter(|v| !v.trim().is_empty());
+        if let Some(value) = legacy {
+            match store.set_secret(db_key, &value) {
+                Ok(()) => {
+                    if let Err(e) = self.param_repo.set_value(db_key, "") {
+                        tracing::warn!("Impossible d'effacer {db_key} de la base: {e}");
+                    }
+                }
+                Err(e) => tracing::warn!("Impossible de migrer {db_key} vers le trousseau: {e}"),
+            }
+            return Some(value);
+        }
+        store.get_secret(db_key)
     }
 
     pub fn reload_all_plugins(&self) {
@@ -195,6 +228,18 @@ impl PluginService {
 
         for field in schema {
             let db_key = format!("plugin.{plugin_id}.{}", field.key);
+            if let Some(store) = self
+                .secret_store
+                .as_ref()
+                .filter(|_| field.field_type == SECRET_FIELD_TYPE)
+            {
+                let value = self.read_secret_field(store, &db_key);
+                map.insert(
+                    field.key,
+                    value.map(serde_json::Value::String).unwrap_or(field.default_value),
+                );
+                continue;
+            }
             if let Some(val) = self.param_repo.get_value(&db_key)? {
                 let parsed: serde_json::Value =
                     serde_json::from_str(&val).unwrap_or(serde_json::Value::String(val));
@@ -211,12 +256,29 @@ impl PluginService {
         plugin_id: &str,
         config: &HashMap<String, serde_json::Value>,
     ) -> VellumResult<()> {
+        let secret_keys: Vec<String> = self
+            .list_descriptors()
+            .into_iter()
+            .find(|d| d.id == plugin_id)
+            .map(|d| {
+                d.config_schema
+                    .into_iter()
+                    .filter(|f| f.field_type == SECRET_FIELD_TYPE)
+                    .map(|f| f.key)
+                    .collect()
+            })
+            .unwrap_or_default();
         for (k, v) in config {
             let db_key = format!("plugin.{plugin_id}.{k}");
             let val_str = match v {
                 serde_json::Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
+            if let Some(store) = self.secret_store.as_ref().filter(|_| secret_keys.contains(k)) {
+                store.set_secret(&db_key, &val_str)?;
+                self.param_repo.set_value(&db_key, "")?;
+                continue;
+            }
             self.param_repo.set_value(&db_key, &val_str)?;
         }
         Ok(())

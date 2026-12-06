@@ -39,14 +39,14 @@ async fn main() {
     let bs = services.book_service.clone();
 
     if args[0] == "serve" {
-        let host = arg_value(&args, "--host").unwrap_or_else(|| "0.0.0.0".to_string());
+        let host = arg_value(&args, "--host")
+            .unwrap_or_else(|| vellum_core::opds_server::DEFAULT_BIND_HOST.to_string());
         let port = arg_value(&args, "--port")
             .and_then(|p| p.parse::<u16>().ok())
             .unwrap_or(services.opds_port);
-        let token = std::env::var("VELLUM_OPDS_TOKEN")
-            .ok()
-            .filter(|t| !t.trim().is_empty());
+        let token = Some(services.opds_token.clone());
         println!("Serveur OPDS / Web Companion démarré sur http://{host}:{port}");
+        println!("Accès : http://{host}:{port}/?token={}", services.opds_token);
         if let Err(e) = OpdsServer::run_server_with_services_on(
             (*bs).clone(),
             Some(services.sync_service.clone()),

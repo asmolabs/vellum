@@ -46,14 +46,11 @@ impl MobiContentProvider {
                                 as usize;
 
                         let mut text_bytes = Vec::new();
-                        let limit = (text_records + 1).min(num_records);
+                        // A truncated file may declare more records than its offset table holds
+                        let limit = (text_records + 1).min(record_offsets.len());
                         for i in 1..limit {
                             let start = record_offsets[i];
-                            let end = if i + 1 < num_records {
-                                record_offsets[i + 1]
-                            } else {
-                                bytes.len()
-                            };
+                            let end = record_offsets.get(i + 1).copied().unwrap_or(bytes.len());
                             if start < end && end <= bytes.len() {
                                 let raw = &bytes[start..end];
                                 if compression == 2 {
@@ -177,3 +174,26 @@ impl BookContentProvider for MobiContentProvider {
 }
 
 // 4. Text / Markdown Provider
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_truncated_mobi_does_not_panic() {
+        // Header declares 50 records but the file only holds one offset entry
+        let mut bytes = vec![0u8; 78];
+        bytes[76..78].copy_from_slice(&50u16.to_be_bytes());
+        bytes.extend_from_slice(&86u32.to_be_bytes());
+        bytes.extend_from_slice(&[0u8; 4]);
+        let mut record0 = vec![0u8; 16];
+        record0[0..2].copy_from_slice(&1u16.to_be_bytes());
+        record0[8..10].copy_from_slice(&40u16.to_be_bytes());
+        bytes.extend_from_slice(&record0);
+
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("truncated.mobi");
+        std::fs::write(&path, &bytes).expect("write");
+        let _ = MobiContentProvider::new(&path);
+    }
+}

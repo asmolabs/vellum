@@ -194,6 +194,8 @@
   "settings.opds_desc": "Partagez votre catalogue local avec vos liseuses physiques et applications mobiles (Kobo, Moon+ Reader, Thorium, Aldiko, Koreader).",
   "settings.opds_enable": "Activer le serveur OPDS / Web Companion au démarrage",
   "settings.opds_restart_hint": "(Prend effet au prochain redémarrage)",
+  "settings.opds_token": "Jeton d'accès",
+  "settings.opds_lan": "Accessible depuis le réseau local (liseuses, téléphone)",
   "actions.opds_enabled_on": "Serveur OPDS activé (effectif au prochain redémarrage)",
   "actions.opds_enabled_off": "Serveur OPDS désactivé : mode Standalone pur (effectif au redémarrage)",
   "settings.litestream_title": "☁️ Réplication SQLite (Litestream)",

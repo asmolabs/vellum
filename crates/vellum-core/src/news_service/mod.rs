@@ -27,6 +27,9 @@ fn shared_async_http_client() -> VellumResult<&'static reqwest::Client> {
     }
 }
 
+/// Maximum size of a downloaded RSS / Atom feed.
+const MAX_FEED_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Clone)]
 pub struct NewsService {
     book_service: BookService,
@@ -132,7 +135,7 @@ impl NewsService {
         feed_parser::parse_feed_xml(xml, feed_name, max_articles)
     }
 
-    /// Fetches articles from a live HTTP(S) RSS or Atom feed
+    /// Fetches articles from a live HTTP(S) RSS or Atom feed (body capped at [`MAX_FEED_BYTES`])
     pub async fn fetch_feed_articles(
         &self,
         feed: &NewsFeedConfig,
@@ -144,10 +147,24 @@ impl NewsService {
             VellumError::Plugin(format!("Échec téléchargement flux '{}': {e}", feed.name))
         })?;
 
-        let xml = response
-            .text()
+        // Read the body in chunks with a size cap: a hostile or broken feed must not exhaust memory
+        let mut response = response;
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|e| VellumError::Plugin(format!("Échec lecture flux '{}': {e}", feed.name)))?;
+            .map_err(|e| VellumError::Plugin(format!("Échec lecture flux '{}': {e}", feed.name)))?
+        {
+            if body.len() + chunk.len() > MAX_FEED_BYTES {
+                return Err(VellumError::Plugin(format!(
+                    "Flux '{}' trop volumineux (> {} Mo)",
+                    feed.name,
+                    MAX_FEED_BYTES / (1024 * 1024)
+                )));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let xml = String::from_utf8_lossy(&body);
 
         Self::parse_feed_xml(&xml, &feed.name, max_articles)
     }

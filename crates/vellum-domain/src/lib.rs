@@ -15,7 +15,9 @@ pub mod entity;
 pub mod epub;
 pub mod error;
 pub mod health;
+pub mod io;
 pub mod news;
+pub mod paths;
 pub mod plugin;
 pub mod sync;
 pub mod template;
@@ -29,6 +31,7 @@ pub use epub::{EpubDiagnostics, EpubIssue, EpubIssueSeverity, EpubTocEntry};
 pub use error::{VellumError, VellumResult};
 pub use health::{DuplicatePair, IncompleteBookIssue, LibraryHealthReport, MissingFileIssue};
 pub use news::{NewsArticle, NewsFeedConfig, NewsRecipe};
+pub use paths::{is_safe_relative_path, safe_join};
 pub use plugin::{
     BookConverterPlugin, BookFormatPlugin, BookTransformationPlugin, ConfigField, DeviceAnnotation,
     DeviceBookInfo, DeviceKind, DeviceReadingProgress, DeviceSyncPlugin, ExtractedMetadata,

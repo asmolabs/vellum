@@ -2,7 +2,7 @@ use regex::Regex;
 use roxmltree::Document;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use tempfile::NamedTempFile;
 use vellum_domain::{EpubTocEntry, VellumError, VellumResult};
@@ -10,6 +10,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use super::{map_zip, normalize_zip_path, strip_html_tags, EpubEditor};
+use vellum_domain::io::ReadLimitExt;
 
 impl EpubEditor {
     pub fn extract_toc(epub_path: &Path) -> VellumResult<Vec<EpubTocEntry>> {
@@ -29,7 +30,7 @@ impl EpubEditor {
             let mut f = zip
                 .by_name(&opf_path)
                 .map_err(|_| VellumError::NotFound(format!("OPF introuvable: {opf_path}")))?;
-            f.read_to_string(&mut opf_xml)?;
+            f.read_to_string_limited(&mut opf_xml)?;
         }
 
         let opf_doc = Document::parse(&opf_xml)
@@ -65,7 +66,7 @@ impl EpubEditor {
         if let Some(ncx_full_path) = &ncx_path {
             if let Ok(mut f) = zip.by_name(ncx_full_path) {
                 let mut ncx_xml = String::new();
-                if f.read_to_string(&mut ncx_xml).is_ok() {
+                if f.read_to_string_limited(&mut ncx_xml).is_ok() {
                     if let Ok(ncx_doc) = Document::parse(&ncx_xml) {
                         let ncx_dir = Path::new(ncx_full_path)
                             .parent()
@@ -87,7 +88,7 @@ impl EpubEditor {
                     let nav_full_path = normalize_zip_path(&opf_dir, href);
                     if let Ok(mut f) = zip.by_name(&nav_full_path) {
                         let mut nav_xml = String::new();
-                        if f.read_to_string(&mut nav_xml).is_ok() {
+                        if f.read_to_string_limited(&mut nav_xml).is_ok() {
                             if let Ok(nav_doc) = Document::parse(&nav_xml) {
                                 let nav_dir = Path::new(&nav_full_path)
                                     .parent()
@@ -126,7 +127,7 @@ impl EpubEditor {
             let mut f = zip_in
                 .by_name(&opf_path)
                 .map_err(|_| VellumError::NotFound(format!("OPF introuvable: {opf_path}")))?;
-            f.read_to_string(&mut opf_xml)?;
+            f.read_to_string_limited(&mut opf_xml)?;
         }
 
         // Determine NCX path
@@ -207,12 +208,12 @@ impl EpubEditor {
                     zip_out.write_all(updated_opf.as_bytes())?;
                 } else {
                     let mut buf = Vec::new();
-                    entry.read_to_end(&mut buf)?;
+                    entry.read_to_end_limited(&mut buf)?;
                     zip_out.write_all(&buf)?;
                 }
             } else {
                 let mut buf = Vec::new();
-                entry.read_to_end(&mut buf)?;
+                entry.read_to_end_limited(&mut buf)?;
                 zip_out.write_all(&buf)?;
             }
         }
@@ -247,7 +248,7 @@ impl EpubEditor {
         let mut opf_xml = String::new();
         {
             let mut f = map_zip(zip.by_name(&opf_path))?;
-            f.read_to_string(&mut opf_xml)?;
+            f.read_to_string_limited(&mut opf_xml)?;
         }
 
         let opf_doc = Document::parse(&opf_xml)
@@ -288,7 +289,7 @@ impl EpubEditor {
         for file_path in spine_files {
             let mut content = String::new();
             if let Ok(mut f) = zip.by_name(&file_path) {
-                let _ = f.read_to_string(&mut content);
+                let _ = f.read_to_string_limited(&mut content);
             }
 
             if content.trim().is_empty() {

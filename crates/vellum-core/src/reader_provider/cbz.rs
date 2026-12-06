@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -8,6 +7,7 @@ use zip::ZipArchive;
 
 use super::html::natural_sort_key;
 use super::{BookContentProvider, PageInfo};
+use vellum_domain::io::ReadLimitExt;
 
 pub struct CbzContentProvider {
     images_b64: Vec<(String, String)>, // (mime, b64)
@@ -37,7 +37,7 @@ impl CbzContentProvider {
                 for name in img_names {
                     if let Ok(mut img_file) = archive.by_name(&name) {
                         let mut bytes = Vec::new();
-                        if img_file.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                        if img_file.read_to_end_limited(&mut bytes).is_ok() && !bytes.is_empty() {
                             let mime = if name.to_lowercase().ends_with(".png") {
                                 "image/png"
                             } else if name.to_lowercase().ends_with(".webp") {
