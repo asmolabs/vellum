@@ -50,7 +50,6 @@ pub(crate) struct AppActionContext {
     pub content_search_open: Signal<bool>,
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
-    pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,

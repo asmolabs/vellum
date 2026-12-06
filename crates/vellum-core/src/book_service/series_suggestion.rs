@@ -460,19 +460,24 @@ impl BookService {
         };
         book.series_index = series_index;
 
-        if let Some(t) = new_title {
-            let clean_title = t.trim();
-            if !clean_title.is_empty() {
-                book.title = clean_title.to_string();
-            }
+        let chosen_title = new_title.map(str::trim).filter(|t| !t.is_empty());
+        if let Some(t) = chosen_title {
+            // Respect the title the user picked: keep its own bracket prefix (e.g. a custom rule
+            // template) and only add the series prefix when it has none.
+            book.title = super::apply_series_title_prefix(
+                t,
+                book.series.as_deref(),
+                book.series_index,
+                false,
+            );
+        } else if book.series != prev_series || book.series_index != prev_series_index {
+            book.title = super::retitle_for_series_change(
+                &book.title,
+                prev_series.as_deref(),
+                book.series.as_deref(),
+                book.series_index,
+            );
         }
-        let series_changed = book.series != prev_series || book.series_index != prev_series_index;
-        book.title = super::apply_series_title_prefix(
-            &book.title,
-            book.series.as_deref(),
-            book.series_index,
-            series_changed,
-        );
 
         let saved = self.book_repo.save(&book)?;
 

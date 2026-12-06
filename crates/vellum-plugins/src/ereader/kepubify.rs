@@ -64,44 +64,37 @@ pub fn convert_epub_to_kepub_with_title(
             .start_file(&entry_name, options)
             .map_err(|e| VellumError::Plugin(format!("Erreur écriture entrée zip: {e}")))?;
 
+        // Read the whole entry as bytes first: a failed `read_to_string` would leave the reader
+        // partially consumed and truncate the fallback copy.
+        let mut buf = Vec::new();
+        entry
+            .read_to_end(&mut buf)
+            .map_err(|e| VellumError::Plugin(format!("Erreur lecture buffer: {e}")))?;
+
         if is_html {
-            let mut content = String::new();
-            if entry.read_to_string(&mut content).is_ok() {
+            if let Ok(content) = std::str::from_utf8(&buf) {
                 chapter_idx += 1;
-                let modified = inject_kobo_spans(&content, chapter_idx);
+                let modified = inject_kobo_spans(content, chapter_idx);
                 zip_out
                     .write_all(modified.as_bytes())
                     .map_err(|e| VellumError::Plugin(format!("Erreur écriture xhtml: {e}")))?;
             } else {
-                let mut buf = Vec::new();
-                let _ = entry.read_to_end(&mut buf);
-                let _ = zip_out.write_all(&buf);
-            }
-        } else if entry_name.to_lowercase().ends_with(".opf") {
-            let mut content = String::new();
-            if let (Some(new_title), Ok(_)) = (override_title, entry.read_to_string(&mut content)) {
-                let updated = replace_opf_dc_title(&content, new_title);
-                zip_out
-                    .write_all(updated.as_bytes())
-                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
-            } else if !content.is_empty() {
-                zip_out
-                    .write_all(content.as_bytes())
-                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
-            } else {
-                let mut buf = Vec::new();
-                entry
-                    .read_to_end(&mut buf)
-                    .map_err(|e| VellumError::Plugin(format!("Erreur lecture buffer: {e}")))?;
                 zip_out
                     .write_all(&buf)
                     .map_err(|e| VellumError::Plugin(format!("Erreur écriture binaire: {e}")))?;
             }
+        } else if entry_name.to_lowercase().ends_with(".opf") {
+            if let (Some(new_title), Ok(content)) = (override_title, std::str::from_utf8(&buf)) {
+                let updated = replace_opf_dc_title(content, new_title);
+                zip_out
+                    .write_all(updated.as_bytes())
+                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
+            } else {
+                zip_out
+                    .write_all(&buf)
+                    .map_err(|e| VellumError::Plugin(format!("Erreur écriture opf: {e}")))?;
+            }
         } else {
-            let mut buf = Vec::new();
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| VellumError::Plugin(format!("Erreur lecture buffer: {e}")))?;
             zip_out
                 .write_all(&buf)
                 .map_err(|e| VellumError::Plugin(format!("Erreur écriture binaire: {e}")))?;

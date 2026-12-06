@@ -61,18 +61,42 @@ pub fn apply_series_title_prefix(
         trimmed_title
     };
 
-    let prefix = if let Some(idx) = series_index {
-        let idx_str = if idx.fract() == 0.0 {
-            format!("{:02}", idx as i64)
-        } else {
-            format!("{idx:04.1}")
-        };
-        format!("[{series_name}-{idx_str}]")
-    } else {
-        format!("[{series_name}]")
-    };
+    format!(
+        "{} {base_title}",
+        vellum_domain::series_title_prefix(series_name, series_index)
+    )
+}
 
-    format!("{prefix} {base_title}")
+/// Retire le préfixe `[Série-NN]` d'un titre lorsqu'il désigne `previous_series`
+/// (les préfixes sans rapport, ex. `[Intégrale]`, sont conservés).
+pub fn strip_series_title_prefix(title: &str, previous_series: &str) -> String {
+    let trimmed_title = title.trim();
+    let is_previous_series = parse_bracket_series(trimmed_title)
+        .is_some_and(|(series, _, _)| series.eq_ignore_ascii_case(previous_series.trim()));
+    if !is_previous_series {
+        return trimmed_title.to_string();
+    }
+    RE_INSIDE
+        .find(trimmed_title)
+        .map(|m| trimmed_title[m.end()..].trim_start())
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(trimmed_title)
+        .to_string()
+}
+
+/// Met à jour le préfixe de série d'un titre après une modification de série/tome :
+/// remplace le préfixe existant, ou le retire si la série a été vidée.
+pub fn retitle_for_series_change(
+    title: &str,
+    previous_series: Option<&str>,
+    series: Option<&str>,
+    series_index: Option<f64>,
+) -> String {
+    let has_series = series.map(str::trim).is_some_and(|s| !s.is_empty());
+    match previous_series {
+        Some(prev) if !has_series => strip_series_title_prefix(title, prev),
+        _ => apply_series_title_prefix(title, series, series_index, true),
+    }
 }
 
 /// Analyse un titre de livre pour en extraire la série, le numéro de tome et la langue sans toucher au titre.
@@ -252,6 +276,29 @@ mod tests {
         assert_eq!(
             apply_series_title_prefix("Standalone", None, None, true),
             "Standalone"
+        );
+        assert_eq!(
+            apply_series_title_prefix("Dune Messiah", Some("Dune"), Some(2.5), false),
+            "[Dune-02.5] Dune Messiah"
+        );
+    }
+
+    #[test]
+    fn test_retitle_for_series_change() {
+        // Series cleared: the automatic prefix goes away
+        assert_eq!(
+            retitle_for_series_change("[Dune-02] Messiah", Some("Dune"), None, None),
+            "Messiah"
+        );
+        // Unrelated bracket prefixes are kept when the series is cleared
+        assert_eq!(
+            retitle_for_series_change("[Intégrale] Dune", Some("Dune"), None, None),
+            "[Intégrale] Dune"
+        );
+        // Index change replaces the prefix
+        assert_eq!(
+            retitle_for_series_change("[Dune-01] Messiah", Some("Dune"), Some("Dune"), Some(2.0)),
+            "[Dune-02] Messiah"
         );
     }
 }

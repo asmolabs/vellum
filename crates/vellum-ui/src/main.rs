@@ -114,17 +114,27 @@ fn App() -> Element {
         move || {
             let ds_cloned = ds.clone();
             spawn(async move {
+                // A timed-out detection keeps running on the blocking pool: wait for it to finish
+                // instead of piling up a new blocking thread on every tick.
+                let mut pending: Option<tokio::task::JoinHandle<Vec<ConnectedDevice>>> = None;
                 loop {
-                    let ds_tick = ds_cloned.clone();
-                    let res = tokio::time::timeout(
-                        std::time::Duration::from_millis(2000),
-                        tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices()),
-                    )
-                    .await;
-                    if let Ok(Ok(devs)) = res {
-                        if *connected_devices.peek() != devs {
-                            connected_devices.set(devs);
+                    let mut handle = match pending.take() {
+                        Some(h) => h,
+                        None => {
+                            let ds_tick = ds_cloned.clone();
+                            tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices())
                         }
+                    };
+                    match tokio::time::timeout(std::time::Duration::from_millis(2000), &mut handle)
+                        .await
+                    {
+                        Ok(Ok(devs)) => {
+                            if *connected_devices.peek() != devs {
+                                connected_devices.set(devs);
+                            }
+                        }
+                        Ok(Err(_)) => {}
+                        Err(_) => pending = Some(handle),
                     }
                     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
                 }
@@ -384,7 +394,6 @@ fn App() -> Element {
         content_search_open,
         bulk_regex_open,
         bracket_series_open,
-        device_manager_open,
         import_rules_open,
         pending_series_suggestion,
         calibre_import_path,

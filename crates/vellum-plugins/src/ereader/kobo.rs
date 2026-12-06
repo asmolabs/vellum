@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use unicode_normalization::UnicodeNormalization;
 
 use vellum_domain::{
     Book, ConfigField, DeviceAnnotation, DeviceBookInfo, DeviceKind, DeviceReadingProgress,
@@ -103,43 +104,19 @@ impl VellumPlugin for KoboSyncPlugin {
     }
 }
 
-/// Normalizes a relative path key so macOS NFD filenames match NFC paths in `KoboReader.sqlite`.
+/// Normalizes a relative path key so macOS NFD filenames match NFC paths in `KoboReader.sqlite`:
+/// lowercases, decomposes (NFD) and drops every combining mark.
 fn normalize_path_key(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.to_lowercase().chars() {
-        match ch {
-            'à' | 'â' | 'ä' => out.push('a'),
-            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
-            'î' | 'ï' => out.push('i'),
-            'ô' | 'ö' => out.push('o'),
-            'ù' | 'û' | 'ü' => out.push('u'),
-            'ç' => out.push('c'),
-            '\u{0300}'..='\u{036F}' => {}
-            _ => out.push(ch),
-        }
-    }
-    out
+    s.to_lowercase()
+        .nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .collect()
 }
 
 /// Formats a book's display title with `[Series-02] Title` if it has a series
 /// and doesn't already start with `[`.
 fn format_kobo_bracket_title(book: &Book) -> String {
-    let title = book.title.trim();
-    if title.starts_with('[') {
-        return title.to_string();
-    }
-    if let Some(series) = book.series.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(idx) = book.series_index {
-            let idx_str = if idx.fract() == 0.0 {
-                format!("{:02}", idx as i64)
-            } else {
-                format!("{idx:04.1}")
-            };
-            return format!("[{series}-{idx_str}] {title}");
-        }
-        return format!("[{series}] {title}");
-    }
-    title.to_string()
+    vellum_domain::bracket_title(&book.title, book.series.as_deref(), book.series_index)
 }
 
 /// Opens `KoboReader.sqlite` strictly read-only, falling back to `immutable=1` URI
@@ -208,9 +185,15 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
         let mut disk_books = Vec::new();
         self.scan_directory(mount_point, mount_point, &mut disk_books)?;
 
-        let disk_keys: HashSet<String> = disk_books
+        // Normalized key -> (on-disk relative path, file size)
+        let disk_index: HashMap<String, (PathBuf, u64)> = disk_books
             .iter()
-            .map(|b| normalize_path_key(&b.relative_path.to_string_lossy()))
+            .map(|b| {
+                (
+                    normalize_path_key(&b.relative_path.to_string_lossy()),
+                    (b.relative_path.clone(), b.file_size),
+                )
+            })
             .collect();
 
         let db_path = mount_point.join(".kobo/KoboReader.sqlite");
@@ -252,12 +235,17 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                         };
 
                     let rel_key = normalize_path_key(rel_str);
+                    let on_disk = disk_index.get(&rel_key);
                     // Skip stale KoboReader.sqlite entries whose sideloaded file no longer exists on disk
-                    if is_sideloaded && !disk_keys.contains(&rel_key) {
+                    if is_sideloaded && on_disk.is_none() {
                         continue;
                     }
 
-                    let file_path = PathBuf::from(rel_str);
+                    // Prefer the real on-disk spelling (NFD on macOS) so later file operations hit the file
+                    let (file_path, file_size) = match on_disk {
+                        Some((path, size)) => (path.clone(), *size),
+                        None => (PathBuf::from(rel_str), 0),
+                    };
                     let full_path = if file_path.is_absolute() {
                         file_path.clone()
                     } else {
@@ -292,7 +280,7 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                             .unwrap_or("book")
                             .to_string(),
                         relative_path: file_path,
-                        file_size: 0,
+                        file_size,
                         format: ext,
                         progress_percent: pct,
                     });
@@ -343,12 +331,12 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             .unwrap_or("")
             .to_lowercase();
 
-        let is_kepub_convert = export_fmt == "kepub" && src_ext == "epub";
         let already_kepub = src_ext == "kepub"
             || source_file
                 .to_string_lossy()
                 .to_lowercase()
                 .ends_with(".kepub.epub");
+        let is_kepub_convert = export_fmt == "kepub" && src_ext == "epub" && !already_kepub;
         let target_ext = if is_kepub_convert || already_kepub {
             "kepub.epub"
         } else {
@@ -547,5 +535,18 @@ impl KoboSyncPlugin {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_path_key_matches_nfd_and_nfc() {
+        let nfc = "García/Cien años – Søren Ærø.kepub.epub";
+        let nfd: String = nfc.nfd().collect();
+        assert_eq!(normalize_path_key(nfc), normalize_path_key(&nfd));
+        assert_eq!(normalize_path_key("Éè/Ça"), "ee/ca");
     }
 }

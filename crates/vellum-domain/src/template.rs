@@ -4,6 +4,27 @@ use std::path::PathBuf;
 pub const DEFAULT_NAMING_TEMPLATE: &str =
     "{author}/{if_series:{series}/T.{series_index:02} - }{title}";
 
+/// Builds the bracket series prefix: `[Series-02]`, `[Series-02.5]` or `[Series]`.
+pub fn series_title_prefix(series: &str, series_index: Option<f64>) -> String {
+    match series_index {
+        Some(idx) if idx.fract() == 0.0 => format!("[{series}-{:02}]", idx as i64),
+        Some(idx) => format!("[{series}-{idx:04.1}]"),
+        None => format!("[{series}]"),
+    }
+}
+
+/// Formats `title` as `[Series-02] Title` / `[Series] Title` when a series is present
+/// and the title doesn't already start with `[`.
+pub fn bracket_title(title: &str, series: Option<&str>, series_index: Option<f64>) -> String {
+    let title = title.trim();
+    match series.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(series) if !title.starts_with('[') => {
+            format!("{} {title}", series_title_prefix(series, series_index))
+        }
+        _ => title.to_string(),
+    }
+}
+
 /// Evaluates a book against a naming template and produces a relative PathBuf.
 /// Supported tokens:
 /// - `{title}`
@@ -124,13 +145,7 @@ impl NamingTemplate {
             .map(|s| Self::sanitize_component(s.trim()))
             .unwrap_or_default();
 
-        let bracket_title_val = if title_val.starts_with('[') || !has_series {
-            title_val.clone()
-        } else if !idx_02.is_empty() {
-            format!("[{series_val}-{idx_02}] {title_val}")
-        } else {
-            format!("[{series_val}] {title_val}")
-        };
+        let bracket_title_val = bracket_title(&title_val, Some(&series_val), book.series_index);
 
         processed
             .replace("{bracket_title}", &bracket_title_val)

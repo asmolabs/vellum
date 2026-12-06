@@ -376,11 +376,7 @@ impl DeviceService {
             let norm_state_title = normalize_for_match(&state.book_title);
             let norm_state_stripped =
                 normalize_for_match(&strip_brackets_and_parens(&state.book_title));
-            let norm_state_author = state
-                .book_author
-                .as_deref()
-                .map(normalize_for_match)
-                .unwrap_or_default();
+            let state_author = state.book_author.as_deref().unwrap_or_default();
 
             let mut matched_indices = Vec::new();
             for key in [&norm_state_title, &norm_state_stripped] {
@@ -415,14 +411,8 @@ impl DeviceService {
                 if updated_book_ids.contains(&b.id) {
                     continue;
                 }
-                if !norm_state_author.is_empty() {
-                    let norm_b_author = normalize_for_match(&b.author);
-                    if !norm_b_author.is_empty()
-                        && !norm_b_author.contains(&norm_state_author)
-                        && !norm_state_author.contains(&norm_b_author)
-                    {
-                        continue;
-                    }
+                if !authors_match(state_author, &b.author) {
+                    continue;
                 }
 
                 let target_pct = if state.is_finished {
@@ -842,6 +832,24 @@ fn normalize_for_match(s: &str) -> String {
         .collect()
 }
 
+/// Lenient author comparison: an empty side always matches; otherwise the names match when one
+/// contains the other, or when the words of one are all present in the other, so that
+/// `Herbert, Frank` matches `Frank Herbert`.
+fn authors_match(a: &str, b: &str) -> bool {
+    let (na, nb) = (normalize_for_match(a), normalize_for_match(b));
+    if na.is_empty() || nb.is_empty() || na.contains(&nb) || nb.contains(&na) {
+        return true;
+    }
+    let words = |s: &str| -> std::collections::HashSet<String> {
+        crate::library_audit::normalize_string(s)
+            .split_whitespace()
+            .map(str::to_string)
+            .collect()
+    };
+    let (wa, wb) = (words(a), words(b));
+    !wa.is_empty() && !wb.is_empty() && (wa.is_subset(&wb) || wb.is_subset(&wa))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceComparison {
     pub device: ConnectedDevice,
@@ -877,5 +885,14 @@ mod tests {
             normalize_for_match("La Veille\u{0301}e Borgia - a\u{0302}mes secre\u{0300}tes"),
             normalize_for_match("La Veillée Borgia - âmes secrètes")
         );
+    }
+
+    #[test]
+    fn test_authors_match_handles_inverted_names() {
+        assert!(authors_match("Herbert, Frank", "Frank Herbert"));
+        assert!(authors_match("Frank Herbert", "Frank Herbert"));
+        assert!(authors_match("", "Frank Herbert"));
+        assert!(authors_match("Gabriel García Márquez", "Garcia Marquez, Gabriel"));
+        assert!(!authors_match("Isaac Asimov", "Frank Herbert"));
     }
 }

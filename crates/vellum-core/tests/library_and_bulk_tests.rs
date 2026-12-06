@@ -180,6 +180,21 @@ async fn test_update_book_metadata_and_cover() {
     assert_eq!(with_isbn.publish_date.as_deref(), Some("1965"));
     assert_eq!(with_isbn.series.as_deref(), Some("Cycle de Dune"));
     assert_eq!(with_isbn.series_index, Some(1.0));
+    assert_eq!(with_isbn.title, "[Cycle de Dune-01] Le Nouveau Titre");
+
+    // 3b. The simple update (no series fields) must keep the series index and title prefix
+    let author_only = book_service
+        .update_book_metadata(
+            &book.id,
+            &with_isbn.title,
+            "Frank Herbert",
+            Some("Éditions Galaxie"),
+            Some("Un synopsis incroyable."),
+            vec!["Space Opera".to_string()],
+        )
+        .unwrap();
+    assert_eq!(author_only.series_index, Some(1.0));
+    assert_eq!(author_only.title, "[Cycle de Dune-01] Le Nouveau Titre");
 
     // 4. Enrich book
     let enriched = book_service.enrich_book(&book.id).unwrap();

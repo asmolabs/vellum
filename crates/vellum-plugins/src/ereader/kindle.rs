@@ -330,25 +330,10 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
         if kindle_mtp::is_mtp_mount(mount_point) {
             return kindle_mtp::delete_mtp_book(relative_path);
         }
-        if relative_path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
-            return Err(VellumError::Plugin(
-                "Chemin de suppression invalide (path traversal)".to_string(),
-            ));
-        }
-        let target = if relative_path.is_absolute() {
-            relative_path.to_path_buf()
-        } else {
-            mount_point.join(relative_path)
-        };
-        if target.exists() {
-            std::fs::remove_file(&target).map_err(|e| {
-                VellumError::Plugin(format!("Impossible de supprimer {}: {e}", target.display()))
-            })?;
-        }
-        Ok(())
+        let target = vellum_domain::plugin::resolve_device_book_path(mount_point, relative_path)?;
+        std::fs::remove_file(&target).map_err(|e| {
+            VellumError::Plugin(format!("Impossible de supprimer {}: {e}", target.display()))
+        })
     }
 }
 
@@ -395,13 +380,14 @@ impl KindleSyncPlugin {
                             .unwrap_or("book")
                             .to_string();
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
+                        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
 
                         out.push(DeviceBookInfo {
                             title: stem,
                             author: "Inconnu".to_string(),
                             filename: fname.to_string(),
                             relative_path: rel,
-                            file_size: 0,
+                            file_size: size,
                             format: ext,
                             progress_percent: None,
                         });

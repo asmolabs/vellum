@@ -36,4 +36,4 @@ pub use plugin::{
     TestResult, VellumPlugin,
 };
 pub use sync::{CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport};
-pub use template::{NamingTemplate, DEFAULT_NAMING_TEMPLATE};
+pub use template::{bracket_title, series_title_prefix, NamingTemplate, DEFAULT_NAMING_TEMPLATE};

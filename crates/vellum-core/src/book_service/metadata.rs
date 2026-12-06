@@ -40,14 +40,14 @@ impl BookService {
                 if auto_index_series && book.series.is_some() {
                     book.series_index = Some((idx + 1) as f64);
                 }
-                let series_changed =
-                    book.series != prev_series || book.series_index != prev_series_index;
-                book.title = super::apply_series_title_prefix(
-                    &book.title,
-                    book.series.as_deref(),
-                    book.series_index,
-                    series_changed,
-                );
+                if book.series != prev_series || book.series_index != prev_series_index {
+                    book.title = super::retitle_for_series_change(
+                        &book.title,
+                        prev_series.as_deref(),
+                        book.series.as_deref(),
+                        book.series_index,
+                    );
+                }
                 for t in add_tags {
                     let clean = t.trim();
                     if !clean.is_empty() {
@@ -146,14 +146,21 @@ impl BookService {
                 Some(s.trim().to_string())
             };
         }
-        book.series_index = req.series_index;
-        let series_changed = book.series != prev_series || book.series_index != prev_series_index;
-        book.title = super::apply_series_title_prefix(
-            &book.title,
-            book.series.as_deref(),
-            book.series_index,
-            series_changed,
-        );
+        // Series and index travel together: a request that omits both leaves them untouched.
+        if req.series.is_some() || req.series_index.is_some() {
+            book.series_index = req.series_index;
+        }
+        if book.series.is_none() {
+            book.series_index = None;
+        }
+        if book.series != prev_series || book.series_index != prev_series_index {
+            book.title = super::retitle_for_series_change(
+                &book.title,
+                prev_series.as_deref(),
+                book.series.as_deref(),
+                book.series_index,
+            );
+        }
 
         book.tags.clear();
         for t_name in req.tag_names {
@@ -188,8 +195,13 @@ impl BookService {
             .find_by_id(book_id)?
             .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
 
+        // Query enrichers with the bare title, without the automatic `[Series-NN]` prefix
+        let bare_title = match book.series.as_deref() {
+            Some(series) => super::strip_series_title_prefix(&book.title, series),
+            None => book.title.clone(),
+        };
         let mut input_meta: HashMap<String, serde_json::Value> = HashMap::new();
-        input_meta.insert("title".to_string(), serde_json::json!(book.title));
+        input_meta.insert("title".to_string(), serde_json::json!(bare_title));
         input_meta.insert("author".to_string(), serde_json::json!(book.author));
         if let Some(ref publ) = book.publisher {
             input_meta.insert("publisher".to_string(), serde_json::json!(publ));
@@ -217,7 +229,12 @@ impl BookService {
 
         if let Some(t) = enriched.get("title").and_then(|v| v.as_str()) {
             if !t.trim().is_empty() {
-                book.title = t.trim().to_string();
+                book.title = super::apply_series_title_prefix(
+                    t,
+                    book.series.as_deref(),
+                    book.series_index,
+                    false,
+                );
             }
         }
         if let Some(a) = enriched.get("author").and_then(|v| v.as_str()) {

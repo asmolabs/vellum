@@ -47,10 +47,11 @@ pub fn is_mtp_mount(mount: &Path) -> bool {
 
 /// Non-intrusive USB check for an Amazon Kindle device (does not claim or open MTP).
 pub fn is_kindle_usb_connected() -> bool {
-    if let Ok(guard) = MTP_SESSION.lock() {
-        if guard.is_some() {
-            return true;
-        }
+    // Never block on the session lock: it is held for the whole duration of MTP transfers.
+    match MTP_SESSION.try_lock() {
+        Ok(guard) if guard.is_some() => return true,
+        Err(std::sync::TryLockError::WouldBlock) => return true,
+        _ => {}
     }
     let Ok(devs) = nusb::list_devices().wait() else {
         return false;
@@ -217,7 +218,7 @@ impl MtpSession {
             comp.status
                 .map_err(|e| VellumError::Plugin(format!("Erreur écriture USB MTP: {e}")))?;
         }
-        if !data.is_empty() && data.len() % self.max_packet_out == 0 {
+        if !data.is_empty() && data.len().is_multiple_of(self.max_packet_out) {
             // Send Zero-Length Packet (ZLP) when transfer is an exact multiple of max packet size
             let comp = self.ep_out.transfer_blocking(Buffer::new(0), MTP_TIMEOUT);
             comp.status
@@ -286,7 +287,7 @@ impl MtpSession {
             )));
         }
         let mut params = Vec::new();
-        for ch in payload.chunks_exact(4) {
+        for ch in payload.as_chunks::<4>().0 {
             params.push(u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
         }
         Ok((code, params))
@@ -451,6 +452,33 @@ impl MtpSession {
         Ok(parent)
     }
 
+    /// Deletes existing files named `filename` under `parent`: MTP allows duplicate names,
+    /// so re-exporting without this would leave several copies on the device.
+    fn delete_existing_files(&mut self, parent: u32, filename: &str) -> VellumResult<()> {
+        let children = self.get_object_handles(parent)?;
+        for h in children {
+            let Ok(info) = self.get_object_info(h) else {
+                continue;
+            };
+            if info.format != FMT_ASSOCIATION && info.filename.eq_ignore_ascii_case(filename) {
+                let (code, _) = self.exec_simple(OP_DELETE_OBJECT, &[h, 0])?;
+                if code != RESP_OK {
+                    return Err(VellumError::Plugin(format!(
+                        "Impossible de remplacer '{filename}' sur le Kindle MTP (code 0x{code:04X})"
+                    )));
+                }
+                self.file_handle_cache.retain(|_, &mut cached| cached != h);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends `bytes` as `filename` under `parent`, replacing any existing file with that name.
+    fn replace_file(&mut self, parent: u32, filename: &str, bytes: &[u8]) -> VellumResult<u32> {
+        self.delete_existing_files(parent, filename)?;
+        self.send_file(parent, filename, bytes)
+    }
+
     fn send_file(&mut self, parent: u32, filename: &str, bytes: &[u8]) -> VellumResult<u32> {
         let size_u32 = u32::try_from(bytes.len()).map_err(|_| {
             VellumError::Plugin("Fichier trop volumineux (> 4 Go) pour MTP.".to_string())
@@ -601,14 +629,14 @@ pub fn export_mtp_book(
 
     with_session(|sess| {
         let folder_handle = sess.ensure_folder_path(&folder_parts)?;
-        let file_handle = sess.send_file(folder_handle, &target_filename, &bytes)?;
+        let file_handle = sess.replace_file(folder_handle, &target_filename, &bytes)?;
         let rel_path = PathBuf::from(target_dir_name).join(&relative_dest);
         sess.file_handle_cache.insert(rel_path, file_handle);
 
         if let Some(ref cov) = cover_bytes {
             let thumb_parts = vec!["system".to_string(), "thumbnails".to_string()];
             if let Ok(thumb_folder) = sess.ensure_folder_path(&thumb_parts) {
-                let _ = sess.send_file(thumb_folder, &thumb_filename, cov);
+                let _ = sess.replace_file(thumb_folder, &thumb_filename, cov);
             }
         }
 
@@ -692,7 +720,7 @@ fn parse_u32_array(data: &[u8]) -> Vec<u32> {
     }
     let count = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
     let mut out = Vec::with_capacity(count.min((data.len() - 4) / 4));
-    for ch in data[4..].chunks_exact(4).take(count) {
+    for ch in data[4..].as_chunks::<4>().0.iter().take(count) {
         out.push(u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
     }
     out
@@ -707,7 +735,7 @@ fn parse_ptp_string(slice: &[u8]) -> String {
         return String::new();
     }
     let mut units = Vec::with_capacity(count);
-    for ch in slice[1..1 + count * 2].chunks_exact(2) {
+    for ch in slice[1..1 + count * 2].as_chunks::<2>().0 {
         let u = u16::from_le_bytes([ch[0], ch[1]]);
         if u == 0 {
             break;
