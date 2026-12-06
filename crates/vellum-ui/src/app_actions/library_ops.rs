@@ -9,7 +9,7 @@ use vellum_domain::Book;
 
 use crate::components::bulk_edit_modal::BulkEditRequest;
 use crate::components::detail_drawer::SaveMetadataRequest;
-use crate::components::{KanbanTargetStatus, TranslationRequest};
+use crate::components::{ConfirmRequest, KanbanTargetStatus, TranslationRequest};
 use crate::cover_cache;
 use crate::state::ReaderSession;
 
@@ -59,13 +59,32 @@ pub(super) fn build_library_handlers(
             if let Some(paths) = files {
                 let bs_cloned = bs.clone();
                 spawn(async move {
+                    // Progress n/N streamed from the blocking import thread to the toast
+                    let total = paths.len();
+                    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel::<usize>();
+                    let mut toast = ctx.toast_msg;
+                    if total > 1 {
+                        spawn(async move {
+                            while let Some(done) = progress_rx.recv().await {
+                                toast.set(Some((
+                                    translate_fmt(
+                                        locale,
+                                        "actions.import_progress",
+                                        &[("done", &done.to_string()), ("total", &total.to_string())],
+                                    ),
+                                    true,
+                                )));
+                            }
+                        });
+                    }
                     let res = tokio::task::spawn_blocking(move || {
                         let mut ok_count = 0usize;
                         let mut err_count = 0usize;
                         let mut last_title = String::new();
                         let mut last_err = String::new();
                         let mut last_book = None;
-                        for path in paths {
+                        for (i, path) in paths.into_iter().enumerate() {
+                            let _ = progress_tx.send(i + 1);
                             tracing::info!("Importing file: {:?}", path);
                             match bs_cloned.import_book(&path) {
                                 Ok(book) => {
@@ -164,10 +183,10 @@ pub(super) fn build_library_handlers(
             let locale = *locale_sig.read();
             let mut calibre_sig = calibre_path_sig;
             spawn(async move {
-                let target_path = crate::platform::pick_calibre_path_async(translate(
-                    locale,
-                    "actions.import_calibre_folder",
-                ))
+                let target_path = crate::platform::pick_calibre_path_async(
+                    translate(locale, "actions.import_calibre_folder"),
+                    translate(locale, "actions.import_calibre_filter"),
+                )
                 .await;
 
                 if let Some(path) = target_path {
@@ -203,11 +222,12 @@ pub(super) fn build_library_handlers(
         }
     });
 
-    let on_delete = EventHandler::new({
+    // Destructive: ask for confirmation (and whether to delete the files) before deleting
+    let delete_confirmed = EventHandler::new({
         let bs = ctx.book_service.clone();
-        move |id: String| {
+        move |(id, delete_files): (String, bool)| {
             let locale = *ctx.ui_locale.read();
-            match bs.delete_book(&id, true) {
+            match bs.delete_book(&id, delete_files) {
                 Ok(()) => {
                     cover_cache::invalidate_book_cover(&id);
                     ctx.selected_book.set(None);
@@ -224,6 +244,27 @@ pub(super) fn build_library_handlers(
                     false,
                 ),
             }
+        }
+    });
+    let on_delete = EventHandler::new({
+        let bs = ctx.book_service.clone();
+        move |id: String| {
+            let locale = *ctx.ui_locale.read();
+            let title = bs
+                .get_book_by_id(&id)
+                .ok()
+                .flatten()
+                .map(|b| b.title)
+                .unwrap_or_default();
+            ctx.pending_confirm.set(Some(ConfirmRequest {
+                title: translate(locale, "confirm.delete_book_title").to_string(),
+                message: translate_fmt(locale, "confirm.delete_book_message", &[("title", &title)]),
+                confirm_label: translate(locale, "confirm.delete_action").to_string(),
+                offer_delete_files: true,
+                on_confirm: EventHandler::new(move |delete_files: bool| {
+                    delete_confirmed.call((id.clone(), delete_files))
+                }),
+            }));
         }
     });
 
@@ -272,14 +313,14 @@ pub(super) fn build_library_handlers(
         }
     });
 
-    let on_bulk_delete = EventHandler::new({
+    let bulk_delete_confirmed = EventHandler::new({
         let bs = ctx.book_service.clone();
-        move |()| {
+        move |delete_files: bool| {
             let locale = *ctx.ui_locale.read();
             let set = ctx.selected_ids.read().clone();
             let ids: Vec<String> = set.into_iter().collect();
             if !ids.is_empty() {
-                let report = match bs.bulk_delete_books(&ids, true) {
+                let report = match bs.bulk_delete_books(&ids, delete_files) {
                     Ok(r) => r,
                     Err(e) => {
                         show_toast(
@@ -317,6 +358,21 @@ pub(super) fn build_library_handlers(
                 }
             }
         }
+    });
+    let on_bulk_delete = EventHandler::new(move |()| {
+        let locale = *ctx.ui_locale.read();
+        let count = ctx.selected_ids.read().len();
+        if count == 0 {
+            return;
+        }
+        let count_str = count.to_string();
+        ctx.pending_confirm.set(Some(ConfirmRequest {
+            title: translate_fmt(locale, "confirm.bulk_delete_title", &[("count", &count_str)]),
+            message: translate(locale, "confirm.bulk_delete_message").to_string(),
+            confirm_label: translate(locale, "confirm.delete_action").to_string(),
+            offer_delete_files: true,
+            on_confirm: bulk_delete_confirmed,
+        }));
     });
 
     let on_change_book_status = EventHandler::new({
@@ -655,7 +711,7 @@ pub(super) fn build_library_handlers(
             move |()| {
                 let locale = *ctx.ui_locale.read();
                 if let Some(folder) =
-                    crate::platform::pick_folder("Importer un dossier (Audio / Comics / Livres)")
+                    crate::platform::pick_folder(translate(locale, "actions.import_folder_title"))
                 {
                     let bs_c = bs.clone();
                     spawn(async move {
@@ -666,9 +722,10 @@ pub(super) fn build_library_handlers(
                                 on_refresh.call(());
                                 show_toast(
                                     ctx.toast_msg,
-                                    format!(
-                                        "{} élément(s) importé(s) depuis le dossier.",
-                                        imported.len()
+                                    translate_fmt(
+                                        locale,
+                                        "actions.import_folder_ok",
+                                        &[("count", &imported.len().to_string())],
                                     ),
                                     true,
                                 );
@@ -698,9 +755,9 @@ pub(super) fn build_library_handlers(
             move |b_id: String| {
                 let locale = *ctx.ui_locale.read();
                 let picked = crate::platform::pick_file(
-                    "Ajouter un format au livre",
+                    translate(locale, "actions.attach_format_title"),
                     &[(
-                        "Livres, Audio & Comics",
+                        translate(locale, "actions.attach_format_filter"),
                         &[
                             "epub", "pdf", "cbz", "cbr", "cb7", "mobi", "azw3", "m4b", "mp3",
                             "m4a", "flac", "opus", "ogg",
@@ -720,7 +777,7 @@ pub(super) fn build_library_handlers(
                                 on_refresh.call(());
                                 show_toast(
                                     ctx.toast_msg,
-                                    "Format ajouté au livre.".to_string(),
+                                    translate(locale, "actions.attach_format_ok").to_string(),
                                     true,
                                 );
                             }
@@ -776,7 +833,11 @@ pub(super) fn build_library_handlers(
                         match res {
                             Ok(ok) => show_toast(
                                 ctx.toast_msg,
-                                format!("{ok}/{count} fichier(s) téléchargé(s) dans le dossier."),
+                                translate_fmt(
+                                    locale,
+                                    "actions.bulk_export_ok",
+                                    &[("ok", &ok.to_string()), ("count", &count.to_string())],
+                                ),
                                 ok > 0,
                             ),
                             Err(e) => show_toast(
@@ -819,7 +880,7 @@ pub(super) fn build_library_handlers(
                             on_refresh.call(());
                             show_toast(
                                 ctx.toast_msg,
-                                "Livres fusionnés en une seule fiche.".to_string(),
+                                translate(locale, "actions.bulk_merge_ok").to_string(),
                                 true,
                             );
                         }

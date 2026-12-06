@@ -1,7 +1,7 @@
 //! Tableau de bord d'accueil inspiré de BookOrbit (widgets stats, reprendre la lecture, sagas et ajouts récents).
 
 use dioxus::prelude::*;
-use vellum_core::{translate, Locale};
+use vellum_core::{translate, translate_fmt, Locale};
 use vellum_domain::{Book, ReadingStats};
 
 use crate::components::{IconKind, LucideIcon};
@@ -47,7 +47,7 @@ pub fn HomeDashboard(
                             style: "width: 30px; height: 30px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
                             LucideIcon { kind: IconKind::LayoutDashboard, size: 16 }
                         }
-                        h2 { style: "font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0;", "Dashboard" }
+                        h2 { style: "font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0;", {translate(locale, "home.dashboard")} }
                     }
                 }
             }
@@ -183,7 +183,7 @@ pub fn HomeDashboard(
                                             view_mode.set(ViewMode::Grid);
                                         },
                                         span { style: "font-size: 12px; font-weight: 700; color: #c4b5fd;", "📚 {series_name}" }
-                                        span { style: "font-size: 11px; color: var(--text-muted);", "{count} vol." }
+                                        span { style: "font-size: 11px; color: var(--text-muted);", {translate_fmt(locale, "home.volumes_short", &[("count", &count.to_string())])} }
                                     }
                                 }
                             }

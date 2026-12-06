@@ -40,6 +40,7 @@ pub fn DeviceManagerModal(
     let mut is_ejecting = use_signal(|| false);
     let mut is_syncing_progress = use_signal(|| false);
     let mut is_deleting = use_signal(|| false);
+    let mut pending_device_delete = use_signal(|| None::<Vec<PathBuf>>);
     let mut error_msg = use_signal(|| None::<String>);
     let mut success_msg = use_signal(|| None::<String>);
     let mut active_tab = use_signal(|| 0_usize); // 0: To Transfer, 1: On Device, 2: Only On Device
@@ -307,6 +308,7 @@ pub fn DeviceManagerModal(
                 is_deleting.set(false);
                 match res {
                     Ok(Ok(count)) => {
+                        let requested = paths_for_filter.len();
                         let deleted_set: HashSet<PathBuf> = paths_for_filter.into_iter().collect();
                         let maybe_comp = comparison.read().clone();
                         if let Some(mut comp) = maybe_comp {
@@ -320,11 +322,22 @@ pub fn DeviceManagerModal(
                         }
                         selected_on_device_paths.set(HashSet::new());
                         selected_import_paths.set(HashSet::new());
-                        success_msg.set(Some(translate_fmt(
-                            locale,
-                            "device_manager.delete_success",
-                            &[("count", &count.to_string())],
-                        )));
+                        if count < requested {
+                            error_msg.set(Some(translate_fmt(
+                                locale,
+                                "device_manager.delete_partial",
+                                &[
+                                    ("count", &count.to_string()),
+                                    ("failed", &(requested - count).to_string()),
+                                ],
+                            )));
+                        } else {
+                            success_msg.set(Some(translate_fmt(
+                                locale,
+                                "device_manager.delete_success",
+                                &[("count", &count.to_string())],
+                            )));
+                        }
                         on_updated.call(());
                     }
                     Ok(Err(e)) => error_msg.set(Some(e.to_string())),
@@ -337,7 +350,25 @@ pub fn DeviceManagerModal(
     let cur_comp = comparison.read().clone();
     let q = search_query.read().trim().to_lowercase();
 
+    let device_confirm = pending_device_delete.read().clone().map(|paths| {
+        let count = paths.len().to_string();
+        crate::components::ConfirmRequest {
+            title: translate_fmt(locale, "confirm.device_delete_title", &[("count", &count)]),
+            message: translate(locale, "confirm.device_delete_message").to_string(),
+            confirm_label: translate(locale, "confirm.delete_action").to_string(),
+            offer_delete_files: false,
+            on_confirm: EventHandler::new(move |_| do_delete.call(paths.clone())),
+        }
+    });
+
     rsx! {
+        if let Some(request) = device_confirm {
+            crate::components::ConfirmDialog {
+                locale,
+                request,
+                on_close: move |_| pending_device_delete.set(None),
+            }
+        }
         div {
             class: if embedded { "" } else { "modal-backdrop" },
             style: if embedded { "flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%;" } else { "" },
@@ -408,7 +439,7 @@ pub fn DeviceManagerModal(
                                     load_comparison.call(());
                                 }
                             },
-                            option { value: "generic", "📱 Xteink / Liseuse USB Générique / SD" }
+                            option { value: "generic", {translate(locale, "device_manager.kind_generic")} }
                             option { value: "kobo", "📖 Kobo eReader (KEPUB)" }
                             option { value: "kindle", "📱 Amazon Kindle (AZW3/MOBI)" }
                         }
@@ -431,7 +462,7 @@ pub fn DeviceManagerModal(
                             class: "btn btn-secondary",
                             style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;",
                             onclick: move |_| {
-                                if let Some(folder) = crate::platform::pick_folder("Sélectionnez la liseuse ou le dossier monté") {
+                                if let Some(folder) = crate::platform::pick_folder(translate(locale, "device_manager.pick_mount_title")) {
                                     custom_mount.set(Some(folder));
                                     load_comparison.call(());
                                 }
@@ -503,11 +534,11 @@ pub fn DeviceManagerModal(
                                 }
                             }
                         },
-                        option { value: String::from("{author_initial}/{author}/{title}"), { "Kindle Scribe ({author_initial}/{author}/{title})" } }
-                        option { value: String::from("{author}/{bracket_title}"), { "Kobo Crochets ({author}/{bracket_title})" } }
-                        option { value: String::from("{author}/{if_series:{series}/T.{series_index:02} - }{title}"), { "Classique série ({author}/{series}/T.02 - {title})" } }
-                        option { value: String::from("{author}/{title}"), { "Par auteur ({author}/{title})" } }
-                        option { value: String::from("{title}"), { "Plat ({title})" } }
+                        option { value: String::from("{author_initial}/{author}/{title}"), {translate(locale, "device_manager.tpl_kindle_scribe")} }
+                        option { value: String::from("{author}/{bracket_title}"), {translate(locale, "device_manager.tpl_kobo_brackets")} }
+                        option { value: String::from("{author}/{if_series:{series}/T.{series_index:02} - }{title}"), {translate(locale, "device_manager.tpl_classic_series")} }
+                        option { value: String::from("{author}/{title}"), {translate(locale, "device_manager.tpl_by_author")} }
+                        option { value: String::from("{title}"), {translate(locale, "device_manager.tpl_flat")} }
                     }
                     input {
                         r#type: "text",
@@ -583,7 +614,7 @@ pub fn DeviceManagerModal(
                             class: "btn btn-primary",
                             style: "margin-top: 8px; padding: 8px 18px; border-radius: 8px; font-size: 13px;",
                             onclick: move |_| {
-                                if let Some(folder) = crate::platform::pick_folder("Sélectionnez la liseuse ou le dossier monté") {
+                                if let Some(folder) = crate::platform::pick_folder(translate(locale, "device_manager.pick_mount_title")) {
                                     custom_mount.set(Some(folder));
                                     load_comparison.call(());
                                 }
@@ -775,7 +806,7 @@ pub fn DeviceManagerModal(
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
                                             span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
-                                                "({selected_transfer_ids.read().len()} sélectionnés)"
+                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_transfer_ids.read().len().to_string())])}
                                             }
                                         }
 
@@ -818,9 +849,9 @@ pub fn DeviceManagerModal(
                                                 thead {
                                                     tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
                                                         th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", "Titre" }
-                                                        th { style: "padding: 10px 16px;", "Auteur" }
-                                                        th { style: "padding: 10px 16px; width: 120px;", "Format" }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
+                                                        th { style: "padding: 10px 16px; width: 120px;", {translate(locale, "toolbar.filter_format")} }
                                                     }
                                                 }
                                                 tbody {
@@ -918,7 +949,7 @@ pub fn DeviceManagerModal(
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
                                             span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
-                                                "({selected_on_device_paths.read().len()} sélectionnés)"
+                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_on_device_paths.read().len().to_string())])}
                                             }
                                         }
 
@@ -928,7 +959,7 @@ pub fn DeviceManagerModal(
                                             disabled: *is_deleting.read() || selected_on_device_paths.read().is_empty(),
                                             onclick: move |_| {
                                                 let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
-                                                do_delete.call(paths);
+                                                pending_device_delete.set(Some(paths));
                                             },
                                             span {
                                                 {if *is_deleting.read() {
@@ -950,10 +981,10 @@ pub fn DeviceManagerModal(
                                                 thead {
                                                     tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
                                                         th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", "Titre" }
-                                                        th { style: "padding: 10px 16px;", "Auteur" }
-                                                        th { style: "padding: 10px 16px; width: 140px;", "Fichier" }
-                                                        th { style: "padding: 10px 16px; width: 120px;", "Avancement" }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
+                                                        th { style: "padding: 10px 16px; width: 140px;", {translate(locale, "device_manager.col_file")} }
+                                                        th { style: "padding: 10px 16px; width: 120px;", {translate(locale, "device_manager.col_progress")} }
                                                     }
                                                 }
                                                 tbody {
@@ -1057,7 +1088,7 @@ pub fn DeviceManagerModal(
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
                                             span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
-                                                "({selected_import_paths.read().len()} sélectionnés)"
+                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_import_paths.read().len().to_string())])}
                                             }
                                         }
 
@@ -1068,7 +1099,7 @@ pub fn DeviceManagerModal(
                                                 disabled: *is_deleting.read() || selected_import_paths.read().is_empty(),
                                                 onclick: move |_| {
                                                     let paths: Vec<PathBuf> = selected_import_paths.peek().iter().cloned().collect();
-                                                    do_delete.call(paths);
+                                                    pending_device_delete.set(Some(paths));
                                                 },
                                                 span {
                                                     {if *is_deleting.read() {
@@ -1104,9 +1135,9 @@ pub fn DeviceManagerModal(
                                                 thead {
                                                     tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
                                                         th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", "Titre" }
-                                                        th { style: "padding: 10px 16px;", "Auteur" }
-                                                        th { style: "padding: 10px 16px; width: 140px;", "Fichier" }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
+                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
+                                                        th { style: "padding: 10px 16px; width: 140px;", {translate(locale, "device_manager.col_file")} }
                                                     }
                                                 }
                                                 tbody {

@@ -46,6 +46,8 @@ pub(crate) struct KeyboardNavContext {
     pub translating_book: Signal<Option<Book>>,
     pub epub_editing_book: Signal<Option<Book>>,
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
+    pub pending_confirm: Signal<Option<crate::components::ConfirmRequest>>,
+    pub calibre_import_path: Signal<Option<PathBuf>>,
     pub on_read: EventHandler<Book>,
 }
 
@@ -124,8 +126,13 @@ fn active_book(ctx: &KeyboardNavContext, list: &[Book]) -> Option<Book> {
     library_logic::resolve_active_index(list, target_id).and_then(|i| list.get(i).cloned())
 }
 
+/// Single Escape stack: closes only the topmost overlay (confirmation dialogs first).
 fn close_top_overlay(ctx: &mut KeyboardNavContext) {
-    if ctx.pending_series_suggestion.peek().is_some() {
+    if ctx.pending_confirm.peek().is_some() {
+        ctx.pending_confirm.set(None);
+    } else if ctx.calibre_import_path.peek().is_some() {
+        ctx.calibre_import_path.set(None);
+    } else if ctx.pending_series_suggestion.peek().is_some() {
         ctx.pending_series_suggestion.set(None);
     } else if *ctx.shortcuts_open.peek() {
         ctx.shortcuts_open.set(false);
@@ -162,6 +169,73 @@ fn close_top_overlay(ctx: &mut KeyboardNavContext) {
     } else if ctx.selected_book.peek().is_some() {
         ctx.selected_book.set(None);
     }
+}
+
+/// Accessibilité commune à toutes les fenêtres, sans dupliquer de code dans chaque composant :
+/// - chaque panneau modal reçoit `role="dialog"` + `aria-modal`, le focus y entre à l'ouverture,
+///   reste piégé (Tab / Maj+Tab) et revient à l'élément d'origine à la fermeture ;
+/// - un bouton sans texte (icône seule) reçoit son `title` comme `aria-label`.
+pub(crate) fn use_accessibility_enhancements() {
+    use_effect(move || {
+        document::eval(
+            r#"
+            if (window.__vellumA11y) return;
+            window.__vellumA11y = true;
+            const DIALOG = '.modal-card, .modal-content, .drawer-panel, .confirm-card, .palette-panel';
+            const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+            const stack = [];
+
+            function labelIconButtons(root) {
+              root.querySelectorAll('button:not([aria-label])').forEach((b) => {
+                if (!b.textContent.trim() && b.title) b.setAttribute('aria-label', b.title);
+              });
+            }
+            function openDialog(el) {
+              if (el.dataset.a11yDialog) return;
+              el.dataset.a11yDialog = '1';
+              if (!el.getAttribute('role')) el.setAttribute('role', 'dialog');
+              el.setAttribute('aria-modal', 'true');
+              if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+              const heading = el.querySelector('h1, h2, h3, .drawer-header');
+              if (heading && !el.hasAttribute('aria-labelledby') && !el.hasAttribute('aria-label')) {
+                heading.id = heading.id || 'dlg-' + Math.random().toString(36).slice(2);
+                el.setAttribute('aria-labelledby', heading.id);
+              }
+              stack.push({ el, opener: document.activeElement });
+              requestAnimationFrame(() => {
+                if (el.contains(document.activeElement)) return;
+                const target = el.querySelector('[autofocus]') || el.querySelector(FOCUSABLE) || el;
+                target.focus({ preventScroll: true });
+              });
+            }
+            function closeDialogs() {
+              for (let i = stack.length - 1; i >= 0; i--) {
+                if (!document.body.contains(stack[i].el)) {
+                  const { opener } = stack.splice(i, 1)[0];
+                  if (opener && document.body.contains(opener)) opener.focus({ preventScroll: true });
+                }
+              }
+            }
+            new MutationObserver(() => {
+              document.querySelectorAll(DIALOG).forEach(openDialog);
+              closeDialogs();
+              labelIconButtons(document);
+            }).observe(document.body, { childList: true, subtree: true });
+
+            document.addEventListener('keydown', (e) => {
+              if (e.key !== 'Tab' || stack.length === 0) return;
+              const top = stack[stack.length - 1].el;
+              const items = [...top.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null);
+              if (items.length === 0) { e.preventDefault(); top.focus(); return; }
+              const first = items[0], last = items[items.length - 1];
+              if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+              else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }, true);
+            labelIconButtons(document);
+            "#,
+        );
+    });
 }
 
 /// Enregistre les raccourcis clavier globaux (`Cmd/Ctrl+K`, `Escape`, flèches, `Enter`, `Space`).
@@ -295,31 +369,14 @@ pub(crate) fn use_keyboard_shortcuts(ctx: KeyboardNavContext) {
     });
 }
 
-/// Gère l'événement `keydown` sur le conteneur principal (`Escape` et `Cmd/Ctrl+K`).
-pub(crate) fn handle_container_keydown(evt: KeyboardEvent, mut ctx: KeyboardNavContext) {
-    if evt.key() == Key::Escape {
-        ctx.palette_open.set(false);
-        ctx.shortcuts_open.set(false);
-        ctx.upload_open.set(false);
-        ctx.quick_view_book.set(None);
-        ctx.selected_book.set(None);
-        ctx.settings_open.set(false);
-        ctx.bulk_edit_open.set(false);
-        ctx.bulk_convert_open.set(false);
-        ctx.bulk_regex_open.set(false);
-        ctx.content_search_open.set(false);
-        ctx.import_rules_open.set(false);
-        ctx.news_recipes_open.set(false);
-        ctx.audit_open.set(false);
-        ctx.stats_open.set(false);
-        ctx.translating_book.set(None);
-        ctx.epub_editing_book.set(None);
-    } else if (evt.modifiers().meta() || evt.modifiers().ctrl())
+/// Gère l'événement `keydown` sur le conteneur principal. `Escape` et `Cmd/Ctrl+K` sont traités
+/// une seule fois par l'écouteur global (`use_keyboard_shortcuts`, pile d'Échap) : ici on se contente
+/// d'empêcher le comportement par défaut du navigateur pour `Cmd/Ctrl+K`.
+pub(crate) fn handle_container_keydown(evt: KeyboardEvent, _ctx: KeyboardNavContext) {
+    if (evt.modifiers().meta() || evt.modifiers().ctrl())
         && matches!(evt.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("k"))
     {
         evt.prevent_default();
-        let cur = *ctx.palette_open.read();
-        ctx.palette_open.set(!cur);
     }
 }
 
@@ -426,7 +483,7 @@ pub(crate) fn build_detail_extra_handlers(
     let on_export_notes_md = EventHandler::new(move |b_id: String| {
         let locale = *ui_locale.read();
         if let Some(dest) =
-            crate::platform::save_file("Markdown", "notes.md", &[("Markdown", &["md"])])
+            crate::platform::save_file(translate(locale, "actions.export_notes_title"), "notes.md", &[("Markdown", &["md"])])
         {
             match bs_notes.export_book_notes_markdown(&b_id, Some(&dest)) {
                 Ok(_) => app_actions::show_toast(

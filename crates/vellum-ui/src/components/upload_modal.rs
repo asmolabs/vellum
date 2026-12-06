@@ -3,13 +3,14 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use vellum_core::BookService;
+use vellum_core::{translate, translate_fmt, BookService, Locale};
 
 use crate::components::{IconKind, LucideIcon};
 
 #[component]
 pub fn UploadModal(
     book_service: Arc<BookService>,
+    locale: Locale,
     opds: vellum_core::OpdsAccess,
     on_close: EventHandler<()>,
     on_pick_files: EventHandler<()>,
@@ -27,7 +28,7 @@ pub fn UploadModal(
             "frankenstein",
             "EPUB",
             "Frankenstein — Mary Shelley",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/84.epub3.images",
             "Frankenstein.epub",
         ),
@@ -35,7 +36,7 @@ pub fn UploadModal(
             "dracula",
             "EPUB",
             "Dracula — Bram Stoker",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/345.epub3.images",
             "Dracula.epub",
         ),
@@ -43,7 +44,7 @@ pub fn UploadModal(
             "sherlock",
             "EPUB",
             "The Adventures of Sherlock Holmes",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/1661.epub3.images",
             "Sherlock_Holmes.epub",
         ),
@@ -51,7 +52,7 @@ pub fn UploadModal(
             "alice_audio",
             "MP3",
             "Alice's Adventures in Wonderland (Ch. 1)",
-            "LibriVox • Livre audio libre",
+            translate(locale, "upload.catalog_librivox"),
             "https://archive.org/download/alice_wonderland_0711_librivox/wonderland_ch_01_64kb.mp3",
             "Alice_Wonderland_Ch01.mp3",
         ),
@@ -73,8 +74,8 @@ pub fn UploadModal(
                             LucideIcon { kind: IconKind::Upload, size: 17 }
                         }
                         div {
-                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", "Importer / Télécharger des médias" }
-                            div { style: "font-size: 12px; color: var(--text-muted);", "Livres (EPUB, PDF), Livres audio (M4B, MP3) et Comics (CBZ, CBR)" }
+                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", {translate(locale, "upload.title")} }
+                            div { style: "font-size: 12px; color: var(--text-muted);", {translate(locale, "upload.subtitle")} }
                         }
                     }
                     button {
@@ -87,10 +88,10 @@ pub fn UploadModal(
                 // Tabs
                 div { style: "display: flex; gap: 6px; padding: 4px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle);",
                     for (id, label, icon) in [
-                        ("files", "Fichiers locaux", IconKind::Upload),
-                        ("folder", "Dossier Audio / Comics", IconKind::FolderPlus),
-                        ("url", "Télécharger (URL / Libre)", IconKind::Download),
-                        ("network", "Réseau / Liseuses", IconKind::Cloud),
+                        ("files", translate(locale, "upload.tab_files"), IconKind::Upload),
+                        ("folder", translate(locale, "upload.tab_folder"), IconKind::FolderPlus),
+                        ("url", translate(locale, "upload.tab_url"), IconKind::Download),
+                        ("network", translate(locale, "upload.tab_network"), IconKind::Cloud),
                     ] {
                         {
                             let active = *tab.read() == id;
@@ -114,9 +115,9 @@ pub fn UploadModal(
                     div {
                         style: "padding: 28px 20px; border-radius: 12px; border: 2px dashed var(--border-active); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;",
                         LucideIcon { kind: IconKind::Upload, size: 28 }
-                        div { style: "font-size: 14px; font-weight: 600; color: var(--text-primary);", "Sélectionner un ou plusieurs fichiers" }
+                        div { style: "font-size: 14px; font-weight: 600; color: var(--text-primary);", {translate(locale, "upload.files_title")} }
                         div { style: "font-size: 12px; color: var(--text-muted); max-width: 420px;",
-                            "Livres : EPUB, PDF, MOBI, AZW3, TXT  •  Audio : M4B, MP3, M4A, FLAC, OPUS  •  Comics : CBZ, CBR, CB7"
+                            {translate(locale, "upload.files_formats")}
                         }
                         button {
                             class: "btn btn-primary",
@@ -126,7 +127,7 @@ pub fn UploadModal(
                                 on_close.call(());
                             },
                             LucideIcon { kind: IconKind::Plus, size: 15 }
-                            span { "Choisir des fichiers..." }
+                            span { {translate(locale, "upload.pick_files")} }
                         }
                     }
                 } else if *tab.read() == "folder" {
@@ -137,8 +138,8 @@ pub fn UploadModal(
                                 LucideIcon { kind: IconKind::Headphones, size: 18 }
                             }
                             div {
-                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", "Dossier de Livre audio multi-pistes" }
-                                div { style: "font-size: 12px; color: var(--text-muted);", "Regroupe automatiquement toutes les pistes MP3/M4A + cover.jpg en un seul livre audio." }
+                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", {translate(locale, "upload.folder_audio_title")} }
+                                div { style: "font-size: 12px; color: var(--text-muted);", {translate(locale, "upload.folder_audio_desc")} }
                             }
                         }
                         div { style: "display: flex; align-items: flex-start; gap: 12px;",
@@ -146,8 +147,8 @@ pub fn UploadModal(
                                 LucideIcon { kind: IconKind::Image, size: 18 }
                             }
                             div {
-                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", "Dossier de Série Comics / Manga" }
-                                div { style: "font-size: 12px; color: var(--text-muted);", "Importe tous les CBZ/CBR du dossier et associe automatiquement le nom du dossier comme série." }
+                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", {translate(locale, "upload.folder_comics_title")} }
+                                div { style: "font-size: 12px; color: var(--text-muted);", {translate(locale, "upload.folder_comics_desc")} }
                             }
                         }
                         button {
@@ -158,7 +159,7 @@ pub fn UploadModal(
                                 on_close.call(());
                             },
                             LucideIcon { kind: IconKind::FolderPlus, size: 15 }
-                            span { "Choisir un dossier à importer..." }
+                            span { {translate(locale, "upload.pick_folder")} }
                         }
                     }
                 } else if *tab.read() == "url" {
@@ -168,7 +169,7 @@ pub fn UploadModal(
                             input {
                                 class: "form-input",
                                 r#type: "text",
-                                placeholder: "URL directe (.epub, .pdf, .cbz, .m4b, .mp3)...",
+                                placeholder: translate(locale, "upload.url_placeholder"),
                                 value: "{custom_url}",
                                 oninput: move |e| custom_url.set(e.value()),
                             }
@@ -176,7 +177,7 @@ pub fn UploadModal(
                                 class: "form-input",
                                 style: "width: 150px;",
                                 r#type: "text",
-                                placeholder: "Nom.ext",
+                                placeholder: translate(locale, "upload.filename_placeholder"),
                                 value: "{custom_name}",
                                 oninput: move |e| custom_name.set(e.value()),
                             }
@@ -196,7 +197,7 @@ pub fn UploadModal(
                                             downloading_key.set(None);
                                             match res {
                                                 Ok(Ok(b)) => {
-                                                    status_msg.set(Some((true, format!("Téléchargé : {}", b.title))));
+                                                    status_msg.set(Some((true, translate_fmt(locale, "upload.downloaded", &[("title", &b.title)]))));
                                                     on_imported.call(b.title);
                                                 }
                                                 Ok(Err(e)) => status_msg.set(Some((false, e.to_string()))),
@@ -206,12 +207,12 @@ pub fn UploadModal(
                                     }
                                 },
                                 LucideIcon { kind: IconKind::Download, size: 14 }
-                                span { "Importer" }
+                                span { {translate(locale, "action.import")} }
                             }
                         }
 
                         div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted);",
-                            "Catalogue Domaine Public (1 clic)"
+                            {translate(locale, "upload.catalog_title")}
                         }
                         div { style: "display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto;",
                             for (key, fmt, title, sub, url, fname) in catalog {
@@ -243,7 +244,7 @@ pub fn UploadModal(
                                                         downloading_key.set(None);
                                                         match res {
                                                             Ok(Ok(b)) => {
-                                                                status_msg.set(Some((true, format!("Téléchargé : {}", b.title))));
+                                                                status_msg.set(Some((true, translate_fmt(locale, "upload.downloaded", &[("title", &b.title)]))));
                                                                 on_imported.call(b.title);
                                                             }
                                                             Ok(Err(e)) => status_msg.set(Some((false, e.to_string()))),
@@ -251,7 +252,7 @@ pub fn UploadModal(
                                                         }
                                                     });
                                                 },
-                                                if is_busy { "⏳" } else { "Télécharger" }
+                                                if is_busy { "⏳" } else { {translate(locale, "common.download")} }
                                             }
                                         }
                                     }
@@ -263,20 +264,20 @@ pub fn UploadModal(
                     div { style: "display: flex; flex-direction: column; gap: 10px;",
                         for (title, sub, url, openable) in [
                             (
-                                "Web Companion (Upload & Lecture navigateur)",
-                                "Téléversez des livres, comics ou audio depuis un navigateur mobile/PC.",
+                                translate(locale, "upload.net_web_title"),
+                                translate(locale, "upload.net_web_desc"),
                                 opds.web_url(),
                                 true,
                             ),
                             (
-                                "Catalogue OPDS (KOReader, Kobo, Moon+ Reader)",
-                                "Ajoutez cette adresse dans votre liseuse (utilisateur au choix, mot de passe = jeton ci-dessous).",
+                                translate(locale, "upload.net_opds_title"),
+                                translate(locale, "upload.net_opds_desc"),
                                 opds.opds_url(),
                                 false,
                             ),
                             (
-                                "Synchronisation KOReader",
-                                "Serveur personnalisé KOReader Progress Sync (mot de passe = jeton ci-dessous).",
+                                translate(locale, "upload.net_koreader_title"),
+                                translate(locale, "upload.net_koreader_desc"),
                                 opds.base_url(),
                                 false,
                             ),
@@ -293,14 +294,14 @@ pub fn UploadModal(
                                         class: "btn btn-primary",
                                         style: "font-size: 11.5px; padding: 6px 12px;",
                                         onclick: move |_| crate::platform::open_url(&url),
-                                        "Ouvrir"
+                                        {translate(locale, "browse.open")}
                                     }
                                 }
                             }
                         }
                         div {
                             style: "padding: 10px 12px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12px; display: flex; justify-content: space-between; gap: 12px;",
-                            span { style: "color: var(--text-secondary);", "Jeton d'accès" }
+                            span { style: "color: var(--text-secondary);", {translate(locale, "upload.access_token")} }
                             code { style: "user-select: all; color: var(--accent-primary);", "{opds.token}" }
                         }
                     }

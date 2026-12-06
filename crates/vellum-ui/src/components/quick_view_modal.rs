@@ -2,13 +2,15 @@
 
 use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;
-use crate::library_logic::compute_metadata_score;
+use crate::library_logic::{compute_metadata_score, metadata_score_tooltip};
 use dioxus::prelude::*;
+use vellum_core::{translate, translate_fmt, Locale};
 use vellum_domain::Book;
 
 #[component]
 pub fn BookQuickView(
     book: Book,
+    locale: Locale,
     on_close: EventHandler<()>,
     on_read: EventHandler<Book>,
     on_open_details: EventHandler<Book>,
@@ -16,6 +18,7 @@ pub fn BookQuickView(
 ) -> Element {
     let cover_src = resolve_cover_src(&book.id, book.cover_path.as_deref(), true);
     let (score, missing) = compute_metadata_score(&book);
+    let score_tip = metadata_score_tooltip(locale, &missing);
     let score_color = if score >= 80 {
         "#34d399"
     } else if score >= 50 {
@@ -78,9 +81,9 @@ pub fn BookQuickView(
                                 span { class: "format-pill", "{fmt.format.to_uppercase()}" }
                             }
                             span {
-                                title: if missing.is_empty() { "Métadonnées complètes".to_string() } else { format!("Manquant : {}", missing.join(", ")) },
+                                title: "{score_tip}",
                                 style: "padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); font-size: 11px; font-weight: 600; color: {score_color};",
-                                "Score {score}%"
+                                {translate_fmt(locale, "meta.score", &[("score", &score.to_string())])}
                             }
                         }
 
@@ -91,10 +94,10 @@ pub fn BookQuickView(
                                 if !desc.trim().is_empty() {
                                     "{desc}"
                                 } else {
-                                    span { style: "color: var(--text-muted); font-style: italic;", "Aucune description disponible." }
+                                    span { style: "color: var(--text-muted); font-style: italic;", {translate(locale, "drawer.no_description")} }
                                 }
                             } else {
-                                span { style: "color: var(--text-muted); font-style: italic;", "Aucune description disponible." }
+                                span { style: "color: var(--text-muted); font-style: italic;", {translate(locale, "drawer.no_description")} }
                             }
                         }
                     }
@@ -111,7 +114,7 @@ pub fn BookQuickView(
                                 move |_| dl_cb.call(b.clone())
                             },
                             LucideIcon { kind: IconKind::Download, size: 14 }
-                            span { "Télécharger" }
+                            span { {translate(locale, "common.download")} }
                         }
                     }
                     button {
@@ -123,7 +126,7 @@ pub fn BookQuickView(
                                 on_close.call(());
                             }
                         },
-                        "Détails & Édition"
+                        {translate(locale, "quick_view.details_edit")}
                     }
                     button {
                         class: "btn btn-primary",
@@ -136,7 +139,7 @@ pub fn BookQuickView(
                             }
                         },
                         LucideIcon { kind: IconKind::BookOpen, size: 15 }
-                        span { "Lire" }
+                        span { {translate(locale, "table.read_short")} }
                     }
                 }
             }

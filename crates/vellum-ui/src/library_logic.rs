@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use vellum_core::SearchQuery;
+use vellum_core::{translate, translate_fmt, Locale, SearchQuery};
 use vellum_domain::Book;
 
 use crate::state::{FilterStatus, MediaType, SortOption};
@@ -26,41 +26,43 @@ pub fn compute_media_counts(books: &[Book]) -> (usize, usize, usize) {
     (books_count, audio_count, comics_count)
 }
 
-/// Computes metadata completeness `(percentage 0..=100, missing_field_labels)` for a book (BookOrbit MetadataScore).
+/// Computes metadata completeness `(percentage 0..=100, missing_field_i18n_keys)` for a book (BookOrbit MetadataScore).
+///
+/// The missing entries are translation keys; resolve them with `vellum_core::translate`.
 pub fn compute_metadata_score(book: &Book) -> (u8, Vec<&'static str>) {
     let checks: [(&'static str, bool); 8] = [
-        ("Titre", !book.title.trim().is_empty()),
+        ("table.col_title", !book.title.trim().is_empty()),
         (
-            "Auteur",
+            "table.col_author",
             !book.author.trim().is_empty() && book.author.trim() != "Inconnu",
         ),
         (
-            "Couverture",
+            "epub.cover",
             book.cover_path
                 .as_ref()
                 .is_some_and(|p| !p.trim().is_empty()),
         ),
         (
-            "Description",
+            "meta.description",
             book.description
                 .as_ref()
                 .is_some_and(|d| !d.trim().is_empty()),
         ),
         (
-            "ISBN",
+            "meta.isbn",
             book.isbn.as_ref().is_some_and(|i| !i.trim().is_empty()),
         ),
         (
-            "Éditeur",
+            "bulk.field_publisher",
             book.publisher
                 .as_ref()
                 .is_some_and(|p| !p.trim().is_empty()),
         ),
         (
-            "Série",
+            "table.col_series",
             book.series.as_ref().is_some_and(|s| !s.trim().is_empty()),
         ),
-        ("Tags", !book.tags.is_empty()),
+        ("table.col_tags", !book.tags.is_empty()),
     ];
     let mut present = 0usize;
     let mut missing = Vec::new();
@@ -73,6 +75,20 @@ pub fn compute_metadata_score(book: &Book) -> (u8, Vec<&'static str>) {
     }
     let pct = ((present * 100) / checks.len()) as u8;
     (pct, missing)
+}
+
+/// Builds the localized tooltip describing metadata completeness (`missing` holds i18n keys).
+pub fn metadata_score_tooltip(locale: Locale, missing: &[&str]) -> String {
+    if missing.is_empty() {
+        translate(locale, "meta.complete").to_string()
+    } else {
+        let fields = missing
+            .iter()
+            .map(|k| translate(locale, k))
+            .collect::<Vec<_>>()
+            .join(", ");
+        translate_fmt(locale, "meta.missing", &[("fields", &fields)])
+    }
 }
 
 /// Collapses books belonging to the same series into a single representative entry `(book, Some((series_name, count)))`.

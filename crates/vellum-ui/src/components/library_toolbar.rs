@@ -151,7 +151,7 @@ pub fn LibraryToolbar(
                     option { value: "recent", {translate(locale, "toolbar.sort_recent")} }
                     option { value: "title_asc", {translate(locale, "toolbar.sort_title_asc")} }
                     option { value: "title_desc", {translate(locale, "toolbar.sort_title_desc")} }
-                    option { value: "author_asc", {translate(locale, "toolbar.sort_author")} }
+                    option { value: "author_asc", {translate(locale, "toolbar.sort_author_asc")} }
                     option { value: "progress", {translate(locale, "toolbar.sort_progress")} }
                 }
 
@@ -168,7 +168,7 @@ pub fn LibraryToolbar(
                             filter_open.set(next);
                         },
                         LucideIcon { kind: IconKind::Filter, size: 13 }
-                        span { "Filtres" }
+                        span { {translate(locale, "toolbar.filters")} }
                         if active_filter_count > 0 {
                             span {
                                 style: "min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #6366f1; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;",
@@ -212,11 +212,11 @@ pub fn LibraryToolbar(
                             // Format
                             div {
                                 div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
-                                    "Format"
+                                    {translate(locale, "toolbar.filter_format")}
                                 }
                                 div { style: "display: flex; flex-wrap: wrap; gap: 5px;",
                                     for (label, val) in [
-                                        ("Tous", None),
+                                        (translate(locale, "toolbar.filter_all_formats"), None),
                                         ("EPUB", Some("epub")),
                                         ("PDF", Some("pdf")),
                                         ("CBZ/CBR", Some("cbz")),
@@ -243,11 +243,11 @@ pub fn LibraryToolbar(
                             // Note minimale
                             div {
                                 div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
-                                    "Note minimale"
+                                    {translate(locale, "toolbar.filter_min_rating")}
                                 }
                                 div { style: "display: flex; gap: 5px;",
                                     for (label, val) in [
-                                        ("Toutes", None),
+                                        (translate(locale, "toolbar.filter_all_ratings"), None),
                                         ("3+ ★", Some(3_i32)),
                                         ("4+ ★", Some(4_i32)),
                                         ("5 ★", Some(5_i32)),
@@ -292,7 +292,7 @@ pub fn LibraryToolbar(
 
                 // Shuffle (BookShuffleButton) & Series Collapse toggle
                 button {
-                    title: "Livre au hasard",
+                    title: translate(locale, "toolbar.shuffle"),
                     style: "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(255,255,255,0.04); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;",
                     onclick: move |_| on_shuffle.call(()),
                     LucideIcon { kind: IconKind::Shuffle, size: 14 }
@@ -300,7 +300,7 @@ pub fn LibraryToolbar(
 
                 if cur_view == ViewMode::Grid {
                     button {
-                        title: "Regrouper les séries",
+                        title: translate(locale, "toolbar.collapse_series"),
                         style: if is_collapsed {
                             "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(99, 102, 241, 0.25); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.45); cursor: pointer;"
                         } else {
@@ -364,7 +364,7 @@ pub fn LibraryToolbar(
                     // Display controls popover (BookOrbit ViewHeaderDisplayControls)
                     div { style: "position: relative;",
                         button {
-                            title: "Options d'affichage",
+                            title: translate(locale, "toolbar.display_options"),
                             style: if *display_open.read() {
                                 "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--accent-primary); color: #fff; border: none; cursor: pointer;"
                             } else {
@@ -387,10 +387,14 @@ pub fn LibraryToolbar(
                                 if cur_view == ViewMode::Grid {
                                     div {
                                         div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 5px;",
-                                            "Taille des couvertures"
+                                            {translate(locale, "toolbar.cover_size")}
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;",
-                                            for (label, sz) in [("Compact", 120_u32), ("Normal", 154_u32), ("Grand", 195_u32)] {
+                                            for (label, sz) in [
+                                                (translate(locale, "toolbar.cover_compact"), 120_u32),
+                                                (translate(locale, "toolbar.cover_normal"), 154_u32),
+                                                (translate(locale, "toolbar.cover_large"), 195_u32),
+                                            ] {
                                                 button {
                                                     style: if *grid_card_size.read() == sz {
                                                         "padding: 5px 6px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
@@ -405,7 +409,7 @@ pub fn LibraryToolbar(
                                     }
 
                                     div { style: "border-top: 1px solid var(--border-subtle); padding-top: 8px; display: flex; align-items: center; justify-content: space-between;",
-                                        span { style: "font-size: 12px; color: var(--text-primary); font-weight: 500;", "Titres sous couvertures" }
+                                        span { style: "font-size: 12px; color: var(--text-primary); font-weight: 500;", {translate(locale, "toolbar.show_labels")} }
                                         input {
                                             r#type: "checkbox",
                                             checked: *grid_show_labels.read(),
@@ -421,7 +425,7 @@ pub fn LibraryToolbar(
                                         ""
                                     },
                                     div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 5px;",
-                                        "Taille de la police"
+                                        {translate(locale, "toolbar.font_size")}
                                     }
                                     div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;",
                                         for (id, label_key) in [

@@ -93,7 +93,7 @@ pub async fn pick_file_async(_title: &str, _filters: &[(&str, &[&str])]) -> Opti
 }
 
 #[cfg(all(feature = "desktop", target_os = "macos"))]
-pub async fn pick_calibre_path_async(title: &str) -> Option<PathBuf> {
+pub async fn pick_calibre_path_async(title: &str, _db_filter_label: &str) -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()
         .set_title(title)
         .pick_file_or_folder()
@@ -102,15 +102,15 @@ pub async fn pick_calibre_path_async(title: &str) -> Option<PathBuf> {
 }
 
 #[cfg(all(feature = "desktop", not(target_os = "macos")))]
-pub async fn pick_calibre_path_async(title: &str) -> Option<PathBuf> {
+pub async fn pick_calibre_path_async(title: &str, db_filter_label: &str) -> Option<PathBuf> {
     if let Some(folder) = pick_folder_async(title).await {
         return Some(folder);
     }
-    pick_file_async(title, &[("Base de données Calibre", &["db"])]).await
+    pick_file_async(title, &[(db_filter_label, &["db"])]).await
 }
 
 #[cfg(not(feature = "desktop"))]
-pub async fn pick_calibre_path_async(_title: &str) -> Option<PathBuf> {
+pub async fn pick_calibre_path_async(_title: &str, _db_filter_label: &str) -> Option<PathBuf> {
     None
 }
 

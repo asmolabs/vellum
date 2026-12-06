@@ -55,6 +55,7 @@ pub(crate) struct AppActionContext {
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub ui_locale: Signal<Locale>,
     pub toast_msg: Signal<Option<(String, bool)>>,
+    pub pending_confirm: Signal<Option<crate::components::ConfirmRequest>>,
 }
 
 pub(crate) struct AppActions {
@@ -80,9 +81,14 @@ pub(crate) struct AppActions {
     pub overlay_handlers: OverlayHandlers,
 }
 
+/// Shows a toast. Success messages fade after 4 s; errors stay until the user closes them,
+/// so a failure is never missed.
 pub(crate) fn show_toast(mut toast_msg: Signal<Option<(String, bool)>>, msg: String, ok: bool) {
     let expected = msg.clone();
     toast_msg.set(Some((msg, ok)));
+    if !ok {
+        return;
+    }
     spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(4)).await;
         if toast_msg

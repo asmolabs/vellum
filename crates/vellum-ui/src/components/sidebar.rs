@@ -188,7 +188,7 @@ pub fn Sidebar(
                 button {
                     class: "btn btn-icon",
                     style: "width: 28px; height: 28px; border: none; background: transparent;",
-                    title: "Replier",
+                    title: translate(locale, "sidebar.collapse"),
                     onclick: move |_| sidebar_collapsed.set(true),
                     LucideIcon { kind: IconKind::PanelLeft, size: 15 }
                 }
@@ -365,7 +365,7 @@ pub fn Sidebar(
                         onclick: move |_| view_mode.set(ViewMode::Annotations),
                         span { style: "display: flex; align-items: center; gap: 8px;",
                             LucideIcon { kind: IconKind::Highlighter, size: 15 }
-                            span { "Annotations" }
+                            span { {translate(locale, "nav.annotations")} }
                         }
                     }
                     div {
@@ -597,19 +597,20 @@ pub fn Sidebar(
                 div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
                     span { style: "display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);",
                         LucideIcon { kind: IconKind::Palette, size: 13 }
-                        span { "Thème" }
+                        span { {translate(locale, "sidebar.theme")} }
                     }
                     div { style: "display: flex; align-items: center; gap: 5px;",
-                        for (id, label, bg, accent) in [
-                            ("midnight", "Nuit", "#0a0c14", "#6366f1"),
-                            ("nordic", "Nord", "#0b1120", "#0ea5e9"),
-                            ("emerald", "Forêt", "#06130f", "#10b981"),
-                            ("amber", "Ambre", "#130e09", "#f59e0b"),
-                            ("sepia", "Sépia", "#f4ede2", "#b45309"),
-                            ("paper", "Clair", "#f1f5f9", "#4f46e5"),
+                        for (id, label_key, bg, accent) in [
+                            ("midnight", "sidebar.theme_midnight", "#0a0c14", "#6366f1"),
+                            ("nordic", "sidebar.theme_nordic", "#0b1120", "#0ea5e9"),
+                            ("emerald", "sidebar.theme_emerald", "#06130f", "#10b981"),
+                            ("amber", "sidebar.theme_amber", "#130e09", "#f59e0b"),
+                            ("sepia", "sidebar.theme_sepia", "#f4ede2", "#b45309"),
+                            ("paper", "sidebar.theme_paper", "#f1f5f9", "#4f46e5"),
                         ] {
                             {
                                 let is_active = ui_theme == id;
+                                let label = translate(locale, label_key);
                                 rsx! {
                                     button {
                                         title: "{label}",
@@ -630,7 +631,7 @@ pub fn Sidebar(
                 div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
                     span { style: "display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);",
                         span { "Aa" }
-                        span { "Police" }
+                        span { {translate(locale, "sidebar.font")} }
                     }
                     div { style: "display: inline-flex; align-items: center; gap: 3px; background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 7px; padding: 2px;",
                         for (id, label_key) in [

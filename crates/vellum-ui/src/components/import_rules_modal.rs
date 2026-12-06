@@ -189,7 +189,7 @@ pub fn ImportRulesModal(
                                         }
                                         div {
                                             style: "font-size: 12px; color: var(--text-secondary);",
-                                            "Tags: {tags_str} • {translate(locale, \"table.col_series\")}: {ser_str} • Polish: ",
+                                            "{translate(locale, \"table.col_tags\")}: {tags_str} • {translate(locale, \"table.col_series\")}: {ser_str} • Polish: ",
                                             {if rule.auto_polish { translate(locale, "rules.yes") } else { translate(locale, "rules.no") }}
                                         }
                                     }

@@ -122,16 +122,12 @@ pub fn DetailDrawer(
                         {
                             let (score, missing) = crate::library_logic::compute_metadata_score(&book);
                             let color = if score >= 80 { "#34d399" } else if score >= 50 { "#fbbf24" } else { "#f87171" };
-                            let tip = if missing.is_empty() {
-                                "Métadonnées complètes".to_string()
-                            } else {
-                                format!("Manquant : {}", missing.join(", "))
-                            };
+                            let tip = crate::library_logic::metadata_score_tooltip(locale, &missing);
                             rsx! {
                                 span {
                                     title: "{tip}",
                                     style: "padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); font-size: 11px; font-weight: 700; color: {color};",
-                                    "Score {score}%"
+                                    {translate_fmt(locale, "meta.score", &[("score", &score.to_string())])}
                                 }
                             }
                         }
@@ -205,7 +201,7 @@ pub fn DetailDrawer(
                                     move |_| {
                                         let file = crate::platform::pick_file(
                                             &pick_title,
-                                            &[("Images", &["jpg", "jpeg", "png", "webp"])],
+                                            &[(translate(locale, "drawer.cover_filter"), &["jpg", "jpeg", "png", "webp"])],
                                         );
                                         if let Some(path) = file {
                                             on_change_cover.call((b_id.clone(), path));
@@ -402,7 +398,7 @@ pub fn DetailDrawer(
                                                         let book_clone = book.clone();
                                                         move |_| on_open_epub_editor.call(book_clone.clone())
                                                     },
-                                                    "🛠️ TOC EPUB"
+                                                    {translate(locale, "drawer.toc_epub")}
                                                 }
                                                 button {
                                                     class: "drawer-action-btn",
@@ -411,7 +407,7 @@ pub fn DetailDrawer(
                                                         let b_id = book_id.clone();
                                                         move |_| on_polish_epub.call(b_id.clone())
                                                     },
-                                                    "✨ Polish EPUB"
+                                                    {translate(locale, "drawer.polish_epub")}
                                                 }
                                             }
                                         }
@@ -520,7 +516,7 @@ pub fn DetailDrawer(
                                         move |_| attach_cb.call(b_id.clone())
                                     },
                                     crate::components::LucideIcon { kind: crate::components::IconKind::Plus, size: 12 }
-                                    span { "Ajouter format" }
+                                    span { {translate(locale, "drawer.add_format")} }
                                 }
                             }
                         }
@@ -541,7 +537,7 @@ pub fn DetailDrawer(
                                                 button {
                                                     class: "btn btn-secondary",
                                                     style: "padding: 3px 7px; font-size: 11px; display: inline-flex; align-items: center;",
-                                                    title: "Télécharger ce format",
+                                                    title: translate(locale, "drawer.download_format"),
                                                     onclick: move |_| on_export_file.call((b_id.clone(), Some(fmt_ext.clone()))),
                                                     crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 12 }
                                                 }

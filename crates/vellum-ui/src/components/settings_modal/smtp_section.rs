@@ -108,7 +108,7 @@ pub(super) fn SmtpSettingsSection(
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_user")} }
                             input {
                                 class: "drawer-input",
-                                placeholder: "mon.email@gmail.com",
+                                placeholder: translate(locale, "settings.smtp_email_placeholder"),
                                 value: "{smtp_user}",
                                 oninput: move |e| smtp_user.set(e.value()),
                             }
@@ -130,7 +130,7 @@ pub(super) fn SmtpSettingsSection(
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_from")} }
                             input {
                                 class: "drawer-input",
-                                placeholder: "mon.email@gmail.com",
+                                placeholder: translate(locale, "settings.smtp_email_placeholder"),
                                 value: "{smtp_from}",
                                 oninput: move |e| smtp_from.set(e.value()),
                             }
@@ -139,7 +139,7 @@ pub(super) fn SmtpSettingsSection(
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_kindle")} }
                             input {
                                 class: "drawer-input",
-                                placeholder: "ma_liseuse@kindle.com",
+                                placeholder: translate(locale, "settings.smtp_kindle_placeholder"),
                                 value: "{smtp_kindle}",
                                 oninput: move |e| smtp_kindle.set(e.value()),
                             }

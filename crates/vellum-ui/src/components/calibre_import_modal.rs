@@ -204,7 +204,7 @@ pub fn CalibreImportModal(
                         if !rep.errors.is_empty() {
                             div {
                                 style: "margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08);",
-                                div { style: "font-weight: 600; color: #fca5a5; margin-bottom: 4px;", "Erreurs ({rep.errors.len()}) :" }
+                                div { style: "font-weight: 600; color: #fca5a5; margin-bottom: 4px;", {translate_fmt(locale, "common.errors_count", &[("count", &rep.errors.len().to_string())])} }
                                 for err in rep.errors.iter().take(5) {
                                     div { style: "font-size: 12px; color: #fca5a5;", "• {err}" }
                                 }

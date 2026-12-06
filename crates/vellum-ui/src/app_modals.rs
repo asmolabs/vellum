@@ -250,7 +250,11 @@ pub(crate) fn render_app_overlays(
                                 st.custom_columns.set(ccs.list_columns().unwrap_or_default());
                             }
                             Err(e) => {
-                                st.sync_message.set(Some(format!("Erreur colonne : {e}")));
+                                st.sync_message.set(Some(vellum_core::translate_fmt(
+                                    *st.ui_locale.read(),
+                                    "actions.custom_column_create_err",
+                                    &[("error", &e.to_string())],
+                                )));
                             }
                         }
                     }
@@ -401,7 +405,7 @@ pub(crate) fn render_app_overlays(
                                 style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
                                 onclick: move |_| hd.on_bulk_merge.call(()),
                                 crate::components::LucideIcon { kind: crate::components::IconKind::Layers, size: 13 }
-                                "Fusionner"
+                                {vellum_core::translate(loc, "selection.merge")}
                             }
                         }
                         button {
@@ -409,7 +413,7 @@ pub(crate) fn render_app_overlays(
                             style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
                             onclick: move |_| hd.on_bulk_export.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
-                            "Exporter"
+                            {vellum_core::translate(loc, "selection.export")}
                         }
                         button {
                             class: "btn btn-danger",
@@ -598,9 +602,12 @@ pub(crate) fn render_app_overlays(
                 } else {
                     "background: rgba(127, 29, 29, 0.92); color: #fee2e2; border: 1px solid rgba(239, 68, 68, 0.45);"
                 },
+                role: if *ok { "status" } else { "alert" },
+                "aria-live": if *ok { "polite" } else { "assertive" },
                 span { "{msg}" }
                 button {
                     style: "background: transparent; border: none; color: inherit; cursor: pointer; font-size: 13px; padding: 0 2px;",
+                    "aria-label": translate(*st.ui_locale.read(), "common.close"),
                     onclick: move |_| st.toast_msg.set(None),
                     "✕"
                 }

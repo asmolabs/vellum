@@ -61,7 +61,7 @@ pub(super) fn EpubLintTab(
                 div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
                     div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.size")} }
                     div { style: "font-size: 14px; font-weight: 700; margin-top: 4px; color: var(--text-primary);",
-                        "{format_bytes(diag.total_size_bytes)}"
+                        "{format_bytes(locale, diag.total_size_bytes)}"
                     }
                 }
             }
@@ -131,12 +131,14 @@ pub(super) fn EpubLintTab(
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+fn format_bytes(locale: Locale, bytes: u64) -> String {
     if bytes < 1024 {
-        format!("{bytes} B")
+        translate_fmt(locale, "common.size_bytes", &[("size", &bytes.to_string())])
     } else if bytes < 1024 * 1024 {
-        format!("{:.1} Ko", bytes as f64 / 1024.0)
+        let size = format!("{:.1}", bytes as f64 / 1024.0);
+        translate_fmt(locale, "common.size_kb", &[("size", &size)])
     } else {
-        format!("{:.1} Mo", bytes as f64 / (1024.0 * 1024.0))
+        let size = format!("{:.1}", bytes as f64 / (1024.0 * 1024.0));
+        translate_fmt(locale, "common.size_mb", &[("size", &size)])
     }
 }

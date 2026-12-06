@@ -2,11 +2,13 @@ use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;
 use crate::state::MediaType;
 use dioxus::prelude::*;
+use vellum_core::{translate, translate_fmt, Locale};
 use vellum_domain::Book;
 
 #[component]
 pub fn BookCard(
     book: Book,
+    locale: Locale,
     is_selected: bool,
     selection_mode: bool,
     on_toggle_select: EventHandler<String>,
@@ -76,7 +78,7 @@ pub fn BookCard(
                 if let Some((_, count)) = series_stack {
                     div {
                         style: "position: absolute; top: 8px; right: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(99, 102, 241, 0.92); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 4px; z-index: 5; box-shadow: 0 2px 6px rgba(0,0,0,0.4);",
-                        "{count} tomes"
+                        {translate_fmt(locale, "card.volumes_count", &[("count", &count.to_string())])}
                     }
                 } else if is_finished {
                     div {
@@ -118,7 +120,7 @@ pub fn BookCard(
                     button {
                         class: "book-card-play",
                         style: "right: 48px; background: rgba(15, 23, 42, 0.85);",
-                        title: "Aperçu rapide",
+                        title: translate(locale, "card.quick_view"),
                         onclick: {
                             let book = book.clone();
                             move |e: Event<MouseData>| {

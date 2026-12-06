@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use vellum_core::reader_store::{BookUserData, Highlight};
-use vellum_core::{translate, Locale};
+use vellum_core::{translate, translate_fmt, Locale};
 use vellum_domain::Book;
 
 use crate::components::{letter_bucket, IconKind, JumpRail, LucideIcon};
@@ -39,7 +39,7 @@ pub fn AuthorsView(
         let mut map: HashMap<String, AuthorItem> = HashMap::new();
         for b in &books {
             let key = if b.author.trim().is_empty() {
-                "Inconnu".to_string()
+                translate(locale, "browse.unknown_author").to_string()
             } else {
                 b.author.trim().to_string()
             };
@@ -124,8 +124,8 @@ pub fn AuthorsView(
                         style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-subtle); outline: none; cursor: pointer;",
                         value: if *sort_by_count.read() { "count" } else { "name" },
                         onchange: move |e| sort_by_count.set(e.value() == "count"),
-                        option { value: "name", "Nom (A→Z)" }
-                        option { value: "count", "Nombre de livres" }
+                        option { value: "name", {translate(locale, "browse.sort_name")} }
+                        option { value: "count", {translate(locale, "browse.sort_book_count")} }
                     }
                 }
             }
@@ -156,7 +156,7 @@ pub fn AuthorsView(
                                         }
                                         div { style: "min-width: 0; flex: 1;",
                                             div { style: "font-size: 13.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{author_item.name}" }
-                                            div { style: "font-size: 11.5px; color: var(--text-muted);", "{count} livre(s)" }
+                                            div { style: "font-size: 11.5px; color: var(--text-muted);", {translate_fmt(locale, "status.books_count", &[("count", &count.to_string())])} }
                                         }
                                     }
                                 }
@@ -180,6 +180,7 @@ pub fn AuthorsView(
                 if !available_letters.is_empty() {
                     JumpRail {
                         available_letters,
+                        locale,
                         active_letter,
                     }
                 }
@@ -298,8 +299,8 @@ pub fn SeriesView(
                         style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-subtle); outline: none; cursor: pointer;",
                         value: if *sort_by_count.read() { "count" } else { "name" },
                         onchange: move |e| sort_by_count.set(e.value() == "count"),
-                        option { value: "name", "Nom (A→Z)" }
-                        option { value: "count", "Nombre de tomes" }
+                        option { value: "name", {translate(locale, "browse.sort_name")} }
+                        option { value: "count", {translate(locale, "browse.sort_volume_count")} }
                     }
                 }
             }
@@ -349,7 +350,7 @@ pub fn SeriesView(
                                             }
                                             div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;",
                                                 div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{series_item.name}" }
-                                                div { style: "font-size: 11.5px; color: var(--text-muted);", "{count} vol. • {finished_count} terminé(s)" }
+                                                div { style: "font-size: 11.5px; color: var(--text-muted);", {translate_fmt(locale, "browse.series_counts", &[("count", &count.to_string()), ("finished", &finished_count.to_string())])} }
                                                 div { style: "height: 5px; background: var(--border-subtle); border-radius: 4px; overflow: hidden;",
                                                     div { style: "width: {pct}%; height: 100%; background: var(--accent-primary);" }
                                                 }
@@ -376,6 +377,7 @@ pub fn SeriesView(
                     if !available_letters.is_empty() {
                         JumpRail {
                             available_letters,
+                            locale,
                             active_letter,
                         }
                     }
@@ -495,6 +497,7 @@ pub fn ReadingHistoryView(
 #[component]
 pub fn AnnotationsView(
     books: Vec<Book>,
+    locale: Locale,
     data_dir: std::path::PathBuf,
     on_select: EventHandler<Book>,
     on_read: EventHandler<Book>,
@@ -540,13 +543,13 @@ pub fn AnnotationsView(
             div { class: "library-header",
                 div { class: "browse-title-row",
                     div { class: "library-title-group",
-                        div { class: "browse-eyebrow", "Lecture" }
+                        div { class: "browse-eyebrow", {translate(locale, "nav.reading_zone")} }
                         div { style: "display: flex; align-items: center; gap: 10px;",
                             span {
                                 style: "width: 30px; height: 30px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); color: #facc15; display: inline-flex; align-items: center; justify-content: center;",
                                 LucideIcon { kind: IconKind::Highlighter, size: 16 }
                             }
-                            h2 { "Cahier d'annotations" }
+                            h2 { {translate(locale, "browse.annotations_title")} }
                             span { class: "library-count", style: "margin-top: 0;", "{filtered.len()}" }
                         }
                     }
@@ -561,18 +564,18 @@ pub fn AnnotationsView(
                         input {
                             r#type: "text",
                             value: "{query}",
-                            placeholder: "Filtrer surlignages, notes ou livres...",
+                            placeholder: translate(locale, "browse.annotations_filter_ph"),
                             style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px;",
                             oninput: move |e| query.set(e.value()),
                         }
                     }
                     div { style: "display: flex; align-items: center; gap: 4px;",
                         for (label, val) in [
-                            ("Toutes", None),
-                            ("Jaune", Some("yellow")),
-                            ("Vert", Some("green")),
-                            ("Bleu", Some("blue")),
-                            ("Rose", Some("pink")),
+                            (translate(locale, "browse.color_all"), None),
+                            (translate(locale, "browse.color_yellow"), Some("yellow")),
+                            (translate(locale, "browse.color_green"), Some("green")),
+                            (translate(locale, "browse.color_blue"), Some("blue")),
+                            (translate(locale, "browse.color_pink"), Some("pink")),
                         ] {
                             {
                                 let is_on = cur_color.as_deref() == val;
@@ -595,14 +598,14 @@ pub fn AnnotationsView(
 
             if filtered.is_empty() {
                 div { style: "padding: 48px; text-align: center; color: var(--text-muted); background: var(--bg-card); border-radius: 12px; border: 1px dashed var(--border-subtle);",
-                    "Aucun surlignage ou note pour le moment. Sélectionnez du texte dans le lecteur pour créer des annotations."
+                    {translate(locale, "browse.annotations_empty")}
                 }
             } else {
                 div { style: "display: flex; flex-direction: column; gap: 10px;",
                     for h in filtered {
                         {
                             let book_opt = book_map.get(&h.book_id).cloned();
-                            let book_title = book_opt.as_ref().map(|b| b.title.clone()).unwrap_or_else(|| "Livre".to_string());
+                            let book_title = book_opt.as_ref().map(|b| b.title.clone()).unwrap_or_else(|| translate(locale, "browse.unknown_book").to_string());
                             let book_author = book_opt.as_ref().map(|b| b.author.clone()).unwrap_or_default();
                             let bg = h.color_rgba();
                             rsx! {
@@ -629,7 +632,7 @@ pub fn AnnotationsView(
                                                     class: "btn btn-secondary",
                                                     style: "padding: 3px 8px; font-size: 11px;",
                                                     onclick: move |_| on_read.call(book.clone()),
-                                                    "Ouvrir"
+                                                    {translate(locale, "browse.open")}
                                                 }
                                             }
                                         }
@@ -641,7 +644,7 @@ pub fn AnnotationsView(
                                     if let Some(ref note) = h.note {
                                         if !note.trim().is_empty() {
                                             div { style: "font-size: 12px; color: var(--text-secondary); padding-left: 8px; border-left: 2px solid var(--border-active);",
-                                                "Note : {note}"
+                                                {translate_fmt(locale, "browse.note", &[("note", note)])}
                                             }
                                         }
                                     }

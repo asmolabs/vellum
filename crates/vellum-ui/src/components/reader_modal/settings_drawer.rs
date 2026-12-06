@@ -382,7 +382,7 @@ pub(super) fn ReaderSettingsDrawer(
                                 let md = s.export_annotations_markdown();
                                 let file_default = format!("notes_{}.md", book_title.replace(' ', "_"));
                                 if let Some(dest) =
-                                    crate::platform::save_file(&file_default, &file_default, &[])
+                                    crate::platform::save_file(translate(locale, "actions.export_notes_title"), &file_default, &[])
                                 {
                                     if std::fs::write(&dest, md).is_ok() {
                                         toast_msg.set(Some(translate(locale, "reader.export_notes_toast").to_string()));

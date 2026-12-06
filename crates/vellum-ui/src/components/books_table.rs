@@ -202,7 +202,7 @@ pub fn BooksTable(
                         let next = !*cols_open.read();
                         cols_open.set(next);
                     },
-                    "⚙ Colonnes"
+                    {translate(locale, "table.columns_btn")}
                 }
                 if *cols_open.read() {
                     div {
@@ -346,7 +346,7 @@ pub fn BooksTable(
                                                     button {
                                                         class: "btn btn-secondary",
                                                         style: "padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center;",
-                                                        title: "Télécharger",
+                                                        title: translate(locale, "common.download"),
                                                         onclick: move |_| dl_cb.call(b_dl.clone()),
                                                         crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
                                                     }

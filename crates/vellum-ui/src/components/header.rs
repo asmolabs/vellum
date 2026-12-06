@@ -44,7 +44,7 @@ pub fn Header(
         ViewMode::Authors => translate(locale, "nav.authors").to_string(),
         ViewMode::Series => translate(locale, "nav.series").to_string(),
         ViewMode::History => translate(locale, "nav.history").to_string(),
-        ViewMode::Annotations => "Annotations".to_string(),
+        ViewMode::Annotations => translate(locale, "nav.annotations").to_string(),
         ViewMode::DeviceManager => translate(locale, "nav.ereader").to_string(),
         ViewMode::Grid | ViewMode::Table | ViewMode::TableCarousel => translate(locale, "nav.library").to_string(),
     };
@@ -56,7 +56,7 @@ pub fn Header(
                     button {
                         class: "btn btn-icon",
                         style: "width: 30px; height: 30px;",
-                        title: "Déplier la barre latérale",
+                        title: translate(locale, "header.expand_sidebar"),
                         onclick: move |_| sidebar_collapsed.set(false),
                         LucideIcon { kind: IconKind::PanelLeft, size: 15 }
                     }

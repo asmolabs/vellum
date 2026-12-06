@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
+use vellum_core::{translate, Locale};
 
 /// Extrait le bucket alphabétique ('A'..='Z' ou '#') d'un libellé.
 pub fn letter_bucket(text: &str) -> char {
@@ -22,6 +23,7 @@ pub fn letter_bucket(text: &str) -> char {
 #[component]
 pub fn JumpRail(
     available_letters: HashSet<char>,
+    locale: Locale,
     mut active_letter: Signal<Option<char>>,
 ) -> Element {
     let cur = *active_letter.read();
@@ -36,11 +38,11 @@ pub fn JumpRail(
     rsx! {
         nav {
             class: "jump-rail",
-            aria_label: "Navigation par lettre",
+            aria_label: translate(locale, "jump_rail.aria_label"),
             style: "position: sticky; top: 12px; align-self: flex-start; width: 30px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 3px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: 0 6px 20px rgba(0,0,0,0.2); user-select: none;",
             if cur.is_some() {
                 button {
-                    title: "Tout afficher",
+                    title: translate(locale, "jump_rail.show_all"),
                     style: "width: 22px; height: 20px; border-radius: 999px; border: none; background: var(--accent-glow); color: var(--accent-primary); font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;",
                     onclick: move |_| active_letter.set(None),
                     "✕"

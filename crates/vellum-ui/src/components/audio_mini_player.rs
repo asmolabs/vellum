@@ -3,11 +3,13 @@
 use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;
 use dioxus::prelude::*;
+use vellum_core::{translate, Locale};
 use vellum_domain::Book;
 
 #[component]
 pub fn AudioMiniPlayer(
     book: Book,
+    locale: Locale,
     on_close: EventHandler<()>,
     on_open_reader: EventHandler<Book>,
 ) -> Element {
@@ -80,7 +82,7 @@ pub fn AudioMiniPlayer(
 
                 // Speed cycle
                 button {
-                    title: "Vitesse de lecture",
+                    title: translate(locale, "audio.speed"),
                     style: "padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.12); font-size: 11px; font-weight: 700; cursor: pointer;",
                     onclick: move |_| {
                         let next = match *speed.read() {
@@ -100,7 +102,7 @@ pub fn AudioMiniPlayer(
 
                 // Sleep timer cycle
                 button {
-                    title: "Minuterie de sommeil",
+                    title: translate(locale, "audio.sleep_timer"),
                     style: if *sleep_minutes.read() > 0 {
                         "padding: 4px 8px; border-radius: 6px; background: rgba(99, 102, 241, 0.25); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.45); font-size: 11px; font-weight: 600; cursor: pointer;"
                     } else {
@@ -118,7 +120,7 @@ pub fn AudioMiniPlayer(
                     if *sleep_minutes.read() > 0 {
                         "🌙 {*sleep_minutes.read()}m"
                     } else {
-                        "🌙 Off"
+                        {translate(locale, "audio.sleep_off")}
                     }
                 }
 
@@ -132,7 +134,7 @@ pub fn AudioMiniPlayer(
                 }
 
                 button {
-                    title: "Fermer le lecteur",
+                    title: translate(locale, "audio.close_player"),
                     style: "background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 4px;",
                     onclick: move |_| on_close.call(()),
                     "✕"

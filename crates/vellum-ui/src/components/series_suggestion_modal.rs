@@ -327,11 +327,11 @@ pub fn SeriesSuggestionModal(
                                                 let p = rule_pattern.read().trim().to_string();
                                                 let t = rule_template.read().trim().to_string();
                                                 if n.is_empty() || p.is_empty() {
-                                                    rule_error.set(Some("Nom et regex requis.".to_string()));
+                                                    rule_error.set(Some(translate(locale, "series_suggest.rule_missing_fields").to_string()));
                                                     return;
                                                 }
                                                 if let Err(e) = vellum_core::validate_title_series_pattern(&p) {
-                                                    rule_error.set(Some(format!("Regex invalide : {e}")));
+                                                    rule_error.set(Some(translate_fmt(locale, "series_suggest.rule_invalid_regex", &[("error", &e.to_string())])));
                                                     return;
                                                 }
                                                 rule_error.set(None);

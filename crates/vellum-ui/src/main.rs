@@ -219,6 +219,7 @@ fn App() -> Element {
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
     let toast_msg = use_signal(|| None::<(String, bool)>);
+    let mut pending_confirm = use_signal(|| None::<components::ConfirmRequest>);
 
     let news_service = services.news_service.clone();
     let mail_service = services.mail_service.clone();
@@ -399,6 +400,7 @@ fn App() -> Element {
         calibre_import_path,
         ui_locale,
         toast_msg,
+        pending_confirm,
     });
 
     let kb_ctx = app_effects::KeyboardNavContext {
@@ -430,12 +432,15 @@ fn App() -> Element {
         translating_book,
         epub_editing_book,
         pending_series_suggestion,
+        pending_confirm,
+        calibre_import_path,
         on_read: actions.on_read,
     };
 
     let total_filtered_books = filtered_books.read().len();
     app_effects::use_infinite_scroll_observer(visible_grid_count, total_filtered_books);
     app_effects::use_keyboard_shortcuts(kb_ctx.clone());
+    app_effects::use_accessibility_enhancements();
 
     let cur_locale = *ui_locale.read();
     let litestream_status_str =
@@ -628,7 +633,7 @@ fn App() -> Element {
                         div { style: "display: flex; align-items: center; gap: 2px;",
                             button {
                                 class: "win-ctrl-btn",
-                                title: "Réduire",
+                                title: translate(*ui_locale.read(), "window.minimize"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().set_minimized(true);
@@ -637,7 +642,7 @@ fn App() -> Element {
                             }
                             button {
                                 class: "win-ctrl-btn",
-                                title: "Agrandir / Restaurer",
+                                title: translate(*ui_locale.read(), "window.maximize"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().toggle_maximized();
@@ -646,7 +651,7 @@ fn App() -> Element {
                             }
                             button {
                                 class: "win-ctrl-btn win-ctrl-btn-close",
-                                title: "Fermer",
+                                title: translate(*ui_locale.read(), "action.close"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().close();
@@ -763,6 +768,7 @@ fn App() -> Element {
                     } else if *view_mode.read() == ViewMode::Annotations {
                         AnnotationsView {
                             books: books.read().clone(),
+                            locale: *ui_locale.read(),
                             data_dir: book_service.library_path().join(".vellum"),
                             on_select: move |selected| selected_book.set(Some(selected)),
                             on_read: actions.on_read,
@@ -807,6 +813,7 @@ fn App() -> Element {
                             if !available_letters.read().is_empty() {
                                 JumpRail {
                                     available_letters: available_letters.read().clone(),
+                                    locale: *ui_locale.read(),
                                     active_letter: letter_filter,
                                 }
                             }
@@ -835,6 +842,7 @@ fn App() -> Element {
                                                         rsx! {
                                                             BookCard {
                                                                 key: "col-{b.id}",
+                                                                locale: *ui_locale.read(),
                                                                 book: b.clone(),
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
@@ -863,6 +871,7 @@ fn App() -> Element {
                                                         rsx! {
                                                             BookCard {
                                                                 key: "{b.id}",
+                                                                locale: *ui_locale.read(),
                                                                 book: b.clone(),
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
@@ -896,6 +905,7 @@ fn App() -> Element {
                                     if !available_letters.read().is_empty() {
                                         JumpRail {
                                             available_letters: available_letters.read().clone(),
+                                            locale: *ui_locale.read(),
                                             active_letter: letter_filter,
                                         }
                                     }
@@ -950,6 +960,7 @@ fn App() -> Element {
             if let Some(qv_book) = quick_view_book.read().as_ref() {
                 BookQuickView {
                     book: qv_book.clone(),
+                    locale: *ui_locale.read(),
                     on_close: move |_| quick_view_book.set(None),
                     on_read: move |b: Book| {
                         if MediaType::Audiobooks.matches_book(&b) && !MediaType::Books.matches_book(&b) {
@@ -963,9 +974,18 @@ fn App() -> Element {
                 }
             }
 
+            if let Some(request) = pending_confirm.read().clone() {
+                components::ConfirmDialog {
+                    locale: *ui_locale.read(),
+                    request,
+                    on_close: move |_| pending_confirm.set(None),
+                }
+            }
+
             if *upload_open.read() {
                 UploadModal {
                     book_service: book_service.clone(),
+                    locale: *ui_locale.read(),
                     opds: opds_access.clone(),
                     on_close: move |_| upload_open.set(false),
                     on_pick_files: actions.on_import,
@@ -982,7 +1002,7 @@ fn App() -> Element {
                         style: "width: min(440px, 92vw); background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 14px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 12px;",
                         onclick: move |e| e.stop_propagation(),
                         div { style: "display: flex; align-items: center; justify-content: space-between;",
-                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", "Raccourcis clavier (Calibre + BookOrbit)" }
+                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", {translate(*ui_locale.read(), "shortcuts.title")} }
                             button {
                                 class: "btn btn-icon",
                                 onclick: move |_| shortcuts_open.set(false),
@@ -990,15 +1010,15 @@ fn App() -> Element {
                             }
                         }
                         for (key_label, desc) in [
-                            ("⌘K / Ctrl+K", "Palette de commandes & recherche"),
-                            ("Espace", "Aperçu rapide (QuickView)"),
-                            ("E", "Ouvrir la fiche détail / métadonnées"),
-                            ("I", "Importer / Télécharger des médias"),
-                            ("Entrée", "Ouvrir le lecteur"),
-                            ("Flèches", "Naviguer entre les livres"),
-                            ("?", "Afficher / masquer cette aide"),
-                            ("Échap", "Fermer la fenêtre active"),
-                        ] {
+                            ("shortcuts.key_palette", "shortcuts.palette"),
+                            ("shortcuts.key_space", "shortcuts.quick_view"),
+                            ("shortcuts.key_details", "shortcuts.details"),
+                            ("shortcuts.key_import", "shortcuts.import"),
+                            ("shortcuts.key_enter", "shortcuts.open_reader"),
+                            ("shortcuts.key_arrows", "shortcuts.navigate"),
+                            ("shortcuts.key_help", "shortcuts.toggle_help"),
+                            ("shortcuts.key_escape", "shortcuts.close_window"),
+                        ].map(|(k, d)| (translate(*ui_locale.read(), k), translate(*ui_locale.read(), d))) {
                             div {
                                 style: "display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12.5px;",
                                 span { style: "color: var(--text-secondary);", "{desc}" }
@@ -1015,6 +1035,7 @@ fn App() -> Element {
             if let Some(ab_book) = audio_player_book.read().as_ref() {
                 AudioMiniPlayer {
                     book: ab_book.clone(),
+                    locale: *ui_locale.read(),
                     on_close: move |_| audio_player_book.set(None),
                     on_open_reader: actions.on_read,
                 }

@@ -246,11 +246,11 @@ pub fn CommandPalette(
                 div {
                     style: "display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015);",
                     for (t_id, t_label) in [
-                        ("all", "Tout"),
-                        ("books", "Livres"),
-                        ("authors", "Auteurs"),
-                        ("series", "Séries"),
-                        ("actions", "Actions"),
+                        ("all", translate(locale, "media.all")),
+                        ("books", translate(locale, "media.books")),
+                        ("authors", translate(locale, "nav.authors")),
+                        ("series", translate(locale, "nav.series")),
+                        ("actions", translate(locale, "table.col_actions")),
                     ] {
                         button {
                             style: if tab == t_id {

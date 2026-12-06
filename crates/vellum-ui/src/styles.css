@@ -7,8 +7,8 @@
   --border-active: rgba(99, 102, 241, 0.5);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --accent-primary: #6366f1;
+  --text-muted: #7c8aa0;
+  --accent-primary: #5b5ef0;
   --accent-hover: #4f46e5;
   --accent-glow: rgba(99, 102, 241, 0.25);
   --success: #10b981;
@@ -17,6 +17,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-serif: Georgia, Cambria, "Times New Roman", serif;
   --font-scale: 1;
+  --on-accent: #ffffff;
 }
 
 .app-container {
@@ -47,10 +48,11 @@
   --border-active: rgba(56, 189, 248, 0.55);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #7c8aa0;
   --accent-primary: #0ea5e9;
   --accent-hover: #0284c7;
   --accent-glow: rgba(56, 189, 248, 0.25);
+  --on-accent: #0b1020;
 }
 
 .app-container[data-theme="emerald"] {
@@ -66,6 +68,7 @@
   --accent-primary: #10b981;
   --accent-hover: #059669;
   --accent-glow: rgba(16, 185, 129, 0.25);
+  --on-accent: #0b1020;
 }
 
 .app-container[data-theme="amber"] {
@@ -81,6 +84,7 @@
   --accent-primary: #f59e0b;
   --accent-hover: #d97706;
   --accent-glow: rgba(245, 158, 11, 0.25);
+  --on-accent: #0b1020;
 }
 
 .app-container[data-theme="sepia"] {
@@ -92,10 +96,11 @@
   --border-active: rgba(180, 83, 9, 0.55);
   --text-primary: #2b2118;
   --text-secondary: #5c4938;
-  --text-muted: #8a735e;
+  --text-muted: #6e5a48;
   --accent-primary: #b45309;
   --accent-hover: #92400e;
   --accent-glow: rgba(180, 83, 9, 0.2);
+  --on-accent: #ffffff;
 }
 
 .app-container[data-theme="paper"] {
@@ -111,6 +116,7 @@
   --accent-primary: #4f46e5;
   --accent-hover: #4338ca;
   --accent-glow: rgba(79, 70, 229, 0.18);
+  --on-accent: #ffffff;
 }
 
 * {
@@ -235,7 +241,7 @@ select option {
   justify-content: center;
   font-weight: 800;
   font-size: calc(18px * var(--font-scale, 1));
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 0 15px var(--accent-glow);
 }
 
@@ -318,7 +324,7 @@ select option {
 
 .btn-primary {
   background: linear-gradient(135deg, var(--accent-primary), var(--accent-hover));
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 2px 8px var(--accent-glow);
 }
 
@@ -389,6 +395,53 @@ select option {
 .form-input:focus {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.confirm-card {
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.confirm-title {
+  margin: 0;
+  font-size: calc(16px * var(--font-scale, 1));
+  font-weight: 700;
+}
+
+.confirm-message {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: calc(13px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.confirm-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(13px * var(--font-scale, 1));
+  cursor: pointer;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .drop-zone-overlay {
@@ -686,7 +739,7 @@ select option {
 .nav-item.active .nav-badge {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .tags-cloud {
@@ -836,8 +889,8 @@ select option {
   height: 32px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(99, 102, 241, 0.92);
-  color: #fff;
+  background: var(--accent-primary);
+  color: var(--on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1443,7 +1496,7 @@ select option {
 
 .comic-pill-btn.active {
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
 }
@@ -1613,7 +1666,7 @@ select option {
 .drawer-action-btn.primary {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .drawer-action-btn.primary:hover {
@@ -2008,4 +2061,28 @@ select option {
 .app-container[data-font-size="small"] [style*="font-size: 46px"],
 .app-container[data-font-size="large"] [style*="font-size: 46px"] {
   font-size: calc(46px * var(--font-scale, 1)) !important;
+}
+
+/* Accessibility: visible keyboard focus everywhere, and hover-only controls revealed on focus */
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.book-card:focus-within .book-card-play {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.cover-container:focus-within .card-select-btn {
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

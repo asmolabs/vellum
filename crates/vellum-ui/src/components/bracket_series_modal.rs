@@ -197,11 +197,11 @@ pub fn BracketSeriesModal(
                     div { style: "font-size: 12px; color: var(--text-muted);",
                         if let Some(count) = *renamed_count.read() {
                             span { style: "color: var(--accent-success, #22c55e); font-weight: 600;",
-                                "✅ {count} titre(s) de série renommé(s) dans toute la bibliothèque."
+                                {translate_fmt(locale, "tools.bracket_series_renamed", &[("count", &count.to_string())])}
                             }
                         } else {
                             span {
-                                "Applique le préfixe [Série-02] aux livres de la bibliothèque qui ont déjà une série mais pas encore ce préfixe."
+                                {translate(locale, "tools.bracket_series_rename_hint")}
                             }
                         }
                     }
@@ -211,9 +211,9 @@ pub fn BracketSeriesModal(
                         disabled: *is_renaming_all.read() || *is_applying.read(),
                         onclick: rename_all_action,
                         if *is_renaming_all.read() {
-                            "⏳ Renommage en cours…"
+                            {translate(locale, "tools.bracket_series_renaming")}
                         } else {
-                            "🏷️ Renommer tous les titres de séries"
+                            {translate(locale, "tools.bracket_series_rename_all")}
                         }
                     }
                 }
@@ -234,10 +234,10 @@ pub fn BracketSeriesModal(
                         div { style: "display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-subtle);",
                             div { style: "display: flex; align-items: center; gap: 12px; font-size: 13px;",
                                 span { style: "font-weight: 600; color: var(--text-primary);",
-                                    "{rep.matched_count} livres détectés"
+                                    {translate_fmt(locale, "tools.bracket_series_detected", &[("count", &rep.matched_count.to_string())])}
                                 }
                                 span { style: "color: var(--text-muted);",
-                                    "({sel_len} sélectionnés)"
+                                    {translate_fmt(locale, "device_manager.selected_count", &[("count", &sel_len.to_string())])}
                                 }
                             }
                             div { style: "display: flex; gap: 8px;",
@@ -328,7 +328,7 @@ pub fn BracketSeriesModal(
 
                         if rep.candidates.len() > 400 {
                             div { style: "font-size: 11px; color: var(--text-muted); text-align: center;",
-                                "Affichage limité aux 400 premiers livres pour la prévisualisation. L'application mettra à jour l'ensemble des {sel_len} livres sélectionnés."
+                                {translate_fmt(locale, "tools.bracket_series_preview_limit", &[("count", &sel_len.to_string())])}
                             }
                         }
 
