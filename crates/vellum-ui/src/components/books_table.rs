@@ -18,6 +18,8 @@ pub fn BooksTable(
 ) -> Element {
     let total_books = books.len();
     let mut visible_table_count = use_signal(|| 150_usize);
+    // (scroll relative to the first row, viewport height, measured row height)
+    let mut table_metrics = use_signal(|| None::<(f64, f64, f64)>);
     let mut cols_open = use_signal(|| false);
     let show_author = use_signal(|| true);
     let show_series = use_signal(|| true);
@@ -56,11 +58,58 @@ pub fn BooksTable(
         });
     });
 
+    // Measures the real row height and scroll position so large tables render only the
+    // rows in view (spacer rows stand for the others).
+    use_effect(move || {
+        let mut eval = document::eval(
+            r#"
+            let pending = false;
+            const measure = () => {
+                pending = false;
+                const wrap = document.getElementById('vellum-books-table-wrap');
+                const row = wrap && wrap.querySelector('tbody tr[data-book-row]');
+                if (!wrap || !row) return;
+                const firstRowTop = row.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop
+                    - (parseFloat(row.dataset.offsetPx) || 0);
+                dioxus.send([wrap.scrollTop - firstRowTop, wrap.clientHeight, row.offsetHeight]);
+            };
+            const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(measure); } };
+            const attach = () => {
+                const wrap = document.getElementById('vellum-books-table-wrap');
+                if (!wrap) { setTimeout(attach, 300); return; }
+                wrap.addEventListener('scroll', schedule, { passive: true });
+                window.addEventListener('resize', schedule);
+                new MutationObserver(schedule).observe(wrap, { childList: true, subtree: true });
+                schedule();
+            };
+            attach();
+        "#,
+        );
+        spawn(async move {
+            while let Ok(m) = eval.recv::<(f64, f64, f64)>().await {
+                if *table_metrics.peek() != Some(m) {
+                    table_metrics.set(Some(m));
+                }
+            }
+        });
+    });
+
     let active_idx =
         crate::library_logic::resolve_active_index(&books, focused_book_id.read().as_deref())
             .unwrap_or(0);
     let active_id = books.get(active_idx).map(|b| b.id.clone());
     let cur_visible = (*visible_table_count.read()).min(total_books);
+    let table_window = (total_books > crate::library_logic::GRID_VIRTUALIZE_THRESHOLD)
+        .then(|| *table_metrics.read())
+        .flatten()
+        .filter(|(_, _, row_px)| *row_px > 0.0)
+        .map(|(scroll, viewport, row_px)| {
+            crate::library_logic::compute_table_window(total_books, scroll, viewport, row_px)
+        });
+    let (row_start, row_end, spacer_top, spacer_bottom) = match table_window {
+        Some(w) => (w.start_idx, w.end_idx, w.top_spacer_px, w.bottom_spacer_px),
+        None => (0, cur_visible, 0.0, 0.0),
+    };
 
     rsx! {
         div { class: "stack flex-1 min-h-0",
@@ -247,7 +296,10 @@ pub fn BooksTable(
                         }
                     }
                     tbody {
-                        for b in books[..cur_visible].iter() {
+                        if spacer_top > 0.0 {
+                            tr { "aria-hidden": "true", style: "height: {spacer_top}px;" }
+                        }
+                        for b in books[row_start..row_end].iter() {
                             {
                                 let is_active = active_id.as_deref() == Some(b.id.as_str());
                                 let is_checked = selected_ids.contains(&b.id);
@@ -274,6 +326,8 @@ pub fn BooksTable(
                                 rsx! {
                                     tr {
                                         key: "row-{b.id}",
+                                        "data-book-row": "1",
+                                        "data-offset-px": "{spacer_top}",
                                         class: if is_active { "book-row active-row" } else { "book-row" },
                                         onclick: move |_| {
                                             focused_book_id.set(Some(id_focus.clone()));
@@ -351,9 +405,12 @@ pub fn BooksTable(
                                 }
                             }
                         }
+                        if spacer_bottom > 0.0 {
+                            tr { "aria-hidden": "true", style: "height: {spacer_bottom}px;" }
+                        }
                     }
                 }
-                if cur_visible < total_books {
+                if table_window.is_none() && cur_visible < total_books {
                     div {
                         class: "flex justify-center py-14 px-0",
                         button {

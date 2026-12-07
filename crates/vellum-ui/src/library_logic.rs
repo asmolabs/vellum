@@ -153,7 +153,6 @@ pub fn compute_series_counts(books: &[Book]) -> Vec<(String, usize)> {
 
 /// Filters `books` according to status, tag, series, search query and optional virtual library query,
 /// then sorts them according to `sort`.
-#[allow(dead_code)]
 pub fn filter_and_sort_books(
     books: &[Book],
     filter: FilterStatus,
@@ -286,7 +285,6 @@ pub fn next_focused_book_id(
 }
 
 /// Fenêtre de virtualisation calculée pour la grille de couvertures (`.books-grid`).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridWindow {
     pub start_idx: usize,
@@ -295,59 +293,7 @@ pub struct GridWindow {
     pub bottom_spacer_px: f64,
 }
 
-/// Calcule la plage visible `[start_idx..end_idx]` et les espaces haut/bas pour la grille virtualisée.
-#[allow(dead_code)]
-pub fn compute_grid_window(
-    total_items: usize,
-    container_width_px: f64,
-    scroll_top_px: f64,
-    viewport_height_px: f64,
-) -> GridWindow {
-    const CARD_MIN_W: f64 = 136.0;
-    const GRID_GAP: f64 = 14.0;
-    const CARD_ASPECT: f64 = 1.45;
-    const OVERSCAN_ROWS: usize = 2;
-
-    if total_items == 0 {
-        return GridWindow {
-            start_idx: 0,
-            end_idx: 0,
-            top_spacer_px: 0.0,
-            bottom_spacer_px: 0.0,
-        };
-    }
-
-    let width = container_width_px.max(CARD_MIN_W);
-    let view_h = viewport_height_px.max(200.0);
-    let cols = ((width + GRID_GAP) / (CARD_MIN_W + GRID_GAP))
-        .floor()
-        .max(1.0) as usize;
-    let card_w =
-        ((width - (cols.saturating_sub(1)) as f64 * GRID_GAP) / cols as f64).max(CARD_MIN_W);
-    let row_stride = card_w * CARD_ASPECT + GRID_GAP;
-    let total_rows = total_items.div_ceil(cols);
-
-    let first_visible_row =
-        ((scroll_top_px.max(0.0) / row_stride).floor() as usize).min(total_rows.saturating_sub(1));
-    let start_row = first_visible_row.saturating_sub(OVERSCAN_ROWS);
-    let visible_rows = (view_h / row_stride).ceil().max(1.0) as usize;
-    let end_row = (first_visible_row + visible_rows + OVERSCAN_ROWS + 1).min(total_rows);
-
-    let start_idx = (start_row * cols).min(total_items);
-    let end_idx = (end_row * cols).min(total_items);
-    let top_spacer_px = start_row as f64 * row_stride;
-    let bottom_spacer_px = total_rows.saturating_sub(end_row) as f64 * row_stride;
-
-    GridWindow {
-        start_idx,
-        end_idx,
-        top_spacer_px,
-        bottom_spacer_px,
-    }
-}
-
 /// Fenêtre de virtualisation calculée pour le tableau des livres (`.books-table`).
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TableWindow {
     pub start_idx: usize,
@@ -356,12 +302,11 @@ pub struct TableWindow {
     pub bottom_spacer_px: f64,
 }
 
-/// Hauteur nominale (px) d'une ligne de tableau dans `.books-table`.
-#[allow(dead_code)]
-pub const TABLE_ROW_HEIGHT_PX: f64 = 57.0;
+/// Hauteur nominale (px) d'une ligne de tableau, pour les tests (la hauteur réelle est mesurée).
+#[cfg(test)]
+const TABLE_ROW_HEIGHT_PX: f64 = 57.0;
 
 /// Calcule la plage visible `[start_idx..end_idx]` et les espaces haut/bas pour le tableau virtualisé.
-#[allow(dead_code)]
 pub fn compute_table_window(
     total_rows: usize,
     scroll_top_px: f64,
@@ -595,23 +540,39 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_grid_window_and_spacers() {
-        let empty = compute_grid_window(0, 900.0, 0.0, 700.0);
-        assert_eq!(empty.start_idx, 0);
-        assert_eq!(empty.end_idx, 0);
+    fn test_grid_window_from_measured_metrics() {
+        let m = GridMetrics {
+            cols: 6,
+            row_px: 300.0,
+            scroll_px: 0.0,
+            viewport_px: 900.0,
+        };
+        let top = grid_window_from_metrics(1000, &m);
+        assert_eq!((top.start_idx, top.top_spacer_px), (0, 0.0));
+        // 3 visible rows + 1 + 3 overscan = 7 rows of 6 cards
+        assert_eq!(top.end_idx, 42);
+        let total_rows = 1000_usize.div_ceil(6) as f64;
+        assert_eq!(top.bottom_spacer_px, (total_rows - 7.0) * 300.0);
 
-        // 1000 items across ~6 columns (900px width -> 6 cols)
-        let top_win = compute_grid_window(1000, 900.0, 0.0, 700.0);
-        assert_eq!(top_win.start_idx, 0);
-        assert_eq!(top_win.top_spacer_px, 0.0);
-        assert!(top_win.end_idx > 0 && top_win.end_idx < 100);
-        assert!(top_win.bottom_spacer_px > 0.0);
+        let mid = grid_window_from_metrics(
+            1000,
+            &GridMetrics {
+                scroll_px: 30_000.0,
+                ..m
+            },
+        );
+        // first visible row 100, minus 3 overscan rows
+        assert_eq!(mid.start_idx, 97 * 6);
+        assert_eq!(mid.top_spacer_px, 97.0 * 300.0);
+        // spacers + rendered rows always add up to the full height
+        let rendered_rows = (mid.end_idx - mid.start_idx).div_ceil(6) as f64;
+        assert_eq!(
+            mid.top_spacer_px + rendered_rows * 300.0 + mid.bottom_spacer_px,
+            total_rows * 300.0
+        );
 
-        let mid_win = compute_grid_window(1000, 900.0, 2000.0, 700.0);
-        assert!(mid_win.start_idx > 0);
-        assert!(mid_win.top_spacer_px > 0.0);
-        assert!(mid_win.end_idx < 1000);
-        assert!(mid_win.bottom_spacer_px > 0.0);
+        let unmeasured = grid_window_from_metrics(50, &GridMetrics { row_px: 0.0, ..m });
+        assert_eq!((unmeasured.start_idx, unmeasured.end_idx), (0, 50));
     }
 
     #[test]
@@ -631,5 +592,45 @@ mod tests {
         assert!(scrolled.end_idx > 100 && scrolled.end_idx < 130);
         assert!(scrolled.top_spacer_px > 0.0);
         assert!(scrolled.bottom_spacer_px > 0.0);
+    }
+}
+
+/// Seuil à partir duquel la grille n'affiche que les rangées visibles.
+pub const GRID_VIRTUALIZE_THRESHOLD: usize = 300;
+
+/// Mesures envoyées par la page : colonnes réelles de la grille, pas d'une rangée
+/// (carte + espacement), défilement relatif au haut de la grille, hauteur visible.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+pub struct GridMetrics {
+    pub cols: usize,
+    pub row_px: f64,
+    pub scroll_px: f64,
+    pub viewport_px: f64,
+}
+
+/// Fenêtre de rendu à partir de mesures réelles du DOM (et non de dimensions supposées) :
+/// rangées visibles plus une marge de 3 rangées de chaque côté.
+pub fn grid_window_from_metrics(total_items: usize, m: &GridMetrics) -> GridWindow {
+    const OVERSCAN_ROWS: usize = 3;
+    let cols = m.cols.max(1);
+    if total_items == 0 || m.row_px <= 0.0 {
+        return GridWindow {
+            start_idx: 0,
+            end_idx: total_items,
+            top_spacer_px: 0.0,
+            bottom_spacer_px: 0.0,
+        };
+    }
+    let total_rows = total_items.div_ceil(cols);
+    let first_visible =
+        ((m.scroll_px.max(0.0) / m.row_px).floor() as usize).min(total_rows.saturating_sub(1));
+    let visible_rows = (m.viewport_px.max(m.row_px) / m.row_px).ceil() as usize + 1;
+    let start_row = first_visible.saturating_sub(OVERSCAN_ROWS);
+    let end_row = (first_visible + visible_rows + OVERSCAN_ROWS).min(total_rows);
+    GridWindow {
+        start_idx: start_row * cols,
+        end_idx: (end_row * cols).min(total_items),
+        top_spacer_px: start_row as f64 * m.row_px,
+        bottom_spacer_px: total_rows.saturating_sub(end_row) as f64 * m.row_px,
     }
 }

@@ -190,6 +190,7 @@ fn App() -> Element {
     let mut selected_book = use_signal(|| None::<Book>);
     let focused_book_id = use_signal(|| None::<String>);
     let mut visible_grid_count = use_signal(|| 120_usize);
+    let grid_metrics = use_signal(|| None::<library_logic::GridMetrics>);
     let active_reader = use_signal(|| None::<ReaderSession>);
     let mut settings_open = use_signal(|| false);
     let mut palette_open = use_signal(|| false);
@@ -433,6 +434,7 @@ fn App() -> Element {
 
     let total_filtered_books = filtered_books.read().len();
     app_effects::use_infinite_scroll_observer(visible_grid_count, total_filtered_books);
+    app_effects::use_grid_metrics(grid_metrics);
     app_effects::use_keyboard_shortcuts(kb_ctx.clone());
     app_effects::use_accessibility_enhancements();
 
@@ -819,13 +821,28 @@ fn App() -> Element {
                             let all_filtered = filtered_books.read();
                             let total_filtered = all_filtered.len();
                             let cur_visible = (*visible_grid_count.read()).min(total_filtered);
+                            // Large libraries: render only the rows in view (measured in the page),
+                            // with top/bottom padding standing for the rows that are not rendered.
+                            let virtual_window = (!*collapse_series.read()
+                                && total_filtered > library_logic::GRID_VIRTUALIZE_THRESHOLD)
+                                .then(|| *grid_metrics.read())
+                                .flatten()
+                                .map(|m| library_logic::grid_window_from_metrics(total_filtered, &m));
+                            let (range_start, range_end, pad_top, pad_bottom) = match virtual_window {
+                                Some(w) => (w.start_idx, w.end_idx, w.top_spacer_px, w.bottom_spacer_px),
+                                None => (0, cur_visible, 0.0, 0.0),
+                            };
                             rsx! {
                                 div { class: "flex gap-14 items-start",
                                     div { class: "stack flex-1 min-w-0",
                                         div {
                                             id: "vellum-books-grid",
                                             class: "books-grid",
-                                            style: "grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr));",
+                                            style: if virtual_window.is_some() {
+                                                format!("grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr)); padding-top: {pad_top}px; padding-bottom: {pad_bottom}px;")
+                                            } else {
+                                                format!("grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr));")
+                                            },
                                             if *collapse_series.read() {
                                                 for (b, stack) in library_logic::collapse_books_by_series(&all_filtered[..cur_visible]) {
                                                     {
@@ -857,7 +874,7 @@ fn App() -> Element {
                                                     }
                                                 }
                                             } else {
-                                                for b in all_filtered[..cur_visible].iter() {
+                                                for b in all_filtered[range_start..range_end].iter() {
                                                     {
                                                         let id = b.id.clone();
                                                         let is_selected = selected_ids.read().contains(&id);
@@ -880,7 +897,7 @@ fn App() -> Element {
                                                 }
                                             }
                                         }
-                                        if cur_visible < total_filtered {
+                                        if virtual_window.is_none() && cur_visible < total_filtered {
                                             div {
                                                 id: "vellum-grid-sentinel",
                                                 class: "row justify-center py-24 px-0",

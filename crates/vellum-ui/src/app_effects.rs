@@ -91,6 +91,63 @@ pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, tot
     });
 }
 
+/// Mesure en continu la grille de couvertures (colonnes réelles, pas d'une rangée, défilement)
+/// pour n'afficher que les rangées visibles. Les mesures viennent du DOM : aucune dimension
+/// de carte n'est supposée côté Rust.
+pub(crate) fn use_grid_metrics(mut metrics: Signal<Option<library_logic::GridMetrics>>) {
+    use_effect(move || {
+        let mut eval = document::eval(
+            r#"
+            let pending = false;
+            const measure = () => {
+                pending = false;
+                const scroller = document.getElementById('vellum-library-scroll');
+                const grid = document.getElementById('vellum-books-grid');
+                if (!scroller || !grid) return;
+                const cards = grid.querySelectorAll(':scope > .book-card');
+                if (cards.length === 0) return;
+                const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+                const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+                const rows = Math.ceil(cards.length / cols);
+                const first = cards[0];
+                const lastRowFirst = cards[(rows - 1) * cols];
+                const rowPx = rows > 1 && lastRowFirst
+                    ? (lastRowFirst.offsetTop - first.offsetTop) / (rows - 1)
+                    : first.offsetHeight + gap;
+                // Row k always starts at gridTop + k * rowPx: the top padding stands for the
+                // rows that are not rendered.
+                const gridTop = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+                dioxus.send(JSON.stringify({
+                    cols,
+                    row_px: rowPx,
+                    scroll_px: scroller.scrollTop - gridTop,
+                    viewport_px: scroller.clientHeight,
+                }));
+            };
+            const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(measure); } };
+            const attach = () => {
+                const scroller = document.getElementById('vellum-library-scroll');
+                if (!scroller) { setTimeout(attach, 300); return; }
+                scroller.addEventListener('scroll', schedule, { passive: true });
+                window.addEventListener('resize', schedule);
+                new MutationObserver(schedule).observe(scroller, { childList: true, subtree: true });
+                schedule();
+            };
+            attach();
+        "#,
+        );
+        spawn(async move {
+            while let Ok(raw) = eval.recv::<String>().await {
+                if let Ok(m) = serde_json::from_str::<library_logic::GridMetrics>(&raw) {
+                    if metrics.peek().as_ref() != Some(&m) {
+                        metrics.set(Some(m));
+                    }
+                }
+            }
+        });
+    });
+}
+
 fn current_filtered(ctx: &KeyboardNavContext) -> Vec<Book> {
     let active_vl_query = ctx
         .active_virtual_library_id
