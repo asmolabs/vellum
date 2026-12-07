@@ -44,8 +44,8 @@ flowchart TD
 
 | Crate | Rôle principal | Dépendances externes majeures |
 | :--- | :--- | :--- |
-| `vellum-domain` | Entités, traits/ports, configurations, `VellumError` | `serde`, `chrono`, `uuid`, `thiserror`, `dirs` |
-| `vellum-storage` | Dépôts SQLite WAL (`BookRepository`, `TagRepository`, `ParamRepository`, `SyncRepository`) | `rusqlite` |
+| `vellum-domain` | Entités, ports de persistance (`BookStore`, `ParamStore`, `TagStore`, `SyncStore`), configurations, `VellumError` (codes stables), utilitaires sûrs (`safe_join`, `ReadLimitExt`, `fold_diacritics`) | `serde`, `chrono`, `uuid`, `thiserror`, `dirs`, `unicode-normalization` |
+| `vellum-storage` | Implémentations SQLite WAL des ports (`BookRepository`, `TagRepository`, `ParamRepository`, `SyncRepository`) ; un écrivain + un pool de 4 connexions en lecture seule (`Database::lock` / `Database::read`) | `rusqlite` |
 | `vellum-plugins` | Formats, convertisseurs, enrichissement, Kobo/Kindle, traduction, plugins CLI externes | `reqwest`, `zip`, `rusqlite` (RO Kobo) |
 | `vellum-core` | Cas d'usage métier, lecteur, sanitisation `ammonia`, i18n FR/EN, serveur OPDS/Web Companion | `axum`, `tower-http`, `ammonia`, `zip`, `lettre`, `rusqlite` (RO Calibre) |
 | `vellum-cli` | Automatisation CLI (`import`, `list`, `audit`, `index`, `search-content`, `convert`, `export`) | `vellum-core`, `vellum-domain` |
@@ -66,11 +66,13 @@ flowchart LR
 
     subgraph Core["vellum-core"]
         BookSvc["BookService"]
+        SeriesSvc["SeriesService"]
+        SettingsSvc["SettingsService"]
         ConvSvc["ConversionService"]
         MetaSvc["MetadataService"]
         PluginSvc["PluginService"]
         Reader["reader_provider\n(ammonia)"]
-        Opds["OpdsServer\n(Axum + Bearer + CORS)"]
+        Opds["OpdsServer\n(Axum, jeton obligatoire, CSP)"]
         News["NewsService\n(ammonia)"]
         EpubEd["EpubEditor"]
         SyncSvc["SyncService"]
@@ -87,6 +89,8 @@ flowchart LR
     Main --> MailSvc
     ReaderModal --> Reader
 
+    BookSvc -->|"series()"| SeriesSvc
+    BookSvc -->|"settings()"| SettingsSvc
     BookSvc --> ConvSvc
     BookSvc --> MetaSvc
     BookSvc --> PluginSvc
@@ -96,12 +100,17 @@ flowchart LR
 
 1. **Import et organisation** : `BookService::import_book` détecte le format via `PluginService`, extrait les métadonnées, génère un nom de fichier sûr via `BookService::sanitize_filename` et un chemin via `NamingTemplate`, puis persiste dans `BookRepository`.
 2. **Lecture sécurisée** : `reader_provider` extrait le chapitre EPUB/CBZ/TXT, réécrit les images embarquées en `data:image/...` et passe le HTML dans `sanitize_reader_html` (`ammonia`).
-3. **Web Companion & OPDS** : `OpdsServer` expose `/opds` (XML Atom), `/api/*` (JSON) et `/read/{id}` (HTML) derrière un middleware optionnel `Bearer` et des en-têtes HTTP de sécurité.
+3. **Web Companion & OPDS** : `OpdsServer` expose `/opds` (XML Atom), `/api/*` (JSON) et `/read/{id}` (HTML), sur `127.0.0.1` par défaut, derrière un jeton obligatoire (Bearer, Basic, cookie de session, `x-auth-key` KOReader), un contrôle anti-CSRF, une CSP à nonce et des en-têtes HTTP de sécurité (voir [security.md](security.md)).
+4. **Liseuses** : `DeviceService` délègue aux plugins Kobo / Kindle / générique. La session MTP Kindle appartient à un thread dédié (`vellum-mtp`) qui exécute les opérations en file ; la détection lit un indicateur atomique et n'attend jamais un transfert.
+5. **Réglages et secrets** : `SettingsService` (via `BookService::settings()`) persiste les préférences ; mots de passe, jetons et clés API passent toujours par `SecretStore` (trousseau système).
 
 ---
 
 ## 4. Niveau C4 — Règles de découpe et points d'attention
 
+- **Ports & adaptateurs** : les services de `vellum-core` (`BookService`, `SyncService`, `PluginService`, `NewsService`, `SeriesService`, `SettingsService`) dépendent des traits `vellum_domain::ports` (`Arc<dyn …>`), jamais des types SQLite ; ils se testent avec des dépôts en mémoire. `app_services.rs` est la racine de composition qui branche `vellum-storage`.
+- **Pas d'accès direct à la base depuis l'UI** : `vellum-ui` passe par les services (`settings()`, `all_books()`, `set_rating`, `set_reading_status`…), jamais par `book_repo()` / `param_repo()`.
+- **Erreurs** : `VellumError::code()` donne un code stable ; l'UI affiche `localized_error(locale, &err)` (`error.<code>` dans les tables FR/EN).
 - **Pureté du domaine** : `vellum-domain` ne doit jamais importer `rusqlite`, `axum`, `zip` ou `dioxus`. Les erreurs techniques (`zip::result::ZipError`, erreurs SQLite) sont converties en `VellumError` dans les couches adaptateur/application.
 - **Accès SQLite externes en lecture seule** : `vellum-core` (`calibre_importer.rs`) et `vellum-plugins` (`ereader/kobo.rs`) utilisent `rusqlite` exclusivement avec `OpenFlags::SQLITE_OPEN_READ_ONLY` pour lire des bases tierces (`metadata.db`, `KoboReader.sqlite`). Toute écriture applicative passe par `vellum-storage`.
 - **Découpage et modularité** :

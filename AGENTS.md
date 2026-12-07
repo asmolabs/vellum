@@ -6,7 +6,14 @@ Le workspace Rust (`crates/`) est découpé en 5 crates avec sens de dépendance
 2. `vellum-storage` : dépôts SQLite WAL (`rusqlite` uniquement avec requêtes paramétrées `params!`).
 3. `vellum-plugins` : formats, convertisseurs, enrichisseurs, liseuses (`KoboReader.sqlite` en `SQLITE_OPEN_READ_ONLY` uniquement), traduction, plugins externes.
 4. `vellum-core` : cas d'usage métier, lecteur, serveur OPDS/Web Companion (`axum`), presse RSS/Atom.
-5. `vellum-ui` : interface Dioxus. Toute nouvelle fonctionnalité métier doit vivre dans `vellum-core`, pas dans les composants UI.
+5. `vellum-ui` : interface Dioxus. Toute nouvelle fonctionnalité métier doit vivre dans `vellum-core`, pas dans les composants UI. L'UI n'accède jamais aux dépôts (`book_repo()`, `param_repo()`…) : elle passe par les services.
+
+Les services de `vellum-core` dépendent des ports `vellum_domain::{BookStore, ParamStore, TagStore, SyncStore}`, pas des types de `vellum-storage`. Lectures SQLite : `db.read()` (pool) ; écritures : `db.lock()`.
+
+## Interface
+- Styles : classes et jetons de `styles.css` (`--space-*`, `--radius-*`, `--fs-*`, couleurs sémantiques). Pas de `style:` en ligne sauf pour une valeur calculée à l'exécution, pas de couleur hexadécimale dans le code Rust.
+- Textes visibles : toujours via `translate` / `translate_fmt` (clés présentes dans `fr.json` et `en.json`) ; erreurs via `localized_error`.
+- Actions destructrices : toujours via `ConfirmDialog`.
 
 ## Règles de sécurité obligatoires
 - **`unsafe_code = "forbid"`** : ne jamais introduire de bloc `unsafe`.
