@@ -63,7 +63,7 @@ pub fn BooksTable(
     let cur_visible = (*visible_table_count.read()).min(total_books);
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; flex: 1; min-height: 0;",
+        div { class: "stack flex-1 min-h-0",
             if show_carousel && !books.is_empty() {
                 {
                     let total = books.len();
@@ -147,12 +147,12 @@ pub fn BooksTable(
                                                 if let Some(src) = cover_src {
                                                     img {
                                                         src: "{src}",
-                                                        style: "width: 100%; height: 100%; object-fit: cover; pointer-events: none;",
+                                                        class: "w-full h-full object-cover pointer-events-none",
                                                     }
                                                 } else {
-                                                    div { style: "padding: 10px; text-align: center; font-size: 11px; color: var(--text-secondary);",
-                                                        div { style: "font-size: 26px; margin-bottom: 6px;", "📖" }
-                                                        div { style: "font-weight: 600;", "{b.title}" }
+                                                    div { class: "text-center fs-xs text-secondary p-10",
+                                                        div { class: "fs-3xl-plus mb-6", "📖" }
+                                                        div { class: "font-semibold", "{b.title}" }
                                                     }
                                                 }
                                             }
@@ -174,17 +174,15 @@ pub fn BooksTable(
                             }
 
                             div { class: "coverflow-info",
-                                span { style: "font-weight: 700;", "{active_book.title}" }
-                                span { style: "color: var(--text-muted);", "— {active_book.author}" }
+                                span { class: "font-bold", "{active_book.title}" }
+                                span { class: "muted", "— {active_book.author}" }
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "padding: 3px 10px; font-size: 11px; border-radius: 6px;",
+                                    class: "btn btn-primary fs-xs rounded-md py-3 px-10",
                                     onclick: move |_| on_read.call(active_read.clone()),
                                     {translate(locale, "table.read_btn")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "padding: 3px 10px; font-size: 11px; border-radius: 6px;",
+                                    class: "btn btn-secondary fs-xs rounded-md py-3 px-10",
                                     onclick: move |_| on_select.call(active_detail.clone()),
                                     {translate(locale, "table.details_btn")}
                                 }
@@ -194,10 +192,9 @@ pub fn BooksTable(
                 }
             }
 
-            div { style: "display: flex; justify-content: flex-end; padding: 0 4px 6px; position: relative;",
+            div { class: "flex justify-end relative px-4 pt-0 pb-6",
                 button {
-                    class: "btn btn-secondary",
-                    style: "padding: 4px 10px; font-size: 11.5px; border-radius: 7px; cursor: pointer;",
+                    class: "btn btn-secondary fs-xs-plus rounded-md pointer py-4 px-10",
                     onclick: move |_| {
                         let next = !*cols_open.read();
                         cols_open.set(next);
@@ -206,11 +203,11 @@ pub fn BooksTable(
                 }
                 if *cols_open.read() {
                     div {
-                        style: "position: fixed; inset: 0; z-index: 110;",
+                        class: "backdrop-110",
                         onclick: move |_| cols_open.set(false),
                     }
                     div {
-                        style: "position: absolute; top: 32px; right: 4px; width: 190px; background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 10px; padding: 10px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); z-index: 120; display: flex; flex-direction: column; gap: 6px; font-size: 12px;",
+                        class: "stack absolute top-32 right-4 w-190 bg-surface border-active rounded-card shadow-16-40-60 z-120 gap-6 fs-sm p-10",
                         for (label, mut sig) in [
                             (translate(locale, "table.col_author"), show_author),
                             (translate(locale, "table.col_series"), show_series),
@@ -219,7 +216,7 @@ pub fn BooksTable(
                             (translate(locale, "table.col_progress"), show_progress),
                         ] {
                             label {
-                                style: "display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-primary);",
+                                class: "row gap-8 pointer text-primary",
                                 input {
                                     r#type: "checkbox",
                                     checked: *sig.read(),
@@ -238,15 +235,15 @@ pub fn BooksTable(
                 table { class: "books-table",
                     thead {
                         tr {
-                            th { style: "width: 34px;", "" }
-                            th { style: "width: 44px;", "" }
+                            th { class: "w-34", "" }
+                            th { class: "w-44", "" }
                             th { {translate(locale, "table.col_title")} }
                             if *show_author.read() { th { {translate(locale, "table.col_author")} } }
                             if *show_series.read() { th { {translate(locale, "table.col_series")} } }
                             if *show_formats.read() { th { {translate(locale, "table.col_formats")} } }
                             if *show_tags.read() { th { {translate(locale, "table.col_tags")} } }
-                            if *show_progress.read() { th { style: "width: 90px;", {translate(locale, "table.col_progress")} } }
-                            th { style: "width: 92px; text-align: right;", {translate(locale, "table.col_actions")} }
+                            if *show_progress.read() { th { class: "w-90", {translate(locale, "table.col_progress")} } }
+                            th { class: "w-92 text-right", {translate(locale, "table.col_actions")} }
                         }
                     }
                     tbody {
@@ -292,60 +289,57 @@ pub fn BooksTable(
                                             }
                                         }
                                         td {
-                                            div { style: "width: 28px; height: 40px; border-radius: 4px; overflow: hidden; background: #181b2c; display: flex; align-items: center; justify-content: center;",
+                                            div { class: "row w-28 h-40 rounded-sm overflow-hidden bg-surface-raised justify-center",
                                                 if let Some(src) = cover_src {
                                                     img {
                                                         src: "{src}",
-                                                        style: "width: 100%; height: 100%; object-fit: cover;",
+                                                        class: "cover-fill",
                                                     }
                                                 } else {
-                                                    span { style: "font-size: 13px;", "📘" }
+                                                    span { class: "fs-md", "📘" }
                                                 }
                                             }
                                         }
-                                        td { style: "font-weight: 600;", "{b.title}" }
-                                        if *show_author.read() { td { style: "color: var(--text-secondary);", "{b.author}" } }
-                                        if *show_series.read() { td { style: "color: var(--text-muted);", "{series_label}" } }
+                                        td { class: "font-semibold", "{b.title}" }
+                                        if *show_author.read() { td { class: "text-secondary", "{b.author}" } }
+                                        if *show_series.read() { td { class: "muted", "{series_label}" } }
                                         if *show_formats.read() {
                                             td {
                                                 span { class: "format-pill", "{fmts_label}" }
                                             }
                                         }
                                         if *show_tags.read() {
-                                            td { style: "color: var(--text-muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{tags_label}" }
+                                            td { class: "muted max-w-180 overflow-hidden text-ellipsis nowrap", "{tags_label}" }
                                         }
                                         if *show_progress.read() {
                                             td {
-                                                div { style: "display: flex; align-items: center; gap: 6px;",
-                                                    div { style: "flex: 1; height: 5px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden;",
-                                                        div { style: "width: {b.progress_percent}%; height: 100%; background: var(--accent-primary);" }
+                                                div { class: "row gap-6",
+                                                    div { class: "flex-1 h-5 bg-white-8 rounded-pill overflow-hidden",
+                                                        div { class: "h-full bg-accent", style: "width: {b.progress_percent}%;" }
                                                     }
-                                                    span { style: "font-size: 11px; color: var(--text-muted);", "{b.progress_percent}%" }
+                                                    span { class: "fs-xs muted", "{b.progress_percent}%" }
                                                 }
                                             }
                                         }
                                         td {
-                                            style: "text-align: right;",
+                                            class: "text-right",
                                             onclick: move |e| e.stop_propagation(),
-                                            div { style: "display: inline-flex; gap: 6px;",
+                                            div { class: "inline-flex gap-6",
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 4px 8px; font-size: 11px;",
+                                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                                     title: translate(locale, "table.read_short"),
                                                     onclick: move |_| on_read.call(b_read.clone()),
                                                     "📖"
                                                 }
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 4px 8px; font-size: 11px;",
+                                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                                     title: translate(locale, "table.details_short"),
                                                     onclick: move |_| on_select.call(b_detail.clone()),
                                                     "ℹ️"
                                                 }
                                                 if let Some(dl_cb) = on_download {
                                                     button {
-                                                        class: "btn btn-secondary",
-                                                        style: "padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center;",
+                                                        class: "btn btn-secondary fs-xs inline-flex items-center py-4 px-8",
                                                         title: translate(locale, "common.download"),
                                                         onclick: move |_| dl_cb.call(b_dl.clone()),
                                                         crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
@@ -361,10 +355,9 @@ pub fn BooksTable(
                 }
                 if cur_visible < total_books {
                     div {
-                        style: "display: flex; justify-content: center; padding: 14px 0;",
+                        class: "flex justify-center py-14 px-0",
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px;",
+                            class: "btn btn-secondary fs-sm",
                             onclick: move |_| {
                                 let cur = *visible_table_count.peek();
                                 visible_table_count.set((cur + 100).min(total_books));

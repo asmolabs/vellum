@@ -31,38 +31,38 @@ pub fn AudioMiniPlayer(
 
     rsx! {
         div {
-            style: "position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: min(720px, 94vw); background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(14px); border: 1px solid rgba(99, 102, 241, 0.45); border-radius: 14px; padding: 10px 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); z-index: 60; display: flex; align-items: center; gap: 12px;",
+            class: "row fixed bottom-14 left-50pct translate-x-center w-min-720-94vw bg-navy-96 backdrop-blur border-indigo-45 rounded-2xl shadow-18-48-60 z-60 gap-12 py-10 px-14",
 
             // Cover
             div {
-                style: "width: 42px; height: 42px; border-radius: 8px; overflow: hidden; background: #1e1b4b; flex-shrink: 0; cursor: pointer;",
+                class: "w-42 h-42 rounded-lg overflow-hidden bg-surface-indigo shrink-0 pointer",
                 onclick: {
                     let b = book.clone();
                     move |_| on_open_reader.call(b.clone())
                 },
                 if let Some(src) = cover_src {
-                    img { src: "{src}", style: "width: 100%; height: 100%; object-fit: cover;" }
+                    img { src: "{src}", class: "cover-fill" }
                 } else {
-                    div { style: "width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #a5b4fc;",
+                    div { class: "row w-full h-full justify-center text-indigo-fg-soft",
                         LucideIcon { kind: IconKind::Headphones, size: 18 }
                     }
                 }
             }
 
             // Title & Author
-            div { style: "flex: 1; min-width: 0;",
-                div { style: "font-size: 13px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+            div { class: "flex-1 min-w-0",
+                div { class: "fs-md font-bold text-text-light nowrap overflow-hidden text-ellipsis",
                     "{book.title}"
                 }
-                div { style: "font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+                div { class: "fs-xs text-slate-fg nowrap overflow-hidden text-ellipsis",
                     "{book.author}"
                 }
             }
 
             // Controls: Play/Pause + Speed + Sleep Timer
-            div { style: "display: flex; align-items: center; gap: 8px;",
+            div { class: "row gap-8",
                 button {
-                    style: "width: 34px; height: 34px; border-radius: 999px; background: #6366f1; color: #fff; border: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;",
+                    class: "w-34 h-34 rounded-pill bg-indigo text-white border-0 inline-flex items-center justify-center pointer",
                     onclick: move |_| {
                         let next = !*is_playing.read();
                         is_playing.set(next);
@@ -83,7 +83,7 @@ pub fn AudioMiniPlayer(
                 // Speed cycle
                 button {
                     title: translate(locale, "audio.speed"),
-                    style: "padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.12); font-size: 11px; font-weight: 700; cursor: pointer;",
+                    class: "rounded-md bg-white-7 text-slate-fg-light border-white-12 fs-xs font-bold pointer py-4 px-8",
                     onclick: move |_| {
                         let next = match *speed.read() {
                             s if s < 1.1 => 1.25,
@@ -103,10 +103,10 @@ pub fn AudioMiniPlayer(
                 // Sleep timer cycle
                 button {
                     title: translate(locale, "audio.sleep_timer"),
-                    style: if *sleep_minutes.read() > 0 {
-                        "padding: 4px 8px; border-radius: 6px; background: rgba(99, 102, 241, 0.25); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.45); font-size: 11px; font-weight: 600; cursor: pointer;"
+                    class: if *sleep_minutes.read() > 0 {
+                        "rounded-md bg-indigo-25 text-indigo-fg-light border-indigo-45 fs-xs font-semibold pointer py-4 px-8"
                     } else {
-                        "padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.07); color: #94a3b8; border: 1px solid rgba(255,255,255,0.12); font-size: 11px; cursor: pointer;"
+                        "rounded-md bg-white-7 text-slate-fg border-white-12 fs-xs pointer py-4 px-8"
                     },
                     onclick: move |_| {
                         let next = match *sleep_minutes.read() {
@@ -129,13 +129,13 @@ pub fn AudioMiniPlayer(
                         id: "vellum-mini-audio",
                         src: "{src}",
                         autoplay: true,
-                        style: "display: none;",
+                        class: "hidden",
                     }
                 }
 
                 button {
                     title: translate(locale, "audio.close_player"),
-                    style: "background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 4px;",
+                    class: "bg-none border-0 text-slate-fg pointer fs-base p-4",
                     onclick: move |_| on_close.call(()),
                     "✕"
                 }

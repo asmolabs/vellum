@@ -42,14 +42,13 @@ pub fn TranslateModal(
             },
 
             div {
-                class: "drawer-panel",
-                style: "width: 580px; max-height: 90vh; overflow-y: auto;",
+                class: "drawer-panel w-580 max-h-90vh overflow-y-auto",
                 onclick: move |e| e.stop_propagation(),
 
                 div { class: "drawer-header",
-                    div { style: "display: flex; flex-direction: column;",
-                        span { style: "font-weight: 700; font-size: 16px;", {translate(locale, "translate.title")} }
-                        span { style: "font-size: 11px; color: var(--text-muted);", "{book_title}" }
+                    div { class: "stack",
+                        span { class: "font-bold fs-lg", {translate(locale, "translate.title")} }
+                        span { class: "fs-xs muted", "{book_title}" }
                     }
                     if !is_translating {
                         button {
@@ -60,17 +59,17 @@ pub fn TranslateModal(
                     }
                 }
 
-                div { style: "display: flex; flex-direction: column; gap: 16px; padding: 4px 0;",
+                div { class: "stack gap-16 py-4 px-0",
                     // Info Banner
-                    div { style: "background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 8px; padding: 12px 14px; font-size: 12px; line-height: 1.5; color: var(--text-secondary);",
+                    div { class: "bg-indigo-8 border-indigo-25 rounded-lg fs-sm leading-1-5 text-secondary py-12 px-14",
                         {translate(locale, "translate.banner")}
                     }
 
                     // 1. Langue cible
-                    div { style: "display: flex; flex-direction: column; gap: 6px;",
-                        label { style: "font-size: 12px; font-weight: 600; color: var(--text-muted);", {translate(locale, "translate.target_lang")} }
+                    div { class: "stack gap-6",
+                        label { class: "fs-sm font-semibold muted", {translate(locale, "translate.target_lang")} }
                         select {
-                            style: "padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                            class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                             value: "{target_lang}",
                             disabled: is_translating,
                             onchange: move |e| target_lang.set(e.value()),
@@ -85,10 +84,10 @@ pub fn TranslateModal(
                     }
 
                     // 2. Fournisseur d'IA
-                    div { style: "display: flex; flex-direction: column; gap: 6px;",
-                        label { style: "font-size: 12px; font-weight: 600; color: var(--text-muted);", {translate(locale, "translate.provider")} }
+                    div { class: "stack gap-6",
+                        label { class: "fs-sm font-semibold muted", {translate(locale, "translate.provider")} }
                         select {
-                            style: "padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                            class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                             value: "{provider}",
                             disabled: is_translating,
                             onchange: move |e| {
@@ -109,20 +108,20 @@ pub fn TranslateModal(
                     }
 
                     // 3. Modèle et Endpoint
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 12px;",
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            label { style: "font-size: 12px; font-weight: 600; color: var(--text-muted);", {translate(locale, "translate.model")} }
+                    div { class: "grid cols-2 gap-12",
+                        div { class: "stack gap-6",
+                            label { class: "fs-sm font-semibold muted", {translate(locale, "translate.model")} }
                             input {
-                                style: "padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                                class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                                 value: "{model}",
                                 disabled: is_translating,
                                 oninput: move |e| model.set(e.value()),
                             }
                         }
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            label { style: "font-size: 12px; font-weight: 600; color: var(--text-muted);", {translate(locale, "translate.api_url")} }
+                        div { class: "stack gap-6",
+                            label { class: "fs-sm font-semibold muted", {translate(locale, "translate.api_url")} }
                             input {
-                                style: "padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                                class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                                 value: "{custom_url}",
                                 disabled: is_translating,
                                 oninput: move |e| custom_url.set(e.value()),
@@ -132,10 +131,10 @@ pub fn TranslateModal(
 
                     // Clé API si OpenAI
                     if is_openai || !is_ollama {
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            label { style: "font-size: 12px; font-weight: 600; color: var(--text-muted);", {translate(locale, "translate.api_key")} }
+                        div { class: "stack gap-6",
+                            label { class: "fs-sm font-semibold muted", {translate(locale, "translate.api_key")} }
                             input {
-                                style: "padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                                class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                                 type: "password",
                                 placeholder: "sk-...",
                                 value: "{api_key}",
@@ -146,7 +145,7 @@ pub fn TranslateModal(
                     }
 
                     // 4. Mode bilingue
-                    div { style: "display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 8px; cursor: pointer;",
+                    div { class: "row gap-10 bg-white-3 border-subtle rounded-lg pointer py-10 px-12",
                         onclick: move |_| {
                             if !is_translating {
                                 let cur = *bilingual_mode.read();
@@ -157,19 +156,19 @@ pub fn TranslateModal(
                             type: "checkbox",
                             checked: *bilingual_mode.read(),
                             disabled: is_translating,
-                            style: "cursor: pointer;",
+                            class: "pointer",
                         }
-                        div { style: "display: flex; flex-direction: column;",
-                            span { style: "font-size: 13px; font-weight: 500;", {translate(locale, "translate.bilingual_title")} }
-                            span { style: "font-size: 11px; color: var(--text-muted);", {translate(locale, "translate.bilingual_desc")} }
+                        div { class: "stack",
+                            span { class: "fs-md font-medium", {translate(locale, "translate.bilingual_title")} }
+                            span { class: "fs-xs muted", {translate(locale, "translate.bilingual_desc")} }
                         }
                     }
 
                     // Statut de traduction
                     if is_translating {
-                        div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(99, 102, 241, 0.1); border: 1px solid var(--accent-primary); border-radius: 8px; align-items: center;",
-                            div { style: "font-size: 13px; font-weight: 600; color: var(--accent-primary);", {translate(locale, "translate.in_progress")} }
-                            div { style: "font-size: 11px; color: var(--text-secondary); text-align: center;",
+                        div { class: "stack gap-8 bg-indigo-10 border-accent rounded-lg items-center p-14",
+                            div { class: "fs-md font-semibold text-accent", {translate(locale, "translate.in_progress")} }
+                            div { class: "fs-xs text-secondary text-center",
                                 {translate(locale, "translate.in_progress_desc")}
                             }
                         }
@@ -177,7 +176,7 @@ pub fn TranslateModal(
                 }
 
                 // Actions Footer
-                div { style: "margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; gap: 10px;",
+                div { class: "border-t-subtle flex justify-end gap-10 pt-16 mt-24",
                     if !is_translating {
                         button {
                             class: "btn btn-secondary",
@@ -204,7 +203,7 @@ pub fn TranslateModal(
                             {translate(locale, "translate.start")}
                         }
                     } else {
-                        span { style: "font-size: 12px; color: var(--text-muted); align-self: center;", {translate(locale, "translate.bg_running")} }
+                        span { class: "fs-sm muted self-center", {translate(locale, "translate.bg_running")} }
                     }
                 }
             }

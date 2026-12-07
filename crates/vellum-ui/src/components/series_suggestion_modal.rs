@@ -99,17 +99,16 @@ pub fn SeriesSuggestionModal(
             class: "modal-backdrop",
             onclick: move |_| on_close.call(()),
             div {
-                class: "modal-content",
-                style: "max-width: 600px; width: 94vw; max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 22px;",
+                class: "modal-content stack max-w-600 w-94vw max-h-88vh overflow-y-auto gap-14 p-22",
                 onclick: move |e| e.stop_propagation(),
 
                 // Header
-                div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;",
+                div { class: "flex justify-between items-start gap-12",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary);",
+                        h2 { class: "fs-xl font-bold text-primary m-0",
                             "📚 {translate(locale, \"series_suggest.title\")}"
                         }
-                        p { style: "margin: 4px 0 0; font-size: 13px; color: var(--text-muted); line-height: 1.4;",
+                        p { class: "fs-md muted leading-1-4 mx-0 mt-4 mb-0",
                             "{translate(locale, subtitle_key)}"
                         }
                     }
@@ -121,25 +120,25 @@ pub fn SeriesSuggestionModal(
                 }
 
                 // Imported book info
-                div { style: "padding: 10px 12px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 3px;",
-                    span { style: "font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;",
+                div { class: "stack rounded-lg bg-card border-subtle gap-3 py-10 px-12",
+                    span { class: "fs-xs font-semibold muted uppercase tracking-04px",
                         "{translate(locale, \"series_suggest.book_label\")}"
                     }
-                    span { style: "font-size: 14px; font-weight: 600; color: var(--text-primary);",
+                    span { class: "fs-base font-semibold text-primary",
                         "{cur.original_title}"
                     }
-                    span { style: "font-size: 12px; color: var(--text-secondary);",
+                    span { class: "fs-sm text-secondary",
                         "{cur.author}"
                     }
                 }
 
                 // Multiple choices pills
                 if cur.choices.len() > 1 {
-                    div { style: "display: flex; flex-direction: column; gap: 6px;",
-                        span { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);",
+                    div { class: "stack gap-6",
+                        span { class: "fs-sm font-semibold text-secondary",
                             "{translate_fmt(locale, \"series_suggest.choices_label\", &[(\"count\", &cur.choices.len().to_string())])}"
                         }
-                        div { style: "display: flex; flex-wrap: wrap; gap: 6px;",
+                        div { class: "flex flex-wrap gap-6",
                             for (idx, choice) in cur.choices.iter().enumerate() {
                                 {
                                     let is_selected = *selected_choice_idx.read() == idx;
@@ -163,10 +162,10 @@ pub fn SeriesSuggestionModal(
                                     rsx! {
                                         button {
                                             key: "{idx}-{choice.series}",
-                                            style: if is_selected {
-                                                "padding: 6px 10px; border-radius: 8px; border: 1px solid var(--accent-primary); background: var(--accent-glow); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer;"
+                                            class: if is_selected {
+                                                "rounded-lg border-accent bg-accent-glow text-primary fs-sm font-semibold pointer py-6 px-10"
                                             } else {
-                                                "padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-secondary); font-size: 12px; cursor: pointer;"
+                                                "rounded-lg border-subtle bg-card text-secondary fs-sm pointer py-6 px-10"
                                             },
                                             onclick: move |_| {
                                                 selected_choice_idx.set(idx);
@@ -201,9 +200,9 @@ pub fn SeriesSuggestionModal(
                 }
 
                 // Series & Volume inputs
-                div { style: "display: flex; gap: 10px; align-items: flex-end;",
-                    div { style: "flex: 1; display: flex; flex-direction: column; gap: 5px;",
-                        label { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);",
+                div { class: "flex gap-10 items-end",
+                    div { class: "stack flex-1 gap-5",
+                        label { class: "fs-sm font-semibold text-secondary",
                             "{translate(locale, \"series_suggest.series_label\")}"
                         }
                         input {
@@ -212,8 +211,8 @@ pub fn SeriesSuggestionModal(
                             oninput: move |e| series_input.set(e.value()),
                         }
                     }
-                    div { style: "width: 100px; display: flex; flex-direction: column; gap: 5px;",
-                        label { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);",
+                    div { class: "stack w-100 gap-5",
+                        label { class: "fs-sm font-semibold text-secondary",
                             "{translate(locale, \"series_suggest.index_label\")}"
                         }
                         input {
@@ -228,8 +227,7 @@ pub fn SeriesSuggestionModal(
                 // Quick pick from existing library series
                 if !cur.existing_series.is_empty() {
                     select {
-                        class: "input",
-                        style: "font-size: 12px;",
+                        class: "input fs-sm",
                         value: "",
                         onchange: move |e| {
                             let val = e.value();
@@ -245,8 +243,8 @@ pub fn SeriesSuggestionModal(
                 }
 
                 // Optional title rename section
-                div { style: "padding: 12px; border-radius: 8px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.28); display: flex; flex-direction: column; gap: 8px;",
-                    label { style: "display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-primary);",
+                div { class: "stack rounded-lg bg-indigo-8 border-indigo-28 gap-8 p-12",
+                    label { class: "row gap-8 pointer fs-md font-semibold text-primary",
                         input {
                             r#type: "checkbox",
                             checked: *rename_checked.read(),
@@ -255,12 +253,12 @@ pub fn SeriesSuggestionModal(
                         span { "{translate(locale, \"series_suggest.rename_toggle\")}" }
                     }
                     if *rename_checked.read() || has_clean_title_option && *rename_checked.read() {
-                        div { style: "display: flex; flex-direction: column; gap: 5px; padding-left: 2px;",
-                            div { style: "font-size: 11px; color: var(--text-muted);",
+                        div { class: "stack gap-5 pl-2",
+                            div { class: "fs-xs muted",
                                 "{translate(locale, \"series_suggest.before_label\")} "
-                                span { style: "text-decoration: line-through;", "{cur.original_title}" }
+                                span { class: "line-through", "{cur.original_title}" }
                             }
-                            label { style: "font-size: 11px; font-weight: 600; color: var(--text-secondary);",
+                            label { class: "fs-xs font-semibold text-secondary",
                                 "{translate(locale, \"series_suggest.after_label\")}"
                             }
                             input {
@@ -273,9 +271,9 @@ pub fn SeriesSuggestionModal(
                 }
 
                 // Collapsible custom title rules editor
-                div { style: "border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden;",
+                div { class: "border-subtle rounded-lg overflow-hidden",
                     button {
-                        style: "width: 100%; padding: 8px 12px; background: var(--bg-card); border: none; color: var(--text-secondary); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; display: flex; justify-content: space-between; align-items: center;",
+                        class: "row w-full bg-card border-0 text-secondary fs-sm font-semibold text-left pointer justify-between py-8 px-12",
                         onclick: move |_| {
                             let next = !*rules_open.read();
                             rules_open.set(next);
@@ -286,39 +284,35 @@ pub fn SeriesSuggestionModal(
                         span { if *rules_open.read() { "▲" } else { "▼" } }
                     }
                     if *rules_open.read() {
-                        div { style: "padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: rgba(0,0,0,0.15);",
-                            p { style: "margin: 0; font-size: 11px; color: var(--text-muted); line-height: 1.4;",
+                        div { class: "stack gap-8 bg-black-15 py-10 px-12",
+                            p { class: "fs-xs muted leading-1-4 m-0",
                                 "{translate(locale, \"series_suggest.rules_hint\")}"
                             }
                             if let Some(ref err) = *rule_error.read() {
-                                div { style: "font-size: 11px; color: #f87171;", "{err}" }
+                                div { class: "fs-xs text-danger-fg", "{err}" }
                             }
-                            div { style: "display: flex; flex-direction: column; gap: 6px;",
+                            div { class: "stack gap-6",
                                 input {
-                                    class: "input",
-                                    style: "font-size: 11px;",
+                                    class: "input fs-xs",
                                     placeholder: translate(locale, "series_suggest.rule_name_ph"),
                                     value: "{rule_name}",
                                     oninput: move |e| rule_name.set(e.value()),
                                 }
                                 input {
-                                    class: "input",
-                                    style: "font-size: 11px; font-family: monospace;",
+                                    class: "input fs-xs font-mono",
                                     placeholder: translate(locale, "series_suggest.rule_pattern_ph"),
                                     value: "{rule_pattern}",
                                     oninput: move |e| rule_pattern.set(e.value()),
                                 }
-                                div { style: "display: flex; gap: 6px;",
+                                div { class: "flex gap-6",
                                     input {
-                                        class: "input",
-                                        style: "flex: 1; font-size: 11px; font-family: monospace;",
+                                        class: "input flex-1 fs-xs font-mono",
                                         placeholder: translate(locale, "series_suggest.rule_tpl_ph"),
                                         value: "{rule_template}",
                                         oninput: move |e| rule_template.set(e.value()),
                                     }
                                     button {
-                                        class: "btn btn-secondary",
-                                        style: "font-size: 11px; padding: 5px 10px;",
+                                        class: "btn btn-secondary fs-xs py-5 px-10",
                                         onclick: {
                                             let bs = book_service.clone();
                                             let mut reeval = reevaluate_for_book.clone();
@@ -350,11 +344,11 @@ pub fn SeriesSuggestionModal(
                                 }
                             }
                             if rules.read().is_empty() {
-                                div { style: "font-size: 11px; color: var(--text-muted);",
+                                div { class: "fs-xs muted",
                                     "{translate(locale, \"series_suggest.rule_empty\")}"
                                 }
                             } else {
-                                div { style: "display: flex; flex-direction: column; gap: 4px;",
+                                div { class: "stack gap-4",
                                     for r in rules.read().iter() {
                                         {
                                             let rid = r.id.clone();
@@ -363,14 +357,13 @@ pub fn SeriesSuggestionModal(
                                             rsx! {
                                                 div {
                                                     key: "{r.id}",
-                                                    style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; background: var(--bg-card); font-size: 11px;",
-                                                    div { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                                                    class: "row justify-between gap-8 rounded-md bg-card fs-xs py-4 px-8",
+                                                    div { class: "overflow-hidden text-ellipsis nowrap",
                                                         strong { "{r.name}" }
-                                                        span { style: "color: var(--text-muted); margin-left: 6px; font-family: monospace;", "{r.pattern} → {r.title_template}" }
+                                                        span { class: "muted font-mono ml-6", "{r.pattern} → {r.title_template}" }
                                                     }
                                                     button {
-                                                        class: "btn btn-icon",
-                                                        style: "font-size: 11px; padding: 2px 6px;",
+                                                        class: "btn btn-icon fs-xs py-2 px-6",
                                                         onclick: move |_| {
                                                             let next: Vec<TitleSeriesRule> = rules
                                                                 .read()
@@ -396,7 +389,7 @@ pub fn SeriesSuggestionModal(
                 }
 
                 // Footer actions
-                div { style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 2px;",
+                div { class: "flex justify-end gap-10 mt-2",
                     button {
                         class: "btn btn-secondary",
                         onclick: move |_| on_close.call(()),

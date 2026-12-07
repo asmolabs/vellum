@@ -72,17 +72,16 @@ pub fn NewsRecipesModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: 780px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column;",
+                class: "drawer-panel stack w-780 max-w-95vw max-h-90vh",
                 onclick: move |evt| evt.stop_propagation(),
 
                 // Header
-                div { class: "drawer-header", style: "border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 12px;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "font-size: 24px;", "📰" }
+                div { class: "drawer-header border-b-line pb-12 mb-12",
+                    div { class: "row gap-10",
+                        span { class: "fs-3xl", "📰" }
                         div {
-                            h3 { style: "font-size: 16px; font-weight: 700; margin: 0;", {translate(locale, "news.title")} }
-                            p { style: "font-size: 12px; color: var(--text-secondary); margin: 0;", {translate(locale, "news.subtitle")} }
+                            h3 { class: "fs-lg font-bold m-0", {translate(locale, "news.title")} }
+                            p { class: "fs-sm text-secondary m-0", {translate(locale, "news.subtitle")} }
                         }
                     }
                     button {
@@ -95,21 +94,21 @@ pub fn NewsRecipesModal(
                 // Notification Banner
                 if let Some((msg, is_success)) = notification.read().as_ref() {
                     div {
-                        style: if *is_success {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);"
+                        class: if *is_success {
+                            "rounded-md fs-md bg-success-15 text-success-fg border-success-30 py-10 px-14 mb-12"
                         } else {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);"
+                            "rounded-md fs-md bg-danger-15 text-danger-fg border-danger-30 py-10 px-14 mb-12"
                         },
                         "{msg}"
                     }
                 }
 
                 // Content Layout: Left Recipe List, Right Recipe Details
-                div { style: "display: flex; gap: 16px; flex: 1; overflow: hidden; min-height: 380px;",
+                div { class: "flex gap-16 flex-1 overflow-hidden min-h-380",
                     // Left Column: Recipe Selector & Add
-                    div { style: "width: 240px; border-right: 1px solid var(--border-color); padding-right: 12px; display: flex; flex-direction: column; gap: 8px;",
-                        div { style: "font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;", {translate(locale, "news.available")} }
-                        div { style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;",
+                    div { class: "stack w-240 border-r-line gap-8 pr-12",
+                        div { class: "fs-xs font-bold text-secondary uppercase", {translate(locale, "news.available")} }
+                        div { class: "stack flex-1 overflow-y-auto gap-6",
                             for recipe in recipes.read().iter() {
                                 {
                                     let r_id = recipe.id.clone();
@@ -118,14 +117,14 @@ pub fn NewsRecipesModal(
                                     let title = recipe.title.clone();
                                     rsx! {
                                         div {
-                                            style: if is_active {
-                                                "padding: 10px 12px; border-radius: 8px; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); color: #818cf8; font-weight: 600; cursor: pointer;"
+                                            class: if is_active {
+                                                "rounded-lg bg-indigo-15 border-indigo-30 text-indigo-fg font-semibold pointer py-10 px-12"
                                             } else {
-                                                "padding: 10px 12px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-primary); cursor: pointer;"
+                                                "rounded-lg bg-card border-line text-primary pointer py-10 px-12"
                                             },
                                             onclick: move |_| selected_recipe_id.set(r_id.clone()),
-                                            div { style: "font-size: 13px;", "{title}" }
-                                            div { style: "font-size: 11px; color: var(--text-secondary); font-weight: 400; margin-top: 2px;",
+                                            div { class: "fs-md", "{title}" }
+                                            div { class: "fs-xs text-secondary font-normal mt-2",
                                                 {translate_fmt(locale, "news.feeds_count", &[("count", &feed_count)])}
                                             }
                                         }
@@ -136,8 +135,7 @@ pub fn NewsRecipesModal(
 
                         // Add new recipe button
                         button {
-                            class: "btn btn-secondary",
-                            style: "width: 100%; font-size: 12px; padding: 7px; margin-top: auto;",
+                            class: "btn btn-secondary w-full fs-sm p-7 mt-auto",
                             onclick: {
                                 let mut r_sig = recipes;
                                 let ns = ns.clone();
@@ -156,14 +154,13 @@ pub fn NewsRecipesModal(
                     }
 
                     // Right Column: Recipe Settings and Feeds
-                    div { style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-left: 4px;",
+                    div { class: "stack flex-1 overflow-y-auto gap-14 pl-4",
                         if let Some(recipe) = current_recipe {
                             // Recipe title & Action header
-                            div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;",
-                                div { style: "flex: 1;",
+                            div { class: "flex justify-between items-start gap-12",
+                                div { class: "flex-1",
                                     input {
-                                        class: "drawer-input",
-                                        style: "font-size: 16px; font-weight: 700; width: 100%; padding: 6px 10px;",
+                                        class: "drawer-input fs-lg font-bold w-full py-6 px-10",
                                         value: "{recipe.title}",
                                         oninput: {
                                             let r_id = recipe.id.clone();
@@ -180,14 +177,13 @@ pub fn NewsRecipesModal(
                                         },
                                     }
                                     if let Some(desc) = &recipe.description {
-                                        p { style: "font-size: 12px; color: var(--text-secondary); margin-top: 4px;", "{desc}" }
+                                        p { class: "fs-sm text-secondary mt-4", "{desc}" }
                                     }
                                 }
 
                                 // Compile button
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "font-size: 13px; padding: 8px 16px; font-weight: 600; white-space: nowrap;",
+                                    class: "btn btn-primary fs-md font-semibold nowrap py-8 px-16",
                                     disabled: *is_generating.read() || recipe.feeds.is_empty(),
                                     onclick: {
                                         let r_id = recipe.id.clone();
@@ -199,8 +195,8 @@ pub fn NewsRecipesModal(
                             }
 
                             // Feeds List
-                            div { style: "display: flex; flex-direction: column; gap: 8px; margin-top: 6px;",
-                                div { style: "font-size: 12px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;",
+                            div { class: "stack gap-8 mt-6",
+                                div { class: "fs-sm font-bold text-secondary uppercase",
                                     {
                                         let f_len = recipe.feeds.len().to_string();
                                         translate_fmt(locale, "news.included_feeds", &[("count", &f_len)])
@@ -217,16 +213,15 @@ pub fn NewsRecipesModal(
                                         rsx! {
                                             div {
                                                 key: "{feed_idx}",
-                                                style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 6px;",
-                                                div { style: "flex: 1; overflow: hidden;",
-                                                    div { style: "font-size: 13px; font-weight: 600;", "{feed_name}" }
-                                                    div { style: "font-size: 11px; font-family: monospace; color: var(--text-secondary); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;",
+                                                class: "row justify-between gap-8 bg-card border-line rounded-md py-8 px-12",
+                                                div { class: "flex-1 overflow-hidden",
+                                                    div { class: "fs-md font-semibold", "{feed_name}" }
+                                                    div { class: "fs-xs font-mono text-secondary text-ellipsis overflow-hidden nowrap",
                                                         "{feed_url}"
                                                     }
                                                 }
                                                 button {
-                                                    class: "btn btn-icon",
-                                                    style: "width: 28px; height: 28px; color: #f87171;",
+                                                    class: "btn btn-icon w-28 h-28 text-danger-fg",
                                                     onclick: {
                                                         let r_id = r_id.clone();
                                                         let mut r_sig = recipes;
@@ -251,26 +246,23 @@ pub fn NewsRecipesModal(
                             }
 
                             // Form to add a feed to this recipe
-                            div { style: "padding: 12px; background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--border-color); border-radius: 8px; display: flex; flex-direction: column; gap: 8px;",
-                                div { style: "font-size: 12px; font-weight: 600;", {translate(locale, "news.add_feed_title")} }
-                                div { style: "display: flex; gap: 8px;",
+                            div { class: "stack bg-white-3 border-dashed-line rounded-lg gap-8 p-12",
+                                div { class: "fs-sm font-semibold", {translate(locale, "news.add_feed_title")} }
+                                div { class: "flex gap-8",
                                     input {
-                                        class: "drawer-input",
-                                        style: "width: 140px; font-size: 12px; padding: 6px 10px;",
+                                        class: "drawer-input w-140 fs-sm py-6 px-10",
                                         placeholder: translate(locale, "news.feed_name_ph"),
                                         value: "{new_feed_name}",
                                         oninput: move |e| new_feed_name.set(e.value()),
                                     }
                                     input {
-                                        class: "drawer-input",
-                                        style: "flex: 1; font-size: 12px; padding: 6px 10px;",
+                                        class: "drawer-input flex-1 fs-sm py-6 px-10",
                                         placeholder: "https://example.com/rss...",
                                         value: "{new_feed_url}",
                                         oninput: move |e| new_feed_url.set(e.value()),
                                     }
                                     button {
-                                        class: "btn btn-secondary",
-                                        style: "font-size: 12px; padding: 6px 12px; white-space: nowrap;",
+                                        class: "btn btn-secondary fs-sm nowrap py-6 px-12",
                                         disabled: new_feed_name.read().trim().is_empty() || new_feed_url.read().trim().is_empty(),
                                         onclick: {
                                             let r_id = recipe.id.clone();
@@ -300,13 +292,12 @@ pub fn NewsRecipesModal(
                             }
 
                             // Options (max articles, auto-send to Kindle)
-                            div { style: "display: flex; gap: 16px; align-items: center; padding-top: 10px; border-top: 1px solid var(--border-color);",
-                                div { style: "display: flex; align-items: center; gap: 8px;",
-                                    label { style: "font-size: 12px; color: var(--text-secondary);", {translate(locale, "news.max_articles")} }
+                            div { class: "row gap-16 border-t-line pt-10",
+                                div { class: "row gap-8",
+                                    label { class: "fs-sm text-secondary", {translate(locale, "news.max_articles")} }
                                     input {
-                                        class: "drawer-input",
+                                        class: "drawer-input w-70 fs-sm text-center py-4 px-8",
                                         r#type: "number",
-                                        style: "width: 70px; padding: 4px 8px; font-size: 12px; text-align: center;",
                                         value: "{recipe.max_articles_per_feed}",
                                         oninput: {
                                             let r_id = recipe.id.clone();
@@ -326,7 +317,7 @@ pub fn NewsRecipesModal(
                                     }
                                 }
 
-                                label { style: "display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;",
+                                label { class: "row gap-6 fs-sm pointer",
                                     input {
                                         r#type: "checkbox",
                                         checked: recipe.auto_send_kindle,
@@ -349,7 +340,7 @@ pub fn NewsRecipesModal(
                                 }
                             }
                         } else {
-                            div { style: "text-align: center; padding: 40px; color: var(--text-secondary);",
+                            div { class: "empty-state",
                                 {translate(locale, "news.select_hint")}
                             }
                         }

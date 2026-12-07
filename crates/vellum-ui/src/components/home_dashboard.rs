@@ -37,81 +37,81 @@ pub fn HomeDashboard(
 
     rsx! {
         div {
-            style: "display: flex; flex-direction: column; gap: 22px; padding: 12px 24px 32px; overflow-y: auto;",
+            class: "stack gap-22 overflow-y-auto px-24 pt-12 pb-32",
 
             div { class: "browse-title-row",
                 div {
                     div { class: "browse-eyebrow", "Vellum Hub" }
-                    div { style: "display: flex; align-items: center; gap: 10px;",
+                    div { class: "row gap-10",
                         span {
-                            style: "width: 30px; height: 30px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                            class: "icon-badge",
                             LucideIcon { kind: IconKind::LayoutDashboard, size: 16 }
                         }
-                        h2 { style: "font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0;", {translate(locale, "home.dashboard")} }
+                        h2 { class: "fs-2xl-plus font-bold tracking-tight m-0", {translate(locale, "home.dashboard")} }
                     }
                 }
             }
 
             // 1. Widgets KPI (cliquables pour filtrer directement)
             div {
-                style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;",
+                class: "grid cols-fit-160 gap-12",
                 div {
-                    style: "padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.15s;",
+                    class: "row rounded-xl bg-card border-subtle pointer justify-between transition-border p-16",
                     onclick: move |_| {
                         current_filter.set(FilterStatus::All);
                         selected_series.set(None);
                         view_mode.set(ViewMode::Grid);
                     },
                     div {
-                        div { style: "font-size: 11px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;", "{translate(locale, \"home.kpi_total\")}" }
-                        div { style: "font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 4px; font-variant-numeric: tabular-nums;", "{total_books}" }
+                        div { class: "eyebrow", "{translate(locale, \"home.kpi_total\")}" }
+                        div { class: "fs-3xl font-extrabold text-primary tabular-nums mt-4", "{total_books}" }
                     }
                     span {
-                        style: "width: 36px; height: 36px; border-radius: 10px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                        class: "w-36 h-36 rounded-card bg-accent-glow text-accent inline-flex items-center justify-center",
                         LucideIcon { kind: IconKind::Library, size: 18 }
                     }
                 }
                 div {
-                    style: "padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.15s;",
+                    class: "row rounded-xl bg-card border-subtle pointer justify-between transition-border p-16",
                     onclick: move |_| {
                         current_filter.set(FilterStatus::Reading);
                         selected_series.set(None);
                         view_mode.set(ViewMode::Grid);
                     },
                     div {
-                        div { style: "font-size: 11px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;", "{translate(locale, \"home.kpi_reading\")}" }
-                        div { style: "font-size: 24px; font-weight: 800; color: #38bdf8; margin-top: 4px; font-variant-numeric: tabular-nums;", "{in_progress}" }
+                        div { class: "eyebrow", "{translate(locale, \"home.kpi_reading\")}" }
+                        div { class: "fs-3xl font-extrabold text-sky-fg tabular-nums mt-4", "{in_progress}" }
                     }
                     span {
-                        style: "width: 36px; height: 36px; border-radius: 10px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; display: inline-flex; align-items: center; justify-content: center;",
+                        class: "w-36 h-36 rounded-card bg-sky-15 text-sky-fg inline-flex items-center justify-center",
                         LucideIcon { kind: IconKind::BookOpen, size: 18 }
                     }
                 }
                 div {
-                    style: "padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.15s;",
+                    class: "row rounded-xl bg-card border-subtle pointer justify-between transition-border p-16",
                     onclick: move |_| {
                         current_filter.set(FilterStatus::Finished);
                         selected_series.set(None);
                         view_mode.set(ViewMode::Grid);
                     },
                     div {
-                        div { style: "font-size: 11px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;", "{translate(locale, \"home.kpi_finished\")}" }
-                        div { style: "font-size: 24px; font-weight: 800; color: var(--success); margin-top: 4px; font-variant-numeric: tabular-nums;", "{finished}" }
+                        div { class: "eyebrow", "{translate(locale, \"home.kpi_finished\")}" }
+                        div { class: "fs-3xl font-extrabold text-success tabular-nums mt-4", "{finished}" }
                     }
                     span {
-                        style: "width: 36px; height: 36px; border-radius: 10px; background: rgba(16, 185, 129, 0.15); color: var(--success); display: inline-flex; align-items: center; justify-content: center;",
+                        class: "w-36 h-36 rounded-card bg-success-15 text-success inline-flex items-center justify-center",
                         LucideIcon { kind: IconKind::CheckCircle, size: 18 }
                     }
                 }
                 div {
-                    style: "padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; display: flex; align-items: center; justify-content: space-between;",
+                    class: "row rounded-xl bg-card border-subtle pointer justify-between p-16",
                     onclick: move |_| view_mode.set(ViewMode::Series),
                     div {
-                        div { style: "font-size: 11px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;", "{translate(locale, \"home.kpi_series\")}" }
-                        div { style: "font-size: 24px; font-weight: 800; color: #a78bfa; margin-top: 4px; font-variant-numeric: tabular-nums;", "{series_count}" }
+                        div { class: "eyebrow", "{translate(locale, \"home.kpi_series\")}" }
+                        div { class: "fs-3xl font-extrabold text-violet-fg tabular-nums mt-4", "{series_count}" }
                     }
                     span {
-                        style: "width: 36px; height: 36px; border-radius: 10px; background: rgba(167, 139, 250, 0.15); color: #a78bfa; display: inline-flex; align-items: center; justify-content: center;",
+                        class: "w-36 h-36 rounded-card bg-violet-15 text-violet-fg inline-flex items-center justify-center",
                         LucideIcon { kind: IconKind::Layers, size: 18 }
                     }
                 }
@@ -119,9 +119,9 @@ pub fn HomeDashboard(
 
             // 2. Reprendre la lecture (étagère horizontale avec couvertures et barres de progression)
             if !continue_reading.is_empty() {
-                section { style: "display: flex; flex-direction: column; gap: 10px;",
-                    h3 { style: "font-size: 14px; font-weight: 700; margin: 0; color: var(--text-primary);", "{translate(locale, \"library.continue_reading\")}" }
-                    div { style: "display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px;",
+                section { class: "stack gap-10",
+                    h3 { class: "fs-base font-bold text-primary m-0", "{translate(locale, \"library.continue_reading\")}" }
+                    div { class: "flex gap-14 overflow-x-auto pb-6",
                         for b in continue_reading {
                             {
                                 let b_read = b.clone();
@@ -131,27 +131,26 @@ pub fn HomeDashboard(
                                 rsx! {
                                     div {
                                         key: "home-cont-{b.id}",
-                                        style: "min-width: 246px; max-width: 246px; display: flex; gap: 12px; padding: 10px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); align-items: center;",
+                                        class: "row min-w-246 max-w-246 gap-12 rounded-xl bg-card border-subtle p-10",
                                         div {
-                                            style: "width: 54px; height: 80px; border-radius: 6px; overflow: hidden; background: var(--bg-surface); border: 1px solid var(--border-subtle); flex-shrink: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;",
+                                            class: "row w-54 h-80 rounded-md overflow-hidden bg-surface border-subtle shrink-0 pointer justify-center",
                                             onclick: move |_| on_select.call(b_sel.clone()),
                                             if let Some(src) = cover_src {
-                                                img { src: "{src}", style: "width: 100%; height: 100%; object-fit: cover;" }
+                                                img { src: "{src}", class: "cover-fill" }
                                             } else {
                                                 LucideIcon { kind: IconKind::BookOpen, size: 20 }
                                             }
                                         }
-                                        div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;",
-                                            div { style: "font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{b.title}" }
-                                            div { style: "font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{b.author}" }
-                                            div { style: "height: 4px; background: var(--border-subtle); border-radius: 4px; overflow: hidden;",
-                                                div { style: "width: {pct}%; height: 100%; background: var(--accent-primary);" }
+                                        div { class: "stack flex-1 min-w-0 gap-6",
+                                            div { class: "fs-md font-semibold text-primary nowrap overflow-hidden text-ellipsis", "{b.title}" }
+                                            div { class: "fs-xs muted nowrap overflow-hidden text-ellipsis", "{b.author}" }
+                                            div { class: "h-4 bg-subtle rounded-sm overflow-hidden",
+                                                div { class: "h-full bg-accent", style: "width: {pct}%;" }
                                             }
-                                            div { style: "display: flex; justify-content: space-between; align-items: center;",
-                                                span { style: "font-size: 11px; font-weight: 600; color: var(--accent-primary);", "{pct}%" }
+                                            div { class: "row justify-between",
+                                                span { class: "fs-xs font-semibold text-accent", "{pct}%" }
                                                 button {
-                                                    class: "btn btn-primary",
-                                                    style: "font-size: 11px; padding: 3px 10px;",
+                                                    class: "btn btn-primary fs-xs py-3 px-10",
                                                     onclick: move |_| on_read.call(b_read.clone()),
                                                     "{translate(locale, \"home.resume_btn\")}"
                                                 }
@@ -167,23 +166,22 @@ pub fn HomeDashboard(
 
             // 3. Étagères par Sagas / Séries
             if !series_list.is_empty() {
-                section { style: "display: flex; flex-direction: column; gap: 10px;",
-                    h3 { style: "font-size: 14px; font-weight: 700; margin: 0;", "{translate(locale, \"home.shelves_series\")}" }
-                    div { style: "display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px;",
+                section { class: "stack gap-10",
+                    h3 { class: "fs-base font-bold m-0", "{translate(locale, \"home.shelves_series\")}" }
+                    div { class: "flex gap-10 overflow-x-auto pb-4",
                         for (series_name, count) in series_list.into_iter().take(12) {
                             {
                                 let s_name = series_name.clone();
                                 rsx! {
                                     button {
                                         key: "home-ser-{series_name}",
-                                        class: "btn btn-secondary",
-                                        style: "padding: 10px 14px; border-radius: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 150px; flex-shrink: 0;",
+                                        class: "btn btn-secondary stack rounded-card items-start gap-4 min-w-150 shrink-0 py-10 px-14",
                                         onclick: move |_| {
                                             selected_series.set(Some(s_name.clone()));
                                             view_mode.set(ViewMode::Grid);
                                         },
-                                        span { style: "font-size: 12px; font-weight: 700; color: #c4b5fd;", "📚 {series_name}" }
-                                        span { style: "font-size: 11px; color: var(--text-muted);", {translate_fmt(locale, "home.volumes_short", &[("count", &count.to_string())])} }
+                                        span { class: "fs-sm font-bold text-violet-fg-soft", "📚 {series_name}" }
+                                        span { class: "fs-xs muted", {translate_fmt(locale, "home.volumes_short", &[("count", &count.to_string())])} }
                                     }
                                 }
                             }
@@ -194,9 +192,9 @@ pub fn HomeDashboard(
 
             // 4. Ajouts récents
             if !recent_books.is_empty() {
-                section { style: "display: flex; flex-direction: column; gap: 10px;",
-                    h3 { style: "font-size: 14px; font-weight: 700; margin: 0;", "{translate(locale, \"home.recent_adds\")}" }
-                    div { style: "display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px;",
+                section { class: "stack gap-10",
+                    h3 { class: "fs-base font-bold m-0", "{translate(locale, \"home.recent_adds\")}" }
+                    div { class: "flex gap-14 overflow-x-auto pb-6",
                         for b in recent_books {
                             {
                                 let b_sel = b.clone();
@@ -204,18 +202,18 @@ pub fn HomeDashboard(
                                 rsx! {
                                     div {
                                         key: "home-rec-{b.id}",
-                                        style: "min-width: 126px; max-width: 126px; display: flex; flex-direction: column; gap: 6px; cursor: pointer;",
+                                        class: "stack min-w-126 max-w-126 gap-6 pointer",
                                         onclick: move |_| on_select.call(b_sel.clone()),
                                         div {
-                                            style: "width: 126px; height: 184px; border-radius: 10px; overflow: hidden; background: #1e293b; border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center;",
+                                            class: "row w-126 h-184 rounded-card overflow-hidden bg-surface-slate border-subtle justify-center",
                                             if let Some(src) = cover_src {
-                                                img { src: "{src}", style: "width: 100%; height: 100%; object-fit: cover;" }
+                                                img { src: "{src}", class: "cover-fill" }
                                             } else {
-                                                span { style: "font-size: 32px;", "📖" }
+                                                span { class: "fs-5xl", "📖" }
                                             }
                                         }
-                                        div { style: "font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{b.title}" }
-                                        div { style: "font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{b.author}" }
+                                        div { class: "fs-sm font-semibold nowrap overflow-hidden text-ellipsis", "{b.title}" }
+                                        div { class: "fs-xs muted nowrap overflow-hidden text-ellipsis", "{b.author}" }
                                     }
                                 }
                             }

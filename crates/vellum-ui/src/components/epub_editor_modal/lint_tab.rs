@@ -14,69 +14,68 @@ pub(super) fn EpubLintTab(
     rsx! {
         if let Some(diag) = diagnostics.read().as_ref() {
             // 1. Metric Cards
-            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;",
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.compliance")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px;",
+            div { class: "grid cols-fit-130 gap-10",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.compliance")} }
+                    div { class: "fs-base font-bold mt-4",
                         if diag.is_valid {
-                            span { style: "color: #34d399;", {translate(locale, "epub.valid")} }
+                            span { class: "text-success-fg", {translate(locale, "epub.valid")} }
                         } else {
-                            span { style: "color: #f87171;", {translate(locale, "epub.invalid")} }
+                            span { class: "text-danger-fg", {translate(locale, "epub.invalid")} }
                         }
                     }
                 }
 
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.standard")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px; color: var(--text-primary);",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.standard")} }
+                    div { class: "fs-base font-bold text-primary mt-4",
                         "EPUB {diag.epub_version}"
                     }
                 }
 
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.spine")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px; color: var(--text-primary);",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.spine")} }
+                    div { class: "fs-base font-bold text-primary mt-4",
                         "{diag.spine_count}"
                     }
                 }
 
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.toc_entries")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px; color: var(--text-primary);",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.toc_entries")} }
+                    div { class: "fs-base font-bold text-primary mt-4",
                         "{diag.toc_entries_count}"
                     }
                 }
 
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.cover")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px;",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.cover")} }
+                    div { class: "fs-base font-bold mt-4",
                         if diag.has_cover {
-                            span { style: "color: #34d399;", {translate(locale, "epub.cover_ok")} }
+                            span { class: "text-success-fg", {translate(locale, "epub.cover_ok")} }
                         } else {
-                            span { style: "color: #fbbf24;", {translate(locale, "epub.cover_missing")} }
+                            span { class: "text-warning-fg", {translate(locale, "epub.cover_missing")} }
                         }
                     }
                 }
 
-                div { style: "background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color);",
-                    div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "epub.size")} }
-                    div { style: "font-size: 14px; font-weight: 700; margin-top: 4px; color: var(--text-primary);",
+                div { class: "info-card",
+                    div { class: "fs-xs text-secondary", {translate(locale, "epub.size")} }
+                    div { class: "fs-base font-bold text-primary mt-4",
                         "{format_bytes(locale, diag.total_size_bytes)}"
                     }
                 }
             }
 
             // 2. Action to Clean and Repair
-            div { style: "display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px;",
+            div { class: "row justify-between bg-info-8 border-info-25 rounded-lg py-12 px-14",
                 div {
-                    div { style: "font-size: 13px; font-weight: 600; color: #60a5fa;", {translate(locale, "epub.repair_title")} }
-                    div { style: "font-size: 12px; color: var(--text-secondary); margin-top: 2px;",
+                    div { class: "fs-md font-semibold text-info-fg", {translate(locale, "epub.repair_title")} }
+                    div { class: "fs-sm text-secondary mt-2",
                         {translate(locale, "epub.repair_desc")}
                     }
                 }
                 button {
-                    class: "btn btn-primary",
-                    style: "font-size: 13px; padding: 7px 16px; white-space: nowrap;",
+                    class: "btn btn-primary fs-md nowrap py-7 px-16",
                     disabled: *is_operating.read(),
                     onclick: move |_| on_repair.call(()),
                     {if *is_operating.read() { translate(locale, "epub.repairing") } else { translate(locale, "epub.repair_btn") }}
@@ -84,8 +83,8 @@ pub(super) fn EpubLintTab(
             }
 
             // 3. Issues List
-            div { style: "display: flex; flex-direction: column; gap: 8px; margin-top: 4px;",
-                h4 { style: "font-size: 13px; font-weight: 600; color: var(--text-secondary); margin: 0;",
+            div { class: "stack gap-8 mt-4",
+                h4 { class: "fs-md font-semibold text-secondary m-0",
                     {
                         let iss_n = diag.issues.len().to_string();
                         translate_fmt(locale, "epub.issues_heading", &[("count", &iss_n)])
@@ -93,30 +92,30 @@ pub(super) fn EpubLintTab(
                 }
 
                 if diag.issues.is_empty() {
-                    div { style: "padding: 16px; text-align: center; color: #34d399; background: rgba(16, 185, 129, 0.08); border-radius: 8px; font-size: 13px;",
+                    div { class: "text-center text-success-fg bg-success-8 rounded-lg fs-md p-16",
                         {translate(locale, "epub.no_issues")}
                     }
                 } else {
                     for issue in &diag.issues {
                         {
-                            let (badge_bg, badge_color, badge_text) = match issue.severity {
-                                EpubIssueSeverity::Error => ("rgba(239, 68, 68, 0.15)", "#f87171", translate(locale, "epub.sev_error")),
-                                EpubIssueSeverity::Warning => ("rgba(245, 158, 11, 0.15)", "#fbbf24", translate(locale, "epub.sev_warn")),
-                                EpubIssueSeverity::Info => ("rgba(59, 130, 246, 0.15)", "#60a5fa", translate(locale, "epub.sev_info")),
+                            let (badge_tone, badge_text) = match issue.severity {
+                                EpubIssueSeverity::Error => ("tone-danger", translate(locale, "epub.sev_error")),
+                                EpubIssueSeverity::Warning => ("tone-warning", translate(locale, "epub.sev_warn")),
+                                EpubIssueSeverity::Info => ("tone-info", translate(locale, "epub.sev_info")),
                             };
                             let file_desc = issue.file.as_deref().unwrap_or("");
                             rsx! {
-                                div { style: "display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 6px;",
+                                div { class: "flex gap-10 items-start bg-card border-line rounded-md py-10 px-12",
                                     span {
-                                        style: "font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 4px; background: {badge_bg}; color: {badge_color};",
+                                        class: "fs-2xs font-bold rounded-sm py-3 px-6 {badge_tone} bg-tone-15 text-tone",
                                         "{badge_text}"
                                     }
-                                    div { style: "flex: 1;",
-                                        div { style: "font-size: 13px; color: var(--text-primary); font-weight: 500;",
+                                    div { class: "flex-1",
+                                        div { class: "fs-md text-primary font-medium",
                                             "{issue.message}"
                                         }
                                         if !file_desc.is_empty() {
-                                            div { style: "font-size: 11px; font-family: monospace; color: var(--text-secondary); margin-top: 2px;",
+                                            div { class: "fs-xs font-mono text-secondary mt-2",
                                                 {translate_fmt(locale, "epub.file_prefix", &[("file", file_desc)])}
                                             }
                                         }

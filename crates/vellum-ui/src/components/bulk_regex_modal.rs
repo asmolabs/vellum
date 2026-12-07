@@ -69,19 +69,17 @@ pub fn BulkRegexModal(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: center; justify-content: center;",
+            class: "drawer-backdrop items-center justify-center",
             onclick: move |_| on_close.call(()),
             div {
-                class: "modal-card",
-                style: "width: 680px; max-width: 94vw; max-height: 85vh; display: flex; flex-direction: column; padding: 24px; gap: 14px;",
+                class: "modal-card stack w-680 max-w-94vw max-h-85vh gap-14 p-24",
                 onclick: move |e| e.stop_propagation(),
 
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between;",
+                    class: "row justify-between",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px;", {translate(locale, "bulk.regex_title")} }
-                        p { style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);", {translate_fmt(locale, "bulk.regex_target_count", &[("count", &target_count)])} }
+                        h2 { class: "fs-xl m-0", {translate(locale, "bulk.regex_title")} }
+                        p { class: "fs-sm muted mx-0 mt-4 mb-0", {translate_fmt(locale, "bulk.regex_target_count", &[("count", &target_count)])} }
                     }
                     button {
                         class: "btn btn-secondary",
@@ -91,8 +89,8 @@ pub fn BulkRegexModal(
                 }
 
                 div {
-                    style: "display: grid; grid-template-columns: 160px 1fr; gap: 10px; align-items: center;",
-                    label { style: "font-size: 13px; font-weight: 600;", {translate(locale, "bulk.regex_field")} }
+                    class: "grid cols-label-160 gap-10 items-center",
+                    label { class: "fs-md font-semibold", {translate(locale, "bulk.regex_field")} }
                     select {
                         class: "form-input",
                         onchange: move |e| {
@@ -110,7 +108,7 @@ pub fn BulkRegexModal(
                         option { value: "publisher", selected: *field.read() == RegexTargetField::Publisher, {translate(locale, "bulk.field_publisher")} }
                     }
 
-                    label { style: "font-size: 13px; font-weight: 600;", {translate(locale, "bulk.regex_pattern")} }
+                    label { class: "fs-md font-semibold", {translate(locale, "bulk.regex_pattern")} }
                     input {
                         class: "form-input",
                         placeholder: r"ex: \s*\[.*?\]$",
@@ -118,7 +116,7 @@ pub fn BulkRegexModal(
                         oninput: move |e| pattern.set(e.value()),
                     }
 
-                    label { style: "font-size: 13px; font-weight: 600;", {translate(locale, "bulk.regex_replacement")} }
+                    label { class: "fs-md font-semibold", {translate(locale, "bulk.regex_replacement")} }
                     input {
                         class: "form-input",
                         placeholder: translate(locale, "bulk.regex_replacement_ph"),
@@ -129,13 +127,13 @@ pub fn BulkRegexModal(
 
                 if let Some(err) = error_msg.read().as_ref() {
                     div {
-                        style: "padding: 8px 12px; border-radius: 6px; font-size: 13px; background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.3);",
+                        class: "rounded-md fs-md bg-danger-12 text-danger-fg-soft border-danger-30 py-8 px-12",
                         "{err}"
                     }
                 }
 
                 div {
-                    style: "display: flex; gap: 10px; justify-content: flex-end;",
+                    class: "flex gap-10 justify-end",
                     button {
                         class: "btn btn-secondary",
                         disabled: *is_running.read(),
@@ -162,16 +160,16 @@ pub fn BulkRegexModal(
                         let updated = rep.updated_count.to_string();
                         rsx! {
                             div {
-                                style: "flex: 1; overflow-y: auto; border-top: 1px solid var(--border-color); padding-top: 12px; display: flex; flex-direction: column; gap: 8px;",
+                                class: "stack flex-1 overflow-y-auto border-t-line gap-8 pt-12",
                                 div {
-                                    style: "font-size: 13px; font-weight: 600;",
+                                    class: "fs-md font-semibold",
                                     {translate_fmt(locale, "bulk.regex_summary", &[("matched", &matched), ("updated", &updated)])}
                                 }
                                 for ch in rep.changes.iter() {
                                     div {
-                                        style: "padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.03); font-size: 12px;",
-                                        div { style: "color: #fca5a5;", "− {ch.before}" }
-                                        div { style: "color: #86efac;", "+ {ch.after}" }
+                                        class: "rounded-md bg-white-3 fs-sm py-8 px-10",
+                                        div { class: "text-danger-fg-soft", "− {ch.before}" }
+                                        div { class: "text-success-fg-light", "+ {ch.after}" }
                                     }
                                 }
                             }

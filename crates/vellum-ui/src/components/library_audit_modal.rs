@@ -152,23 +152,21 @@ pub fn LibraryAuditModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: 860px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;",
+                class: "drawer-panel stack w-860 max-w-95vw max-h-92vh",
                 onclick: move |evt| evt.stop_propagation(),
 
                 // Header
-                div { class: "drawer-header", style: "border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 12px;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "font-size: 26px;", "🛡️" }
+                div { class: "drawer-header border-b-line pb-12 mb-12",
+                    div { class: "row gap-10",
+                        span { class: "fs-3xl-plus", "🛡️" }
                         div {
-                            h3 { style: "font-size: 17px; font-weight: 700; margin: 0;", {translate(locale, "audit.title")} }
-                            p { style: "font-size: 12px; color: var(--text-secondary); margin: 0;", {translate(locale, "audit.subtitle")} }
+                            h3 { class: "fs-lg-plus font-bold m-0", {translate(locale, "audit.title")} }
+                            p { class: "fs-sm text-secondary m-0", {translate(locale, "audit.subtitle")} }
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 8px;",
+                    div { class: "row gap-8",
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px; padding: 4px 10px;",
+                            class: "btn btn-secondary fs-sm py-4 px-10",
                             onclick: run_refresh.clone(),
                             {translate(locale, "audit.rescan")}
                         }
@@ -183,10 +181,10 @@ pub fn LibraryAuditModal(
                 // Notification Banner
                 if let Some((msg, is_success)) = notification.read().as_ref() {
                     div {
-                        style: if *is_success {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);"
+                        class: if *is_success {
+                            "rounded-md fs-md bg-success-15 text-success-fg border-success-30 py-10 px-14 mb-12"
                         } else {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);"
+                            "rounded-md fs-md bg-danger-15 text-danger-fg border-danger-30 py-10 px-14 mb-12"
                         },
                         "{msg}"
                     }
@@ -196,12 +194,12 @@ pub fn LibraryAuditModal(
                     // Global Score Banner
                     {
                         let score = report.overall_score;
-                        let (score_color, score_bg, score_label) = if score >= 90 {
-                            ("#34d399", "rgba(16, 185, 129, 0.15)", translate(locale, "audit.score_good"))
+                        let (score_tone, score_label) = if score >= 90 {
+                            ("tone-success", translate(locale, "audit.score_good"))
                         } else if score >= 70 {
-                            ("#fbbf24", "rgba(245, 158, 11, 0.15)", translate(locale, "audit.score_warn"))
+                            ("tone-warning", translate(locale, "audit.score_warn"))
                         } else {
-                            ("#f87171", "rgba(239, 68, 68, 0.15)", translate(locale, "audit.score_bad"))
+                            ("tone-danger", translate(locale, "audit.score_bad"))
                         };
                         let total_b = report.total_books.to_string();
                         let total_f = report.total_formats.to_string();
@@ -212,28 +210,28 @@ pub fn LibraryAuditModal(
 
                         rsx! {
                             div {
-                                style: "display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; background: {score_bg}; border: 1px solid {score_color}44;",
-                                div { style: "display: flex; align-items: center; gap: 16px;",
+                                class: "row justify-between rounded-card py-14 px-18 mb-14 {score_tone} bg-tone-15 border-tone-fg-27",
+                                div { class: "row gap-16",
                                     div {
-                                        style: "font-size: 32px; font-weight: 800; color: {score_color}; line-height: 1;",
+                                        class: "fs-5xl font-extrabold leading-1 text-tone",
                                         "{score}%"
                                     }
                                     div {
-                                        div { style: "font-size: 14px; font-weight: 700; color: {score_color};", "{score_label}" }
-                                        div { style: "font-size: 12px; color: var(--text-secondary); margin-top: 2px;",
+                                        div { class: "fs-base font-bold text-tone", "{score_label}" }
+                                        div { class: "fs-sm text-secondary mt-2",
                                             {translate_fmt(locale, "audit.summary", &[("books", &total_b), ("formats", &total_f), ("clean", &clean_b)])}
                                         }
                                     }
                                 }
-                                div { style: "display: flex; gap: 8px;",
-                                    span { class: "tag", style: "background: rgba(99, 102, 241, 0.2); color: #a5b4fc; font-size: 11px;",
+                                div { class: "flex gap-8",
+                                    span { class: "tag bg-indigo-20 text-indigo-fg-soft fs-xs",
                                         {translate_fmt(locale, "audit.dups_chip", &[("count", &dups_n)])}
                                     }
-                                    span { class: "tag", style: "background: rgba(245, 158, 11, 0.2); color: #fde68a; font-size: 11px;",
+                                    span { class: "tag bg-warning-20 text-warning-fg-light fs-xs",
                                         {translate_fmt(locale, "audit.incomplete_chip", &[("count", &inc_n)])}
                                     }
                                     if !report.missing_file_issues.is_empty() {
-                                        span { class: "tag", style: "background: rgba(239, 68, 68, 0.2); color: #fca5a5; font-size: 11px;",
+                                        span { class: "tag bg-danger-20 text-danger-fg-soft fs-xs",
                                             {translate_fmt(locale, "audit.missing_chip", &[("count", &miss_n)])}
                                         }
                                     }
@@ -248,22 +246,22 @@ pub fn LibraryAuditModal(
                         let inc_n = report.incomplete_issues.len().to_string();
                         let miss_n = report.missing_file_issues.len().to_string();
                         rsx! {
-                            div { style: "display: flex; gap: 8px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; margin-bottom: 14px;",
+                            div { class: "flex gap-8 border-b-line pb-8 mb-14",
                                 button {
                                     class: if *active_tab.read() == AuditTab::Duplicates { "btn btn-primary" } else { "btn btn-secondary" },
-                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    class: "fs-sm py-6 px-14",
                                     onclick: move |_| active_tab.set(AuditTab::Duplicates),
                                     {translate_fmt(locale, "audit.tab_dups", &[("count", &dups_n)])}
                                 }
                                 button {
                                     class: if *active_tab.read() == AuditTab::Incomplete { "btn btn-primary" } else { "btn btn-secondary" },
-                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    class: "fs-sm py-6 px-14",
                                     onclick: move |_| active_tab.set(AuditTab::Incomplete),
                                     {translate_fmt(locale, "audit.tab_incomplete", &[("count", &inc_n)])}
                                 }
                                 button {
                                     class: if *active_tab.read() == AuditTab::MissingFiles { "btn btn-primary" } else { "btn btn-secondary" },
-                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    class: "fs-sm py-6 px-14",
                                     onclick: move |_| active_tab.set(AuditTab::MissingFiles),
                                     {translate_fmt(locale, "audit.tab_missing", &[("count", &miss_n)])}
                                 }
@@ -272,11 +270,11 @@ pub fn LibraryAuditModal(
                     }
 
                     // Tab Body
-                    div { style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px;",
+                    div { class: "stack flex-1 overflow-y-auto gap-12 pr-4",
                         match *active_tab.read() {
                             AuditTab::Duplicates => rsx! {
                                 if report.duplicate_pairs.is_empty() {
-                                    div { style: "text-align: center; padding: 40px; color: var(--text-secondary);",
+                                    div { class: "empty-state",
                                         {translate(locale, "audit.no_dups")}
                                     }
                                 } else {
@@ -304,16 +302,15 @@ pub fn LibraryAuditModal(
 
                                                 rsx! {
                                                     div {
-                                                        style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px;",
+                                                        class: "panel-card",
                                                         // Badge similarity
-                                                        div { style: "display: flex; justify-content: space-between; align-items: center;",
+                                                        div { class: "row justify-between",
                                                             span {
-                                                                style: "font-size: 12px; font-weight: 700; color: #a78bfa; background: rgba(167, 139, 250, 0.15); padding: 3px 10px; border-radius: 6px;",
+                                                                class: "fs-sm font-bold text-violet-fg bg-violet-15 rounded-md py-3 px-10",
                                                                 {translate_fmt(locale, "audit.similarity", &[("pct", &pct), ("reason", &reason)])}
                                                             }
                                                             button {
-                                                                class: "btn btn-secondary",
-                                                                style: "font-size: 11px; padding: 2px 8px;",
+                                                                class: "btn btn-secondary fs-xs py-2 px-8",
                                                                 onclick: move |_| {
                                                                     let mut set = ign.read().clone();
                                                                     set.insert(key_c.clone());
@@ -324,22 +321,21 @@ pub fn LibraryAuditModal(
                                                         }
 
                                                         // Two books side by side
-                                                        div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 12px;",
+                                                        div { class: "grid cols-2 gap-12",
                                                             // Book A
-                                                            div { style: "background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;",
+                                                            div { class: "stack bg-base border-line rounded-lg justify-between gap-8 p-12",
                                                                 div {
-                                                                    div { style: "font-size: 11px; font-weight: 700; color: var(--text-secondary);", {translate(locale, "audit.book_a")} }
-                                                                    div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); margin-top: 2px;", "{p_title}" }
-                                                                    div { style: "font-size: 12px; color: var(--text-secondary);", {translate_fmt(locale, "audit.by_author", &[("author", &p_author)])} }
-                                                                    div { style: "display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap;",
+                                                                    div { class: "fs-xs font-bold text-secondary", {translate(locale, "audit.book_a")} }
+                                                                    div { class: "fs-base font-bold text-primary mt-2", "{p_title}" }
+                                                                    div { class: "fs-sm text-secondary", {translate_fmt(locale, "audit.by_author", &[("author", &p_author)])} }
+                                                                    div { class: "flex gap-4 flex-wrap mt-6",
                                                                         for f in p_fmts.iter() {
                                                                             span { class: "format-badge", "{f.format.to_uppercase()}" }
                                                                         }
                                                                     }
                                                                 }
                                                                 button {
-                                                                    class: "btn btn-primary",
-                                                                    style: "font-size: 12px; padding: 6px 10px; width: 100%;",
+                                                                    class: "btn btn-primary fs-sm w-full py-6 px-10",
                                                                     disabled: *is_processing.read(),
                                                                     onclick: {
                                                                         let p = p_id.clone();
@@ -351,20 +347,19 @@ pub fn LibraryAuditModal(
                                                             }
 
                                                             // Book B
-                                                            div { style: "background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;",
+                                                            div { class: "stack bg-base border-line rounded-lg justify-between gap-8 p-12",
                                                                 div {
-                                                                    div { style: "font-size: 11px; font-weight: 700; color: var(--text-secondary);", {translate(locale, "audit.book_b")} }
-                                                                    div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); margin-top: 2px;", "{d_title}" }
-                                                                    div { style: "font-size: 12px; color: var(--text-secondary);", {translate_fmt(locale, "audit.by_author", &[("author", &d_author)])} }
-                                                                    div { style: "display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap;",
+                                                                    div { class: "fs-xs font-bold text-secondary", {translate(locale, "audit.book_b")} }
+                                                                    div { class: "fs-base font-bold text-primary mt-2", "{d_title}" }
+                                                                    div { class: "fs-sm text-secondary", {translate_fmt(locale, "audit.by_author", &[("author", &d_author)])} }
+                                                                    div { class: "flex gap-4 flex-wrap mt-6",
                                                                         for f in d_fmts.iter() {
                                                                             span { class: "format-badge", "{f.format.to_uppercase()}" }
                                                                         }
                                                                     }
                                                                 }
                                                                 button {
-                                                                    class: "btn btn-secondary",
-                                                                    style: "font-size: 12px; padding: 6px 10px; width: 100%;",
+                                                                    class: "btn btn-secondary fs-sm w-full py-6 px-10",
                                                                     disabled: *is_processing.read(),
                                                                     onclick: {
                                                                         let p = p_id.clone();
@@ -387,7 +382,7 @@ pub fn LibraryAuditModal(
 
                             AuditTab::Incomplete => rsx! {
                                 if report.incomplete_issues.is_empty() {
-                                    div { style: "text-align: center; padding: 40px; color: var(--text-secondary);",
+                                    div { class: "empty-state",
                                         {translate(locale, "audit.no_incomplete")}
                                     }
                                 } else {
@@ -401,31 +396,30 @@ pub fn LibraryAuditModal(
 
                                             rsx! {
                                                 div {
-                                                    style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px;",
-                                                    div { style: "flex: 1;",
-                                                        div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary);", "{title}" }
-                                                        div { style: "font-size: 12px; color: var(--text-secondary); margin-bottom: 6px;", {translate_fmt(locale, "audit.by_author", &[("author", &author)])} }
-                                                        div { style: "display: flex; gap: 6px; flex-wrap: wrap;",
+                                                    class: "row bg-card border-line rounded-lg justify-between gap-12 p-12",
+                                                    div { class: "flex-1",
+                                                        div { class: "fs-base font-bold text-primary", "{title}" }
+                                                        div { class: "fs-sm text-secondary mb-6", {translate_fmt(locale, "audit.by_author", &[("author", &author)])} }
+                                                        div { class: "flex gap-6 flex-wrap",
                                                             if issue.missing_cover {
-                                                                span { style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(239, 68, 68, 0.15); color: #f87171;", {translate(locale, "audit.missing_cover")} }
+                                                                span { class: "fs-xs rounded-sm bg-danger-15 text-danger-fg py-2 px-6", {translate(locale, "audit.missing_cover")} }
                                                             }
                                                             if issue.missing_author {
-                                                                span { style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(245, 158, 11, 0.15); color: #fbbf24;", {translate(locale, "audit.missing_author")} }
+                                                                span { class: "fs-xs rounded-sm bg-warning-15 text-warning-fg py-2 px-6", {translate(locale, "audit.missing_author")} }
                                                             }
                                                             if issue.missing_description {
-                                                                span { style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(99, 102, 241, 0.15); color: #a5b4fc;", {translate(locale, "audit.missing_desc")} }
+                                                                span { class: "fs-xs rounded-sm bg-indigo-15 text-indigo-fg-soft py-2 px-6", {translate(locale, "audit.missing_desc")} }
                                                             }
                                                             if issue.missing_isbn {
-                                                                span { style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(148, 163, 184, 0.15); color: #94a3b8;", {translate(locale, "audit.missing_isbn")} }
+                                                                span { class: "fs-xs rounded-sm bg-slate-15 text-slate-fg py-2 px-6", {translate(locale, "audit.missing_isbn")} }
                                                             }
                                                             if issue.missing_tags {
-                                                                span { style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(148, 163, 184, 0.15); color: #94a3b8;", {translate(locale, "audit.missing_tags")} }
+                                                                span { class: "fs-xs rounded-sm bg-slate-15 text-slate-fg py-2 px-6", {translate(locale, "audit.missing_tags")} }
                                                             }
                                                         }
                                                     }
                                                     button {
-                                                        class: "btn btn-primary",
-                                                        style: "font-size: 12px; padding: 6px 12px; white-space: nowrap;",
+                                                        class: "btn btn-primary fs-sm nowrap py-6 px-12",
                                                         disabled: is_enriching,
                                                         onclick: {
                                                             let bid = b_id.clone();
@@ -442,17 +436,17 @@ pub fn LibraryAuditModal(
 
                             AuditTab::MissingFiles => rsx! {
                                 if report.missing_file_issues.is_empty() {
-                                    div { style: "text-align: center; padding: 40px; color: var(--text-secondary);",
+                                    div { class: "empty-state",
                                         {translate(locale, "audit.all_ok")}
                                     }
                                 } else {
-                                    div { style: "display: flex; flex-direction: column; gap: 8px;",
+                                    div { class: "stack gap-8",
                                         for issue in report.missing_file_issues.iter() {
                                             div {
-                                                style: "background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center;",
+                                                class: "row bg-danger-10 border-danger-30 rounded-lg justify-between py-10 px-14",
                                                 div {
-                                                    div { style: "font-size: 13px; font-weight: 700; color: #f87171;", "⚠️ {issue.book_title}" }
-                                                    div { style: "font-size: 11px; color: var(--text-secondary); font-family: monospace; margin-top: 2px;",
+                                                    div { class: "fs-md font-bold text-danger-fg", "⚠️ {issue.book_title}" }
+                                                    div { class: "fs-xs text-secondary font-mono mt-2",
                                                         {translate_fmt(locale, "audit.missing_file", &[("fmt", &issue.format.to_uppercase()), ("path", &issue.expected_path)])}
                                                     }
                                                 }
@@ -464,7 +458,7 @@ pub fn LibraryAuditModal(
                         }
                     }
                 } else {
-                    div { style: "text-align: center; padding: 50px; color: var(--text-secondary);",
+                    div { class: "text-center text-secondary p-50",
                         {translate(locale, "audit.analyzing")}
                     }
                 }

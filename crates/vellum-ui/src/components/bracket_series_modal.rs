@@ -156,16 +156,15 @@ pub fn BracketSeriesModal(
     rsx! {
         div { class: "modal-backdrop",
             div {
-                class: "modal-content",
-                style: "max-width: 860px; max-height: 85vh; display: flex; flex-direction: column; gap: 16px; overflow: hidden; padding: 24px;",
+                class: "modal-content stack max-w-860 max-h-85vh gap-16 overflow-hidden p-24",
 
                 // Header
-                div { style: "display: flex; justify-content: space-between; align-items: flex-start;",
+                div { class: "flex justify-between items-start",
                     div {
-                        h2 { style: "margin: 0; font-size: 19px; font-weight: 700; color: var(--text-primary);",
+                        h2 { class: "fs-xl-plus font-bold text-primary m-0",
                             "📚 {translate(locale, \"tools.bracket_series\")}"
                         }
-                        p { style: "margin: 4px 0 0; font-size: 13px; color: var(--text-muted); line-height: 1.4;",
+                        p { class: "fs-md muted leading-1-4 mx-0 mt-4 mb-0",
                             "{translate(locale, \"tools.bracket_series_desc\")}"
                         }
                     }
@@ -178,18 +177,17 @@ pub fn BracketSeriesModal(
 
                 // Error message
                 if let Some(ref err) = *error_msg.read() {
-                    div { class: "alert alert-error", style: "font-size: 13px;", "{err}" }
+                    div { class: "alert alert-error fs-md", "{err}" }
                 }
 
                 // Success message
                 if let Some(count) = *success_count.read() {
-                    div { class: "alert alert-success", style: "font-size: 13px; display: flex; justify-content: space-between; align-items: center;",
+                    div { class: "alert alert-success row fs-md justify-between",
                         span {
                             "✅ {translate_fmt(locale, \"tools.bracket_series_success\", &[(\"count\", &count.to_string())])}"
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "font-size: 12px; padding: 4px 12px;",
+                            class: "btn btn-primary fs-sm py-4 px-12",
                             onclick: move |_| on_close.call(()),
                             "{translate(locale, \"action.close\")}"
                         }
@@ -197,10 +195,10 @@ pub fn BracketSeriesModal(
                 }
 
                 // Rename all series titles action bar & result
-                div { style: "display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; background: var(--bg-secondary); border: 1px solid var(--border-subtle);",
-                    div { style: "font-size: 12px; color: var(--text-muted);",
+                div { class: "row justify-between gap-12 rounded-lg bg-secondary border-subtle py-10 px-14",
+                    div { class: "fs-sm muted",
                         if let Some(count) = *renamed_count.read() {
-                            span { style: "color: var(--accent-success, #22c55e); font-weight: 600;",
+                            span { class: "text-success-alt font-semibold",
                                 {translate_fmt(locale, "tools.bracket_series_renamed", &[("count", &count.to_string())])}
                             }
                         } else {
@@ -210,8 +208,7 @@ pub fn BracketSeriesModal(
                         }
                     }
                     button {
-                        class: "btn btn-secondary",
-                        style: "white-space: nowrap; font-size: 12px; padding: 6px 12px;",
+                        class: "btn btn-secondary nowrap fs-sm py-6 px-12",
                         disabled: *is_renaming_all.read() || *is_applying.read(),
                         onclick: rename_all_action,
                         if *is_renaming_all.read() {
@@ -224,30 +221,29 @@ pub fn BracketSeriesModal(
 
                 // Loading scan state
                 if *is_scanning.read() {
-                    div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 0; color: var(--text-muted);",
-                        span { style: "font-size: 28px; animation: spin 1s linear infinite;", "⏳" }
-                        span { style: "font-size: 14px; font-weight: 500;", "{translate(locale, \"tools.bracket_series_scanning\")}" }
+                    div { class: "stack items-center justify-center gap-12 muted py-40 px-0",
+                        span { class: "fs-4xl anim-spin", "⏳" }
+                        span { class: "fs-base font-medium", "{translate(locale, \"tools.bracket_series_scanning\")}" }
                     }
                 } else if let Some(ref rep) = *report_opt {
                     if rep.candidates.is_empty() {
-                        div { style: "padding: 30px; text-align: center; color: var(--text-muted); font-size: 14px;",
+                        div { class: "text-center muted fs-base p-30",
                             "{translate(locale, \"tools.bracket_series_no_match\")}"
                         }
                     } else if success_count.read().is_none() {
                         // Toolbar / Selection controls
-                        div { style: "display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-subtle);",
-                            div { style: "display: flex; align-items: center; gap: 12px; font-size: 13px;",
-                                span { style: "font-weight: 600; color: var(--text-primary);",
+                        div { class: "row justify-between bg-card rounded-lg border-subtle py-10 px-14",
+                            div { class: "row gap-12 fs-md",
+                                span { class: "font-semibold text-primary",
                                     {translate_fmt(locale, "tools.bracket_series_detected", &[("count", &rep.matched_count.to_string())])}
                                 }
-                                span { style: "color: var(--text-muted);",
+                                span { class: "muted",
                                     {translate_fmt(locale, "device_manager.selected_count", &[("count", &sel_len.to_string())])}
                                 }
                             }
-                            div { style: "display: flex; gap: 8px;",
+                            div { class: "flex gap-8",
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 11px; padding: 4px 8px;",
+                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                     onclick: {
                                         let all_ids = rep.candidates.iter().map(|c| c.book_id.clone()).collect::<HashSet<_>>();
                                         move |_| selected_ids.set(all_ids.clone())
@@ -255,8 +251,7 @@ pub fn BracketSeriesModal(
                                     "{translate(locale, \"tools.bracket_series_select_all\")}"
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 11px; padding: 4px 8px;",
+                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                     onclick: move |_| selected_ids.set(HashSet::new()),
                                     "{translate(locale, \"tools.bracket_series_deselect_all\")}"
                                 }
@@ -265,15 +260,15 @@ pub fn BracketSeriesModal(
 
                         // Preview Table
                         div {
-                            style: "flex: 1; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 8px; max-height: 48vh;",
-                            table { class: "books-table", style: "width: 100%; border-collapse: collapse; font-size: 12px;",
+                            class: "flex-1 overflow-y-auto border-subtle rounded-lg max-h-48vh",
+                            table { class: "books-table w-full border-collapse fs-sm",
                                 thead {
-                                    tr { style: "position: sticky; top: 0; background: var(--bg-surface); z-index: 2;",
-                                        th { style: "width: 38px; text-align: center;", "" }
+                                    tr { class: "sticky top-0 bg-surface z-2",
+                                        th { class: "w-38 text-center", "" }
                                         th { "{translate(locale, \"tools.bracket_series_col_title\")}" }
                                         th { "{translate(locale, \"tools.bracket_series_col_series\")}" }
-                                        th { style: "width: 70px; text-align: center;", "{translate(locale, \"tools.bracket_series_col_index\")}" }
-                                        th { style: "width: 80px; text-align: center;", "{translate(locale, \"tools.bracket_series_col_lang\")}" }
+                                        th { class: "w-70 text-center", "{translate(locale, \"tools.bracket_series_col_index\")}" }
+                                        th { class: "w-80 text-center", "{translate(locale, \"tools.bracket_series_col_lang\")}" }
                                     }
                                 }
                                 tbody {
@@ -286,7 +281,7 @@ pub fn BracketSeriesModal(
                                             rsx! {
                                                 tr {
                                                     key: "{c.book_id}",
-                                                    style: "cursor: pointer;",
+                                                    class: "pointer",
                                                     onclick: {
                                                         let b_id_c = b_id.clone();
                                                         move |_| {
@@ -299,7 +294,7 @@ pub fn BracketSeriesModal(
                                                             selected_ids.set(set);
                                                         }
                                                     },
-                                                    td { style: "text-align: center;",
+                                                    td { class: "text-center",
                                                         input {
                                                             r#type: "checkbox",
                                                             checked: is_checked,
@@ -318,10 +313,10 @@ pub fn BracketSeriesModal(
                                                             }
                                                         }
                                                     }
-                                                    td { style: "font-weight: 500; color: var(--text-primary);", "{c.title}" }
-                                                    td { style: "font-weight: 600; color: #a78bfa;", "📚 {c.series}" }
-                                                    td { style: "text-align: center; color: var(--text-muted); font-variant-numeric: tabular-nums;", "#{idx_str}" }
-                                                    td { style: "text-align: center; font-size: 11px; color: var(--text-muted);", "{lang_str}" }
+                                                    td { class: "font-medium text-primary", "{c.title}" }
+                                                    td { class: "font-semibold text-violet-fg", "📚 {c.series}" }
+                                                    td { class: "text-center muted tabular-nums", "#{idx_str}" }
+                                                    td { class: "text-center fs-xs muted", "{lang_str}" }
                                                 }
                                             }
                                         }
@@ -331,13 +326,13 @@ pub fn BracketSeriesModal(
                         }
 
                         if rep.candidates.len() > 400 {
-                            div { style: "font-size: 11px; color: var(--text-muted); text-align: center;",
+                            div { class: "fs-xs muted text-center",
                                 {translate_fmt(locale, "tools.bracket_series_preview_limit", &[("count", &sel_len.to_string())])}
                             }
                         }
 
                         // Footer actions
-                        div { style: "display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle);",
+                        div { class: "flex justify-end gap-10 border-t-subtle pt-8",
                             button {
                                 class: "btn btn-secondary",
                                 disabled: *is_applying.read(),

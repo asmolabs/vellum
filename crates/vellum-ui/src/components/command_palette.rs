@@ -216,35 +216,33 @@ pub fn CommandPalette(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: flex-start; justify-content: center; padding-top: 80px;",
+            class: "drawer-backdrop items-start justify-center pt-80",
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "command-palette-panel",
-                style: "width: 620px; max-width: 92vw; background: #16192e; border: 1px solid rgba(99, 102, 241, 0.4); border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.8); overflow: hidden; display: flex; flex-direction: column;",
+                class: "command-palette-panel stack w-620 max-w-92vw bg-surface-deep border-indigo-40 rounded-2xl shadow-20-50-80 overflow-hidden",
                 onclick: move |e| e.stop_propagation(),
 
                 // Header search bar
                 div {
-                    style: "display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.02);",
-                    span { style: "font-size: 18px; color: var(--accent-primary);", "⌘" }
+                    class: "row gap-12 border-b-subtle bg-white-2 py-14 px-18",
+                    span { class: "fs-xl text-accent", "⌘" }
                     input {
-                        style: "flex: 1; background: transparent; border: none; outline: none; font-size: 15px; color: var(--text-primary); font-family: inherit;",
+                        class: "flex-1 bg-transparent border-0 outline-none fs-base-plus text-primary font-inherit",
                         placeholder: translate(locale, "palette.placeholder"),
                         autofocus: true,
                         value: "{query}",
                         oninput: move |e| query.set(e.value()),
                     }
                     span {
-                        style: "font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.1); color: var(--text-muted);",
+                        class: "fs-xs rounded-sm bg-white-10 muted py-2 px-6",
                         "ESC"
                     }
                 }
 
                 // Tabs (BookOrbit order: All | Books | Authors | Series | Actions)
                 div {
-                    style: "display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); background: rgba(255,255,255,0.015);",
+                    class: "flex gap-6 border-b-subtle bg-white-1-5 py-8 px-16",
                     for (t_id, t_label) in [
                         ("all", translate(locale, "media.all")),
                         ("books", translate(locale, "media.books")),
@@ -253,10 +251,10 @@ pub fn CommandPalette(
                         ("actions", translate(locale, "table.col_actions")),
                     ] {
                         button {
-                            style: if tab == t_id {
-                                "padding: 3px 10px; font-size: 11px; border-radius: 6px; background: #6366f1; color: #fff; border: none; font-weight: 600; cursor: pointer;"
+                            class: if tab == t_id {
+                                "fs-xs rounded-md bg-indigo text-white border-0 font-semibold pointer py-3 px-10"
                             } else {
-                                "padding: 3px 10px; font-size: 11px; border-radius: 6px; background: rgba(255,255,255,0.04); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;"
+                                "fs-xs rounded-md bg-white-4 text-secondary border-subtle pointer py-3 px-10"
                             },
                             onclick: move |_| active_tab.set(t_id),
                             "{t_label}"
@@ -266,12 +264,12 @@ pub fn CommandPalette(
 
                 // Results list (BookOrbit order: Continue Reading / Books -> Authors -> Series -> Actions)
                 div {
-                    style: "max-height: 420px; overflow-y: auto; padding: 8px;",
+                    class: "max-h-420 overflow-y-auto p-8",
 
                     // 0. Continue reading when query is empty
                     if q.is_empty() && (tab == "all" || tab == "books") && !continue_reading.is_empty() {
                         div {
-                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; padding: 6px 12px; letter-spacing: 0.5px;",
+                            class: "fs-xs font-bold muted uppercase tracking-05px py-6 px-12",
                             {translate(locale, "library.continue_reading")}
                         }
                         for b in continue_reading.iter() {
@@ -280,17 +278,16 @@ pub fn CommandPalette(
                                 let pct = b.progress_percent.round() as i32;
                                 rsx! {
                                     div {
-                                        class: "palette-item",
-                                        style: "display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-radius: 8px; cursor: pointer;",
+                                        class: "palette-item row justify-between rounded-lg pointer py-9 px-14",
                                         onclick: move |_| {
                                             on_action.call(PaletteAction::ReadBook(book_for_read.clone()));
                                             on_close.call(());
                                         },
-                                        div { style: "display: flex; flex-direction: column; gap: 2px;",
-                                            span { style: "font-size: 13px; font-weight: 600; color: var(--text-primary);", "{b.title}" }
-                                            span { style: "font-size: 11px; color: var(--text-muted);", "{b.author}" }
+                                        div { class: "stack gap-2",
+                                            span { class: "fs-md font-semibold text-primary", "{b.title}" }
+                                            span { class: "fs-xs muted", "{b.author}" }
                                         }
-                                        span { style: "font-size: 11px; color: #a5b4fc; font-weight: 600;", "{pct}%" }
+                                        span { class: "fs-xs text-indigo-fg-soft font-semibold", "{pct}%" }
                                     }
                                 }
                             }
@@ -300,7 +297,7 @@ pub fn CommandPalette(
                     // 1. Books section
                     if (tab == "all" || tab == "books") && !matched_books.is_empty() {
                         div {
-                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; padding: 8px 12px 6px; letter-spacing: 0.5px;",
+                            class: "section-title",
                             {
                                 let b_count = matched_books.len().to_string();
                                 translate_fmt(locale, "palette.books_section", &[("count", &b_count)])
@@ -321,20 +318,18 @@ pub fn CommandPalette(
                                 };
                                 rsx! {
                                     div {
-                                        class: "palette-item",
-                                        style: "display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 8px; cursor: pointer; transition: background 0.15s ease;",
+                                        class: "palette-item row justify-between rounded-lg pointer transition-bg-ease py-10 px-14",
                                         onclick: move |_| {
                                             on_action.call(PaletteAction::SelectBook(book_for_select.clone()));
                                             on_close.call(());
                                         },
-                                        div { style: "display: flex; flex-direction: column; gap: 2px;",
-                                            span { style: "font-size: 13px; font-weight: 600; color: var(--text-primary);", "{b.title}" }
-                                            span { style: "font-size: 11px; color: var(--text-muted);", "{b.author}{series_info}" }
+                                        div { class: "stack gap-2",
+                                            span { class: "fs-md font-semibold text-primary", "{b.title}" }
+                                            span { class: "fs-xs muted", "{b.author}{series_info}" }
                                         }
-                                        div { style: "display: flex; align-items: center; gap: 8px;",
+                                        div { class: "row gap-8",
                                             button {
-                                                class: "btn btn-secondary",
-                                                style: "font-size: 11px; padding: 4px 8px;",
+                                                class: "btn btn-secondary fs-xs py-4 px-8",
                                                 onclick: {
                                                     let b_r = book_for_read.clone();
                                                     move |e: Event<MouseData>| {
@@ -355,7 +350,7 @@ pub fn CommandPalette(
                     // 2. Authors section
                     if (tab == "all" || tab == "authors") && !matched_authors.is_empty() {
                         div {
-                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; padding: 8px 12px 6px; letter-spacing: 0.5px;",
+                            class: "section-title",
                             "{translate(locale, \"nav.authors\")}"
                         }
                         for author in matched_authors.iter() {
@@ -363,14 +358,13 @@ pub fn CommandPalette(
                                 let a_clone = author.clone();
                                 rsx! {
                                     div {
-                                        class: "palette-item",
-                                        style: "display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;",
+                                        class: "palette-item row justify-between rounded-lg pointer fs-md py-9 px-14",
                                         onclick: move |_| {
                                             on_action.call(PaletteAction::FilterAuthor(a_clone.clone()));
                                             on_close.call(());
                                         },
                                         span { "{author}" }
-                                        span { style: "font-size: 11px; color: var(--text-muted);", "{translate(locale, \"nav.authors\")}" }
+                                        span { class: "fs-xs muted", "{translate(locale, \"nav.authors\")}" }
                                     }
                                 }
                             }
@@ -380,7 +374,7 @@ pub fn CommandPalette(
                     // 3. Series section
                     if (tab == "all" || tab == "series") && !matched_series.is_empty() {
                         div {
-                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; padding: 8px 12px 6px; letter-spacing: 0.5px;",
+                            class: "section-title",
                             "{translate(locale, \"nav.series\")}"
                         }
                         for ser in matched_series.iter() {
@@ -388,14 +382,13 @@ pub fn CommandPalette(
                                 let s_clone = ser.clone();
                                 rsx! {
                                     div {
-                                        class: "palette-item",
-                                        style: "display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; color: #c4b5fd;",
+                                        class: "palette-item row justify-between rounded-lg pointer fs-md text-violet-fg-soft py-9 px-14",
                                         onclick: move |_| {
                                             on_action.call(PaletteAction::FilterSeries(s_clone.clone()));
                                             on_close.call(());
                                         },
                                         span { "{ser}" }
-                                        span { style: "font-size: 11px; color: var(--text-muted);", "{translate(locale, \"nav.series\")}" }
+                                        span { class: "fs-xs muted", "{translate(locale, \"nav.series\")}" }
                                     }
                                 }
                             }
@@ -405,7 +398,7 @@ pub fn CommandPalette(
                     // 4. Actions section
                     if (tab == "all" || tab == "actions") && !matched_actions.is_empty() {
                         div {
-                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; padding: 8px 12px 6px; letter-spacing: 0.5px;",
+                            class: "section-title",
                             {translate(locale, "palette.quick_actions")}
                         }
                         for (label, action, _) in matched_actions.iter().take(if tab == "all" { 5 } else { 30 }) {
@@ -413,14 +406,13 @@ pub fn CommandPalette(
                                 let act = (*action).clone();
                                 rsx! {
                                     div {
-                                        class: "palette-item",
-                                        style: "display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text-primary); transition: background 0.15s ease;",
+                                        class: "palette-item row justify-between rounded-lg pointer fs-md text-primary transition-bg-ease py-10 px-14",
                                         onclick: move |_| {
                                             on_action.call(act.clone());
                                             on_close.call(());
                                         },
                                         span { "{label}" }
-                                        span { style: "font-size: 11px; color: var(--accent-primary);", {translate(locale, "palette.run")} }
+                                        span { class: "fs-xs text-accent", {translate(locale, "palette.run")} }
                                     }
                                 }
                             }
@@ -430,7 +422,7 @@ pub fn CommandPalette(
 
                 // Footer tips
                 div {
-                    style: "display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: rgba(0,0,0,0.3); border-top: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-muted);",
+                    class: "row justify-between bg-black-30 border-t-subtle fs-xs muted py-8 px-16",
                     span { {translate(locale, "palette.tip")} }
                     span { "Vellum v1.0 • Rust Native" }
                 }

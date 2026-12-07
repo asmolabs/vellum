@@ -88,24 +88,22 @@ pub fn BulkConvertModal(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: center; justify-content: center;",
+            class: "drawer-backdrop items-center justify-center",
             onclick: move |_| {
                 if !*is_running.read() {
                     on_close.call(());
                 }
             },
             div {
-                class: "modal-card",
-                style: "width: 480px; max-width: 94vw; padding: 24px; display: flex; flex-direction: column; gap: 16px;",
+                class: "modal-card stack w-480 max-w-94vw gap-16 p-24",
                 onclick: move |e| e.stop_propagation(),
 
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between;",
+                    class: "row justify-between",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px;", {translate(locale, "bulk.convert_title")} }
+                        h2 { class: "fs-xl m-0", {translate(locale, "bulk.convert_title")} }
                         p {
-                            style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);",
+                            class: "fs-sm muted mx-0 mt-4 mb-0",
                             {
                                 let count_str = count.to_string();
                                 translate_fmt(locale, "bulk.selected_count", &[("count", &count_str)])
@@ -121,8 +119,8 @@ pub fn BulkConvertModal(
                 }
 
                 div {
-                    style: "display: flex; flex-direction: column; gap: 8px;",
-                    label { style: "font-size: 13px; font-weight: 600;", {translate(locale, "bulk.target_format")} }
+                    class: "stack gap-8",
+                    label { class: "fs-md font-semibold", {translate(locale, "bulk.target_format")} }
                     select {
                         class: "form-input",
                         disabled: *is_running.read(),
@@ -138,8 +136,8 @@ pub fn BulkConvertModal(
 
                 if *is_running.read() {
                     div {
-                        style: "padding: 10px 12px; border-radius: 8px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.25); display: flex; flex-direction: column; gap: 6px;",
-                        div { style: "display: flex; justify-content: space-between; font-size: 12px; font-weight: 600;",
+                        class: "stack rounded-lg bg-indigo-8 border-indigo-25 gap-6 py-10 px-12",
+                        div { class: "flex justify-between fs-sm font-semibold",
                             span {
                                 {
                                     let d = done_val.to_string();
@@ -149,11 +147,11 @@ pub fn BulkConvertModal(
                             }
                             span { "{pct:.0}%" }
                         }
-                        div { style: "width: 100%; height: 6px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden;",
-                            div { style: "width: {pct}%; height: 100%; background: var(--accent-primary); transition: width 0.15s ease;" }
+                        div { class: "w-full h-6 bg-white-8 rounded-pill overflow-hidden",
+                            div { class: "h-full bg-accent transition-width", style: "width: {pct}%;" }
                         }
                         if !current_title.read().is_empty() {
-                            div { style: "font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+                            div { class: "fs-xs muted nowrap overflow-hidden text-ellipsis",
                                 {translate_fmt(locale, "bulk.running", &[("title", &current_title.read())])}
                             }
                         }
@@ -172,8 +170,8 @@ pub fn BulkConvertModal(
                         };
                         rsx! {
                             div {
-                                style: "padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--border-subtle); font-size: 13px; display: flex; flex-direction: column; gap: 6px;",
-                                div { style: "font-weight: 600;",
+                                class: "stack rounded-lg bg-white-4 border-subtle fs-md gap-6 py-10 px-12",
+                                div { class: "font-semibold",
                                     {translate_fmt(
                                         locale,
                                         "bulk.convert_summary",
@@ -187,7 +185,7 @@ pub fn BulkConvertModal(
                                     )}
                                 }
                                 for err in rep.errors.iter().take(5) {
-                                    div { style: "font-size: 12px; color: #fca5a5;", "• {err}" }
+                                    div { class: "fs-sm text-danger-fg-soft", "• {err}" }
                                 }
                             }
                         }
@@ -195,7 +193,7 @@ pub fn BulkConvertModal(
                 }
 
                 div {
-                    style: "display: flex; justify-content: flex-end; gap: 10px;",
+                    class: "flex justify-end gap-10",
                     if *is_running.read() {
                         button {
                             class: "btn btn-danger",

@@ -108,19 +108,17 @@ pub fn ContentSearchModal(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: center; justify-content: center;",
+            class: "drawer-backdrop items-center justify-center",
             onclick: move |_| on_close.call(()),
             div {
-                class: "modal-card",
-                style: "width: 760px; max-width: 94vw; max-height: 85vh; display: flex; flex-direction: column; padding: 24px; gap: 16px;",
+                class: "modal-card stack w-760 max-w-94vw max-h-85vh gap-16 p-24",
                 onclick: move |e| e.stop_propagation(),
 
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between;",
+                    class: "row justify-between",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px;", {translate(locale, "search.title")} }
-                        p { style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);", {translate(locale, "search.subtitle")} }
+                        h2 { class: "fs-xl m-0", {translate(locale, "search.title")} }
+                        p { class: "fs-sm muted mx-0 mt-4 mb-0", {translate(locale, "search.subtitle")} }
                     }
                     button {
                         class: "btn btn-secondary",
@@ -130,10 +128,9 @@ pub fn ContentSearchModal(
                 }
 
                 div {
-                    style: "display: flex; gap: 8px; align-items: center;",
+                    class: "row gap-8",
                     input {
-                        class: "form-input",
-                        style: "flex: 1;",
+                        class: "form-input flex-1",
                         placeholder: translate(locale, "search.placeholder"),
                         value: "{query}",
                         oninput: move |e| query.set(e.value()),
@@ -165,17 +162,17 @@ pub fn ContentSearchModal(
 
                 if let Some((msg, ok)) = status_msg.read().as_ref() {
                     div {
-                        style: if *ok {
-                            "padding: 8px 12px; border-radius: 6px; font-size: 13px; background: rgba(34,197,94,0.12); color: #86efac; border: 1px solid rgba(34,197,94,0.3);"
+                        class: if *ok {
+                            "rounded-md fs-md bg-green-12 text-success-fg-light border-green-30 py-8 px-12"
                         } else {
-                            "padding: 8px 12px; border-radius: 6px; font-size: 13px; background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.3);"
+                            "rounded-md fs-md bg-danger-12 text-danger-fg-soft border-danger-30 py-8 px-12"
                         },
                         "{msg}"
                     }
                 }
 
                 div {
-                    style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;",
+                    class: "stack flex-1 overflow-y-auto gap-10",
                     for hit in results.read().iter() {
                         {
                             let book_opt = book_map.get(&hit.book_id).cloned();
@@ -193,7 +190,7 @@ pub fn ContentSearchModal(
                             );
                             rsx! {
                                 div {
-                                    style: "padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); cursor: pointer;",
+                                    class: "rounded-lg bg-white-3 border-line pointer p-12",
                                     onclick: move |_| {
                                         if let Some(b) = book_opt.clone() {
                                             on_select_book.call(b);
@@ -201,12 +198,12 @@ pub fn ContentSearchModal(
                                         }
                                     },
                                     div {
-                                        style: "display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; margin-bottom: 4px;",
+                                        class: "flex justify-between font-semibold fs-base mb-4",
                                         span { "{title}" }
-                                        span { style: "font-size: 12px; color: var(--text-muted);", "{chap_label}" }
+                                        span { class: "fs-sm muted", "{chap_label}" }
                                     }
                                     p {
-                                        style: "margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.4;",
+                                        class: "fs-md text-secondary leading-1-4 m-0",
                                         "{snippet}"
                                     }
                                 }

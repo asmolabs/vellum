@@ -220,17 +220,16 @@ pub fn EpubEditorModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: 780px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column;",
+                class: "drawer-panel stack w-780 max-w-95vw max-h-90vh",
                 onclick: move |evt| evt.stop_propagation(),
 
                 // Header
-                div { class: "drawer-header", style: "border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 12px;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "font-size: 22px;", "🛠️" }
+                div { class: "drawer-header border-b-line pb-12 mb-12",
+                    div { class: "row gap-10",
+                        span { class: "fs-2xl-plus", "🛠️" }
                         div {
-                            h3 { style: "font-size: 16px; font-weight: 700; margin: 0;", {translate(locale, "epub.title")} }
-                            p { style: "font-size: 12px; color: var(--text-secondary); margin: 0;", "{book.title} — {book.author}" }
+                            h3 { class: "fs-lg font-bold m-0", {translate(locale, "epub.title")} }
+                            p { class: "fs-sm text-secondary m-0", "{book.title} — {book.author}" }
                         }
                     }
                     button {
@@ -243,26 +242,26 @@ pub fn EpubEditorModal(
                 // Notification Banner
                 if let Some((msg, is_success)) = notification.read().as_ref() {
                     div {
-                        style: if *is_success {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);"
+                        class: if *is_success {
+                            "rounded-md fs-md bg-success-15 text-success-fg border-success-30 py-10 px-14 mb-12"
                         } else {
-                            "padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);"
+                            "rounded-md fs-md bg-danger-15 text-danger-fg border-danger-30 py-10 px-14 mb-12"
                         },
                         "{msg}"
                     }
                 }
 
                 // Tab Switcher
-                div { style: "display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;",
+                div { class: "flex gap-8 border-b-line pb-8 mb-14",
                     button {
                         class: if *active_tab.read() == "diagnostics" { "btn btn-primary" } else { "btn btn-secondary" },
-                        style: "font-size: 13px; padding: 6px 14px;",
+                        class: "fs-md py-6 px-14",
                         onclick: move |_| active_tab.set("diagnostics".to_string()),
                         {translate(locale, "epub.tab_diag")}
                     }
                     button {
                         class: if *active_tab.read() == "toc" { "btn btn-primary" } else { "btn btn-secondary" },
-                        style: "font-size: 13px; padding: 6px 14px;",
+                        class: "fs-md py-6 px-14",
                         onclick: move |_| active_tab.set("toc".to_string()),
                         {
                             let toc_len = toc_entries.read().len().to_string();
@@ -272,9 +271,9 @@ pub fn EpubEditorModal(
                 }
 
                 // Body content based on tab
-                div { style: "flex: 1; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 14px;",
+                div { class: "stack flex-1 overflow-y-auto gap-14 pr-4",
                     if *is_loading.read() {
-                        div { style: "display: flex; align-items: center; justify-content: center; height: 180px; color: var(--text-secondary);",
+                        div { class: "row justify-center h-180 text-secondary",
                             {translate(locale, "epub.analyzing")}
                         }
                     } else if *active_tab.read() == "diagnostics" {

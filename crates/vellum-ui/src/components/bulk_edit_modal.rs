@@ -31,14 +31,13 @@ pub fn BulkEditModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: 540px;",
+                class: "drawer-panel w-540",
                 onclick: move |evt| evt.stop_propagation(),
 
                 div { class: "drawer-header",
-                    div { style: "display: flex; align-items: center; gap: 8px;",
-                        span { style: "font-size: 18px;", "✏️" }
-                        h3 { style: "font-size: 16px; font-weight: 700;", {translate_fmt(locale, "bulk.edit_title", &[("count", &count_str)])} }
+                    div { class: "row gap-8",
+                        span { class: "fs-xl", "✏️" }
+                        h3 { class: "fs-lg font-bold", {translate_fmt(locale, "bulk.edit_title", &[("count", &count_str)])} }
                     }
                     button {
                         class: "btn btn-icon",
@@ -47,11 +46,11 @@ pub fn BulkEditModal(
                     }
                 }
 
-                p { style: "font-size: 12px; color: var(--text-secondary); line-height: 1.5;",
+                p { class: "fs-sm text-secondary leading-1-5",
                     {translate(locale, "bulk.edit_hint")}
                 }
 
-                div { style: "display: flex; flex-direction: column; gap: 14px; margin-top: 6px;",
+                div { class: "stack gap-14 mt-6",
                     div { class: "drawer-form-group",
                         label { class: "drawer-form-label", {translate(locale, "bulk.common_author")} }
                         input {
@@ -62,7 +61,7 @@ pub fn BulkEditModal(
                         }
                     }
 
-                    div { style: "display: flex; flex-direction: column; gap: 8px; padding: 12px; background: rgba(167, 139, 250, 0.05); border: 1px solid rgba(167, 139, 250, 0.2); border-radius: 8px;",
+                    div { class: "stack gap-8 bg-violet-5 border-violet-20 rounded-lg p-12",
                         div { class: "drawer-form-group",
                             label { class: "drawer-form-label", {translate(locale, "bulk.assign_series")} }
                             input {
@@ -73,13 +72,13 @@ pub fn BulkEditModal(
                             }
                         }
 
-                        label { style: "display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; margin-top: 4px;",
+                        label { class: "row gap-8 pointer fs-sm mt-4",
                             input {
                                 r#type: "checkbox",
                                 checked: *auto_index.read(),
                                 onchange: move |e| auto_index.set(e.value() == "true"),
                             }
-                            span { style: "font-weight: 500; color: #c4b5fd;", {translate(locale, "bulk.auto_index")} }
+                            span { class: "font-medium text-violet-fg-soft", {translate(locale, "bulk.auto_index")} }
                         }
                     }
 
@@ -103,7 +102,7 @@ pub fn BulkEditModal(
                         }
                     }
 
-                    div { style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;",
+                    div { class: "flex justify-end gap-10 mt-14",
                         button {
                             class: "btn btn-secondary",
                             onclick: move |_| on_close.call(()),

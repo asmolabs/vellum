@@ -70,19 +70,17 @@ pub fn ImportRulesModal(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: center; justify-content: center;",
+            class: "drawer-backdrop items-center justify-center",
             onclick: move |_| on_close.call(()),
             div {
-                class: "modal-card",
-                style: "width: 740px; max-width: 94vw; max-height: 85vh; display: flex; flex-direction: column; padding: 24px; gap: 14px;",
+                class: "modal-card stack w-740 max-w-94vw max-h-85vh gap-14 p-24",
                 onclick: move |e| e.stop_propagation(),
 
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between;",
+                    class: "row justify-between",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px;", {translate(locale, "rules.title")} }
-                        p { style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);", {translate(locale, "rules.subtitle")} }
+                        h2 { class: "fs-xl m-0", {translate(locale, "rules.title")} }
+                        p { class: "fs-sm muted mx-0 mt-4 mb-0", {translate(locale, "rules.subtitle")} }
                     }
                     button {
                         class: "btn btn-secondary",
@@ -92,9 +90,9 @@ pub fn ImportRulesModal(
                 }
 
                 div {
-                    style: "padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;",
+                    class: "stack rounded-lg bg-white-3 border-line gap-8 p-12",
                     div {
-                        style: "display: grid; grid-template-columns: 1fr 140px 1fr; gap: 8px;",
+                        class: "grid cols-1-140-1 gap-8",
                         input {
                             class: "form-input",
                             placeholder: translate(locale, "rules.name_ph"),
@@ -123,7 +121,7 @@ pub fn ImportRulesModal(
                         }
                     }
                     div {
-                        style: "display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px; align-items: center;",
+                        class: "grid cols-2-auto-2 gap-8 items-center",
                         input {
                             class: "form-input",
                             placeholder: translate(locale, "rules.tags_ph"),
@@ -137,7 +135,7 @@ pub fn ImportRulesModal(
                             oninput: move |e| set_series.set(e.value()),
                         }
                         label {
-                            style: "display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;",
+                            class: "row gap-6 fs-sm pointer",
                             input {
                                 r#type: "checkbox",
                                 checked: *auto_polish.read(),
@@ -155,19 +153,19 @@ pub fn ImportRulesModal(
 
                 if let Some((msg, ok)) = status_msg.read().as_ref() {
                     div {
-                        style: if *ok {
-                            "padding: 8px 12px; border-radius: 6px; font-size: 13px; background: rgba(34,197,94,0.12); color: #86efac; border: 1px solid rgba(34,197,94,0.3);"
+                        class: if *ok {
+                            "rounded-md fs-md bg-green-12 text-success-fg-light border-green-30 py-8 px-12"
                         } else {
-                            "padding: 8px 12px; border-radius: 6px; font-size: 13px; background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.3);"
+                            "rounded-md fs-md bg-danger-12 text-danger-fg-soft border-danger-30 py-8 px-12"
                         },
                         "{msg}"
                     }
                 }
 
                 div {
-                    style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;",
+                    class: "stack flex-1 overflow-y-auto gap-8",
                     if rules.read().is_empty() {
-                        p { style: "color: var(--text-muted); font-size: 13px; text-align: center; padding: 20px;", {translate(locale, "rules.empty")} }
+                        p { class: "muted fs-md text-center p-20", {translate(locale, "rules.empty")} }
                     }
                     for rule in rules.read().iter() {
                         {
@@ -179,22 +177,22 @@ pub fn ImportRulesModal(
                             let mut p_delete = persist.clone();
                             rsx! {
                                 div {
-                                    style: "padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; gap: 12px;",
+                                    class: "row rounded-lg bg-white-3 border-line justify-between gap-12 py-10 px-12",
                                     div {
-                                        style: "display: flex; flex-direction: column; gap: 2px;",
+                                        class: "stack gap-2",
                                         div {
-                                            style: "font-weight: 600; font-size: 13px;",
+                                            class: "font-semibold fs-md",
                                             "{rule.name} ",
-                                            span { style: "font-weight: 400; color: var(--text-muted);", "({rule.match_regex})" }
+                                            span { class: "font-normal muted", "({rule.match_regex})" }
                                         }
                                         div {
-                                            style: "font-size: 12px; color: var(--text-secondary);",
+                                            class: "fs-sm text-secondary",
                                             "{translate(locale, \"table.col_tags\")}: {tags_str} • {translate(locale, \"table.col_series\")}: {ser_str} • Polish: ",
                                             {if rule.auto_polish { translate(locale, "rules.yes") } else { translate(locale, "rules.no") }}
                                         }
                                     }
                                     div {
-                                        style: "display: flex; gap: 8px; align-items: center;",
+                                        class: "row gap-8",
                                         button {
                                             class: "btn btn-secondary",
                                             onclick: move |_| {

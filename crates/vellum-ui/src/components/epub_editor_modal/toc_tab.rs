@@ -13,18 +13,16 @@ pub(super) fn EpubTocTab(
     on_save_toc: EventHandler<()>,
 ) -> Element {
     rsx! {
-        div { style: "display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border-color);",
-            div { style: "display: flex; gap: 8px;",
+        div { class: "row justify-between border-b-line pb-8",
+            div { class: "flex gap-8",
                 button {
-                    class: "btn btn-secondary",
-                    style: "font-size: 12px; padding: 6px 12px; font-weight: 600;",
+                    class: "btn btn-secondary fs-sm font-semibold py-6 px-12",
                     disabled: *is_operating.read(),
                     onclick: move |_| on_auto_generate_toc.call(()),
                     {translate(locale, "epub.toc_auto_detect")}
                 }
                 button {
-                    class: "btn btn-secondary",
-                    style: "font-size: 12px; padding: 6px 12px;",
+                    class: "btn btn-secondary fs-sm py-6 px-12",
                     disabled: *is_operating.read(),
                     onclick: move |_| {
                         let mut list = toc_entries.read().clone();
@@ -44,8 +42,7 @@ pub(super) fn EpubTocTab(
             }
 
             button {
-                class: "btn btn-primary",
-                style: "font-size: 12px; padding: 6px 16px; font-weight: 600;",
+                class: "btn btn-primary fs-sm font-semibold py-6 px-16",
                 disabled: *is_operating.read(),
                 onclick: move |_| on_save_toc.call(()),
                 {if *is_operating.read() { translate(locale, "epub.toc_saving") } else { translate(locale, "epub.toc_save") }}
@@ -54,17 +51,16 @@ pub(super) fn EpubTocTab(
 
         // Chapters list
         if toc_entries.read().is_empty() {
-            div { style: "text-align: center; padding: 32px 16px; color: var(--text-secondary);",
-                p { style: "font-size: 14px; margin-bottom: 12px;", {translate(locale, "epub.toc_empty")} }
+            div { class: "text-center text-secondary py-32 px-16",
+                p { class: "fs-base mb-12", {translate(locale, "epub.toc_empty")} }
                 button {
-                    class: "btn btn-primary",
-                    style: "font-size: 13px;",
+                    class: "btn btn-primary fs-md",
                     onclick: move |_| on_auto_generate_toc.call(()),
                     {translate(locale, "epub.toc_generate")}
                 }
             }
         } else {
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
+            div { class: "stack gap-8",
                 for (idx, entry) in toc_entries.read().iter().enumerate() {
                     {
                         let item_idx = idx;
@@ -76,17 +72,16 @@ pub(super) fn EpubTocTab(
                         rsx! {
                             div {
                                 key: "{item_idx}",
-                                style: "display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 6px;",
+                                class: "row gap-8 bg-card border-line rounded-md py-8 px-10",
 
                                 // Index badge
-                                span { style: "font-size: 11px; font-weight: 700; color: var(--text-secondary); width: 26px; text-align: center;",
+                                span { class: "fs-xs font-bold text-secondary w-26 text-center",
                                     "#{item_idx + 1}"
                                 }
 
                                 // Title Input
                                 input {
-                                    class: "drawer-input",
-                                    style: "flex: 1; padding: 6px 10px; font-size: 13px;",
+                                    class: "drawer-input flex-1 fs-md py-6 px-10",
                                     value: "{item_label}",
                                     oninput: move |e| {
                                         let mut list = toc_entries.read().clone();
@@ -99,15 +94,14 @@ pub(super) fn EpubTocTab(
 
                                 // Target Href chip
                                 span {
-                                    style: "font-size: 11px; font-family: monospace; color: var(--text-secondary); background: rgba(255, 255, 255, 0.05); padding: 4px 8px; border-radius: 4px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                                    class: "fs-xs font-mono text-secondary bg-white-5 rounded-sm max-w-180 overflow-hidden text-ellipsis nowrap py-4 px-8",
                                     title: "{item_href}",
                                     "{item_href}"
                                 }
 
                                 // Reorder buttons
                                 button {
-                                    class: "btn btn-icon",
-                                    style: "width: 28px; height: 28px; font-size: 10px;",
+                                    class: "btn btn-icon w-28 h-28 fs-2xs",
                                     disabled: !can_up,
                                     onclick: move |_| {
                                         let mut list = toc_entries.read().clone();
@@ -123,8 +117,7 @@ pub(super) fn EpubTocTab(
                                 }
 
                                 button {
-                                    class: "btn btn-icon",
-                                    style: "width: 28px; height: 28px; font-size: 10px;",
+                                    class: "btn btn-icon w-28 h-28 fs-2xs",
                                     disabled: !can_down,
                                     onclick: move |_| {
                                         let mut list = toc_entries.read().clone();
@@ -141,8 +134,7 @@ pub(super) fn EpubTocTab(
 
                                 // Delete button
                                 button {
-                                    class: "btn btn-icon",
-                                    style: "width: 28px; height: 28px; font-size: 12px; color: #f87171;",
+                                    class: "btn btn-icon w-28 h-28 fs-sm text-danger-fg",
                                     onclick: move |_| {
                                         let mut list = toc_entries.read().clone();
                                         if item_idx < list.len() {
