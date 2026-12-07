@@ -5,8 +5,8 @@ use chrono::Utc;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
+use vellum_domain::ParamStore;
 use vellum_domain::{Book, NewsArticle, NewsFeedConfig, NewsRecipe, VellumError, VellumResult};
-use vellum_storage::ParamRepository;
 
 use crate::book_service::BookService;
 use crate::mail_service::MailService;
@@ -33,7 +33,7 @@ const MAX_FEED_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone)]
 pub struct NewsService {
     book_service: BookService,
-    param_repo: ParamRepository,
+    param_repo: Arc<dyn ParamStore>,
     mail_service: Option<Arc<MailService>>,
 }
 
@@ -46,12 +46,12 @@ impl PartialEq for NewsService {
 impl NewsService {
     pub fn new(
         book_service: BookService,
-        param_repo: ParamRepository,
+        param_repo: impl ParamStore + 'static,
         mail_service: Option<Arc<MailService>>,
     ) -> Self {
         Self {
             book_service,
-            param_repo,
+            param_repo: Arc::new(param_repo),
             mail_service,
         }
     }

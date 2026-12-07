@@ -19,6 +19,7 @@ pub mod io;
 pub mod news;
 pub mod paths;
 pub mod plugin;
+pub mod ports;
 pub mod sync;
 pub mod template;
 pub mod text;
@@ -39,5 +40,6 @@ pub use plugin::{
     LibraryPlugin, LibraryPluginInfo, MetadataEnricherPlugin, PluginDescriptor, PluginType,
     TestResult, VellumPlugin,
 };
+pub use ports::{BookStore, ParamStore, SyncStore, TagStore};
 pub use sync::{CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport};
 pub use template::{bracket_title, series_title_prefix, NamingTemplate, DEFAULT_NAMING_TEMPLATE};

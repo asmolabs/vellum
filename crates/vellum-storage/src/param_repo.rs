@@ -99,3 +99,18 @@ impl ParamRepository {
         Ok(())
     }
 }
+
+impl vellum_domain::ParamStore for ParamRepository {
+    fn get_value(&self, key: &str) -> VellumResult<Option<String>> {
+        ParamRepository::get_value(self, key)
+    }
+    fn set_value(&self, key: &str, value: &str) -> VellumResult<()> {
+        ParamRepository::set_value(self, key, value)
+    }
+    fn find_by_plugin_id_and_key(&self, plugin_id: &str, key: &str) -> VellumResult<Option<Param>> {
+        ParamRepository::find_by_plugin_id_and_key(self, plugin_id, key)
+    }
+    fn save(&self, param: &Param) -> VellumResult<Param> {
+        ParamRepository::save(self, param)
+    }
+}

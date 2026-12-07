@@ -9,11 +9,11 @@ use std::sync::{Arc, RwLock};
 
 use chrono::Utc;
 use tracing::{debug, info, warn};
+use vellum_domain::{BookStore, SyncStore, TagStore};
 use vellum_domain::{
     CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport, VellumError,
     VellumResult,
 };
-use vellum_storage::{BookRepository, SyncRepository, TagRepository};
 
 pub use folder_backend::{CloudSyncBackend, FolderSyncBackend};
 pub use gdrive_api_backend::GoogleDriveApiBackend;
@@ -23,9 +23,9 @@ pub use gdrive_oauth::GoogleDriveTokens;
 #[derive(Clone)]
 pub struct SyncService {
     config: Arc<RwLock<CloudSyncConfig>>,
-    sync_repo: SyncRepository,
-    book_repo: BookRepository,
-    tag_repo: TagRepository,
+    sync_repo: Arc<dyn SyncStore>,
+    book_repo: Arc<dyn BookStore>,
+    tag_repo: Arc<dyn TagStore>,
     library_path: PathBuf,
     tokens_path: PathBuf,
     backend: Arc<RwLock<Option<Box<dyn CloudSyncBackend>>>>,
@@ -34,9 +34,9 @@ pub struct SyncService {
 impl SyncService {
     pub fn new(
         config: CloudSyncConfig,
-        sync_repo: SyncRepository,
-        book_repo: BookRepository,
-        tag_repo: TagRepository,
+        sync_repo: impl SyncStore + 'static,
+        book_repo: impl BookStore + 'static,
+        tag_repo: impl TagStore + 'static,
         library_path: PathBuf,
     ) -> Self {
         let mut config = config;
@@ -53,9 +53,9 @@ impl SyncService {
 
         Self {
             config: Arc::new(RwLock::new(config)),
-            sync_repo,
-            book_repo,
-            tag_repo,
+            sync_repo: Arc::new(sync_repo),
+            book_repo: Arc::new(book_repo),
+            tag_repo: Arc::new(tag_repo),
             library_path,
             tokens_path,
             backend: Arc::new(RwLock::new(backend_opt)),

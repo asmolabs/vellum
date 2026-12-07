@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use vellum_domain::ParamStore;
 use vellum_domain::{
     BookConverterPlugin, BookFormatPlugin, BookTransformationPlugin, ConfigField, DeviceSyncPlugin,
     LibraryPlugin, MetadataEnricherPlugin, PluginDescriptor, TestResult, VellumError, VellumResult,
@@ -13,11 +14,10 @@ use vellum_plugins::{
     translator::EpubTranslatorPlugin,
     ExternalPluginLoader,
 };
-use vellum_storage::ParamRepository;
 
 #[derive(Clone)]
 pub struct PluginService {
-    param_repo: ParamRepository,
+    param_repo: Arc<dyn ParamStore>,
     /// When set, `password` config fields (API keys) live in the OS keychain instead of SQLite.
     secret_store: Option<crate::SecretStore>,
     external_loader: Arc<ExternalPluginLoader>,
@@ -27,11 +27,11 @@ pub struct PluginService {
 const SECRET_FIELD_TYPE: &str = "password";
 
 impl PluginService {
-    pub fn new(param_repo: ParamRepository, external_dir: Option<PathBuf>) -> Self {
+    pub fn new(param_repo: impl ParamStore + 'static, external_dir: Option<PathBuf>) -> Self {
         let dir = external_dir.unwrap_or_else(ExternalPluginLoader::default_plugins_dir);
         let external_loader = Arc::new(ExternalPluginLoader::new(dir));
         let service = Self {
-            param_repo,
+            param_repo: Arc::new(param_repo),
             secret_store: None,
             external_loader,
             plugins: Arc::new(RwLock::new(Vec::new())),
@@ -341,5 +341,48 @@ impl PluginService {
             meta = enricher.enrich_metadata(file_ref, meta, &config);
         }
         meta
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use vellum_domain::Param;
+
+    /// In-memory `ParamStore`: services depend on the port, not on SQLite.
+    #[derive(Default)]
+    struct MemoryParams(Mutex<HashMap<String, String>>);
+
+    impl ParamStore for MemoryParams {
+        fn get_value(&self, key: &str) -> VellumResult<Option<String>> {
+            Ok(self.0.lock().expect("lock").get(key).cloned())
+        }
+        fn set_value(&self, key: &str, value: &str) -> VellumResult<()> {
+            self.0
+                .lock()
+                .expect("lock")
+                .insert(key.to_string(), value.to_string());
+            Ok(())
+        }
+        fn find_by_plugin_id_and_key(&self, _: &str, _: &str) -> VellumResult<Option<Param>> {
+            Ok(None)
+        }
+        fn save(&self, param: &Param) -> VellumResult<Param> {
+            Ok(param.clone())
+        }
+    }
+
+    #[test]
+    fn test_plugin_config_round_trip_on_in_memory_store() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let plugins = PluginService::new(MemoryParams::default(), Some(dir.path().to_path_buf()));
+        assert!(plugins.is_plugin_enabled("kobo-sync"));
+
+        let mut cfg = HashMap::new();
+        cfg.insert("enabled".to_string(), serde_json::json!(false));
+        plugins.save_plugin_config("kobo-sync", &cfg).expect("save");
+        assert!(!plugins.is_plugin_enabled("kobo-sync"));
     }
 }

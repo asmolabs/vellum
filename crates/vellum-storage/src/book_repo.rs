@@ -691,3 +691,61 @@ impl BookRepository {
         Ok(hits)
     }
 }
+// --- Ports (vellum_domain::ports) : délégation vers les méthodes SQLite ---
+
+impl vellum_domain::BookStore for BookRepository {
+    fn save(&self, book: &Book) -> VellumResult<Book> {
+        BookRepository::save(self, book)
+    }
+    fn save_batch(&self, books: &[Book]) -> VellumResult<()> {
+        BookRepository::save_batch(self, books)
+    }
+    fn find_by_id(&self, id: &str) -> VellumResult<Option<Book>> {
+        BookRepository::find_by_id(self, id)
+    }
+    fn find_all(&self) -> VellumResult<Vec<Book>> {
+        BookRepository::find_all(self)
+    }
+    fn search_books(
+        &self,
+        search: Option<&str>,
+        tag_name: Option<&str>,
+    ) -> VellumResult<Vec<Book>> {
+        BookRepository::search_books(self, search, tag_name)
+    }
+    fn search_fts(&self, query: &str, tag_name: Option<&str>) -> VellumResult<Vec<Book>> {
+        BookRepository::search_fts(self, query, tag_name)
+    }
+    fn count(&self) -> VellumResult<usize> {
+        BookRepository::count(self)
+    }
+    fn delete(&self, id: &str) -> VellumResult<()> {
+        BookRepository::delete(self, id)
+    }
+    fn delete_all(&self) -> VellumResult<()> {
+        BookRepository::delete_all(self)
+    }
+    fn list_all_series(&self) -> VellumResult<Vec<(String, usize)>> {
+        BookRepository::list_all_series(self)
+    }
+    fn update_series_batch(
+        &self,
+        updates: &[(String, String, Option<f64>)],
+    ) -> VellumResult<usize> {
+        BookRepository::update_series_batch(self, updates)
+    }
+    fn replace_book_content(
+        &self,
+        book_id: &str,
+        chapters: &[(usize, String, String)],
+    ) -> VellumResult<()> {
+        BookRepository::replace_book_content(self, book_id, chapters)
+    }
+    fn search_book_content(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> VellumResult<Vec<ContentSearchHit>> {
+        BookRepository::search_book_content(self, query, limit)
+    }
+}

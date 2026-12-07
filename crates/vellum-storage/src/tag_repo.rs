@@ -62,3 +62,15 @@ impl TagRepository {
         Ok(map)
     }
 }
+
+impl vellum_domain::TagStore for TagRepository {
+    fn save(&self, tag: &Tag) -> VellumResult<Tag> {
+        TagRepository::save(self, tag)
+    }
+    fn find_by_id(&self, name: &str) -> VellumResult<Option<Tag>> {
+        TagRepository::find_by_id(self, name)
+    }
+    fn find_tags_with_book_counts(&self) -> VellumResult<BTreeMap<String, usize>> {
+        TagRepository::find_tags_with_book_counts(self)
+    }
+}

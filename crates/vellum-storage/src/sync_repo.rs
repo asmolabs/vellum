@@ -145,3 +145,27 @@ impl SyncRepository {
         Ok(rows)
     }
 }
+
+impl vellum_domain::SyncStore for SyncRepository {
+    fn record_event(&self, event: &SyncEvent) -> VellumResult<()> {
+        SyncRepository::record_event(self, event)
+    }
+    fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
+        SyncRepository::get_unsynced_events(self)
+    }
+    fn count_unsynced_events(&self) -> VellumResult<usize> {
+        SyncRepository::count_unsynced_events(self)
+    }
+    fn mark_events_synced(&self, ids: &[String], synced_at: &str) -> VellumResult<()> {
+        SyncRepository::mark_events_synced(self, ids, synced_at)
+    }
+    fn is_delta_applied(&self, filename: &str) -> VellumResult<bool> {
+        SyncRepository::is_delta_applied(self, filename)
+    }
+    fn mark_delta_applied(&self, filename: &str, client_id: &str) -> VellumResult<()> {
+        SyncRepository::mark_delta_applied(self, filename, client_id)
+    }
+    fn get_applied_deltas(&self) -> VellumResult<Vec<String>> {
+        SyncRepository::get_applied_deltas(self)
+    }
+}

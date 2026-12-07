@@ -6,7 +6,6 @@ use vellum_domain::{
     Book, DeviceAnnotation, DeviceBookInfo, DeviceKind, DeviceReadingProgress, DeviceSyncPlugin,
     VellumError, VellumResult,
 };
-use vellum_storage::BookRepository;
 
 use crate::book_service::BookService;
 use crate::plugin_service::PluginService;
@@ -39,7 +38,7 @@ impl DeviceService {
         }
     }
 
-    pub fn book_repo(&self) -> &BookRepository {
+    pub fn book_repo(&self) -> &dyn vellum_domain::BookStore {
         self.book_service.book_repo()
     }
 

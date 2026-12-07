@@ -32,8 +32,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use std::sync::Arc;
 use vellum_domain::{Book, VellumResult};
-use vellum_storage::{BookRepository, ParamRepository, SyncRepository, TagRepository};
+use vellum_domain::{BookStore, ParamStore, SyncStore, TagStore};
 
 use crate::conversion_service::ConversionService;
 use crate::metadata_service::MetadataService;
@@ -81,10 +82,10 @@ pub struct TranslateBookRequest<'a> {
 
 #[derive(Clone)]
 pub struct BookService {
-    pub(super) book_repo: BookRepository,
-    pub(super) param_repo: ParamRepository,
-    pub(super) tag_repo: TagRepository,
-    pub(super) sync_repo: Option<SyncRepository>,
+    pub(super) book_repo: Arc<dyn BookStore>,
+    pub(super) param_repo: Arc<dyn ParamStore>,
+    pub(super) tag_repo: Arc<dyn TagStore>,
+    pub(super) sync_repo: Option<Arc<dyn SyncStore>>,
     pub(super) client_id: String,
     pub(super) metadata_service: MetadataService,
     pub(super) plugin_service: PluginService,
@@ -110,19 +111,21 @@ impl BookService {
         }
     }
 
+    /// Builds the service on any persistence implementing the domain ports
+    /// (`vellum_storage` repositories in the app, in-memory fakes in tests).
     pub fn new(
-        book_repo: BookRepository,
-        param_repo: ParamRepository,
-        tag_repo: TagRepository,
+        book_repo: impl BookStore + 'static,
+        param_repo: impl ParamStore + 'static,
+        tag_repo: impl TagStore + 'static,
         metadata_service: MetadataService,
         plugin_service: PluginService,
         conversion_service: ConversionService,
         library_path: PathBuf,
     ) -> Self {
         let service = Self {
-            book_repo,
-            param_repo,
-            tag_repo,
+            book_repo: Arc::new(book_repo),
+            param_repo: Arc::new(param_repo),
+            tag_repo: Arc::new(tag_repo),
             sync_repo: None,
             client_id: "default-client".to_string(),
             metadata_service,
@@ -136,10 +139,10 @@ impl BookService {
 
     pub fn with_sync_repo(
         mut self,
-        sync_repo: SyncRepository,
+        sync_repo: impl SyncStore + 'static,
         client_id: impl Into<String>,
     ) -> Self {
-        self.sync_repo = Some(sync_repo);
+        self.sync_repo = Some(Arc::new(sync_repo));
         self.client_id = client_id.into();
         self
     }
@@ -148,16 +151,21 @@ impl BookService {
         &self.library_path
     }
 
-    pub fn book_repo(&self) -> &BookRepository {
-        &self.book_repo
+    pub fn book_repo(&self) -> &dyn BookStore {
+        self.book_repo.as_ref()
     }
 
-    pub fn param_repo(&self) -> &ParamRepository {
-        &self.param_repo
+    pub fn param_repo(&self) -> &dyn ParamStore {
+        self.param_repo.as_ref()
     }
 
-    pub fn tag_repo(&self) -> &TagRepository {
-        &self.tag_repo
+    /// Shared handle on the parameter store, for services built on top of `BookService`.
+    pub fn param_store(&self) -> Arc<dyn ParamStore> {
+        self.param_repo.clone()
+    }
+
+    pub fn tag_repo(&self) -> &dyn TagStore {
+        self.tag_repo.as_ref()
     }
 
     pub fn conversion_service(&self) -> &ConversionService {
