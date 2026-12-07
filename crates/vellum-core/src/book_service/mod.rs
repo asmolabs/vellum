@@ -1,28 +1,25 @@
 //! Service principal de gestion de la bibliothèque (import, métadonnées, conversion, audit).
 
-mod bracket_series;
 mod bulk_regex;
 mod conversion;
 mod epub_and_audit;
 mod formats_progress;
 mod lifecycle;
 mod metadata;
-mod series_suggestion;
-mod settings;
 pub mod thumbnails;
 
-pub use bracket_series::{
+pub use crate::series_service::{
     apply_series_title_prefix, parse_bracket_series, retitle_for_series_change,
     strip_series_title_prefix, BracketSeriesCandidate, BracketSeriesScanReport,
 };
-pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
-pub use conversion::BulkConvertReport;
-pub use formats_progress::ReadingStatus;
-pub use series_suggestion::{
+pub use crate::series_service::{
     extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
     SeriesSuggestionSource, TitleSeriesRule,
 };
-pub use settings::AppSetting;
+pub use crate::settings_service::AppSetting;
+pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
+pub use conversion::BulkConvertReport;
+pub use formats_progress::ReadingStatus;
 pub use thumbnails::{
     ensure_thumbnail_for_cover, generate_webp_thumbnail, thumbnail_path_for_book,
 };
@@ -85,8 +82,7 @@ pub struct BookService {
     pub(super) book_repo: Arc<dyn BookStore>,
     pub(super) param_repo: Arc<dyn ParamStore>,
     pub(super) tag_repo: Arc<dyn TagStore>,
-    pub(super) sync_repo: Option<Arc<dyn SyncStore>>,
-    pub(super) client_id: String,
+    pub(super) sync: SyncRecorder,
     pub(super) metadata_service: MetadataService,
     pub(super) plugin_service: PluginService,
     pub(super) conversion_service: ConversionService,
@@ -95,20 +91,61 @@ pub struct BookService {
 
 impl PartialEq for BookService {
     fn eq(&self, other: &Self) -> bool {
-        self.client_id == other.client_id && self.library_path == other.library_path
+        self.sync.client_id == other.sync.client_id && self.library_path == other.library_path
+    }
+}
+
+/// Records sync events for other clients; a failure is logged, never silently dropped
+/// (a missing event means the other devices would never see the change).
+#[derive(Clone)]
+pub(crate) struct SyncRecorder {
+    pub(crate) repo: Option<Arc<dyn SyncStore>>,
+    pub(crate) client_id: String,
+}
+
+impl Default for SyncRecorder {
+    fn default() -> Self {
+        Self {
+            repo: None,
+            client_id: "default-client".to_string(),
+        }
+    }
+}
+
+impl SyncRecorder {
+    pub(crate) fn record(&self, action: vellum_domain::SyncAction) {
+        if let Some(ref repo) = self.repo {
+            let event = vellum_domain::SyncEvent::new(&self.client_id, action);
+            if let Err(e) = repo.record_event(&event) {
+                tracing::warn!("Événement de synchronisation non enregistré : {e}");
+            }
+        }
     }
 }
 
 impl BookService {
-    /// Records a sync event for other clients. A failure is logged (not silently dropped):
-    /// a missing event means the other devices would never see this change.
+    /// Records a sync event for other clients (see [`SyncRecorder`]).
     pub(crate) fn record_sync_action(&self, action: vellum_domain::SyncAction) {
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(&self.client_id, action);
-            if let Err(e) = sr.record_event(&event) {
-                tracing::warn!("Événement de synchronisation non enregistré : {e}");
-            }
-        }
+        self.sync.record(action);
+    }
+
+    /// Series detection, suggestions and `[Series-NN]` title prefixes.
+    pub fn series(&self) -> crate::series_service::SeriesService {
+        crate::series_service::SeriesService::new(
+            self.book_repo.clone(),
+            self.param_repo.clone(),
+            self.sync.clone(),
+        )
+    }
+
+    /// Application settings (UI preferences, server flags, sync / SMTP configuration).
+    pub fn settings(&self) -> crate::settings_service::SettingsService {
+        crate::settings_service::SettingsService::new(self.param_repo.clone())
+    }
+
+    /// Every book of the library (used to fill the library view).
+    pub fn all_books(&self) -> VellumResult<Vec<Book>> {
+        self.book_repo.find_all()
     }
 
     /// Builds the service on any persistence implementing the domain ports
@@ -126,8 +163,7 @@ impl BookService {
             book_repo: Arc::new(book_repo),
             param_repo: Arc::new(param_repo),
             tag_repo: Arc::new(tag_repo),
-            sync_repo: None,
-            client_id: "default-client".to_string(),
+            sync: SyncRecorder::default(),
             metadata_service,
             plugin_service,
             conversion_service,
@@ -142,8 +178,10 @@ impl BookService {
         sync_repo: impl SyncStore + 'static,
         client_id: impl Into<String>,
     ) -> Self {
-        self.sync_repo = Some(Arc::new(sync_repo));
-        self.client_id = client_id.into();
+        self.sync = SyncRecorder {
+            repo: Some(Arc::new(sync_repo)),
+            client_id: client_id.into(),
+        };
         self
     }
 
@@ -239,19 +277,6 @@ impl BookService {
 
     pub fn get_total_books_count(&self) -> VellumResult<usize> {
         self.book_repo.count()
-    }
-
-    /// Retourne la locale UI persistée dans `ParamRepository`, ou la locale système par défaut.
-    pub fn get_ui_locale(&self) -> crate::i18n::Locale {
-        match self.param_repo.get_value("ui_locale") {
-            Ok(Some(code)) => crate::i18n::Locale::parse_code(&code),
-            _ => crate::i18n::Locale::detect_system(),
-        }
-    }
-
-    /// Persiste la locale UI choisie par l'utilisateur (`"fr"` ou `"en"`).
-    pub fn set_ui_locale(&self, locale: crate::i18n::Locale) -> VellumResult<()> {
-        self.param_repo.set_value("ui_locale", locale.as_code())
     }
 
     pub fn get_tags_with_counts(&self) -> VellumResult<BTreeMap<String, usize>> {

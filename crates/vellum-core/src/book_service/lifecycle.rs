@@ -219,7 +219,7 @@ impl BookService {
             Default::default()
         };
 
-        let saved_title = super::apply_series_title_prefix(
+        let saved_title = crate::series_service::apply_series_title_prefix(
             &book.title,
             book.series.as_deref(),
             book.series_index,

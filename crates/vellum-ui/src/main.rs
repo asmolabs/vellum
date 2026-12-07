@@ -146,14 +146,16 @@ fn App() -> Element {
     let opds_enabled = use_signal(|| opds_running);
     let is_syncing = use_signal(|| false);
     let sync_message = use_signal(|| None::<String>);
-    let ui_locale = use_signal(|| book_service.get_ui_locale());
+    let ui_locale = use_signal(|| book_service.settings().get_ui_locale());
     let mut ui_theme = use_signal(|| {
         book_service
+            .settings()
             .setting(vellum_core::AppSetting::UiTheme)
             .unwrap_or_else(|| "midnight".to_string())
     });
     let mut ui_font_size = use_signal(|| {
         book_service
+            .settings()
             .setting(vellum_core::AppSetting::UiFontSize)
             .unwrap_or_else(|| "normal".to_string())
     });
@@ -164,6 +166,7 @@ fn App() -> Element {
     let custom_columns = use_signal(|| custom_column_service.list_columns().unwrap_or_default());
     let watch_folder_path = use_signal(|| {
         book_service
+            .settings()
             .setting(vellum_core::AppSetting::WatchFolderPath)
             .unwrap_or_default()
     });
@@ -506,7 +509,8 @@ fn App() -> Element {
         let bs = book_service.clone();
         move |sz: String| {
             crate::platform::warn_on_err(
-                bs.set_setting(vellum_core::AppSetting::UiFontSize, &sz),
+                bs.settings()
+                    .set_setting(vellum_core::AppSetting::UiFontSize, &sz),
                 "Enregistrement de ui_font_size impossible",
             );
             ui_font_size.set(sz);
@@ -585,7 +589,7 @@ fn App() -> Element {
                 on_change_theme: {
                     let bs = book_service.clone();
                     move |t: String| {
-                        crate::platform::warn_on_err(bs.set_setting(vellum_core::AppSetting::UiTheme, &t), "Enregistrement de ui_theme impossible");
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::UiTheme, &t), "Enregistrement de ui_theme impossible");
                         ui_theme.set(t);
                     }
                 },

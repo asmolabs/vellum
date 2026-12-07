@@ -744,9 +744,13 @@ async fn test_i18n_persistence_and_api_endpoint() {
     let book_service = create_test_services(&temp);
 
     book_service
+        .settings()
         .set_ui_locale(vellum_core::Locale::En)
         .expect("persist en locale");
-    assert_eq!(book_service.get_ui_locale(), vellum_core::Locale::En);
+    assert_eq!(
+        book_service.settings().get_ui_locale(),
+        vellum_core::Locale::En
+    );
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

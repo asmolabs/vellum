@@ -104,9 +104,9 @@ pub(super) fn build_library_handlers(
                             }
                         }
                         let suggestion = if ok_count == 1 && err_count == 0 {
-                            last_book
-                                .as_ref()
-                                .and_then(|b| bs_cloned.suggest_series_for_book(b).ok().flatten())
+                            last_book.as_ref().and_then(|b| {
+                                bs_cloned.series().suggest_series_for_book(b).ok().flatten()
+                            })
                         } else {
                             None
                         };

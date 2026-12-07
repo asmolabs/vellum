@@ -414,9 +414,9 @@ pub(crate) fn build_drop_handler(
                         }
                     }
                     let suggestion = if ok == 1 && err == 0 {
-                        last_book
-                            .as_ref()
-                            .and_then(|b| bs_task.suggest_series_for_book(b).ok().flatten())
+                        last_book.as_ref().and_then(|b| {
+                            bs_task.series().suggest_series_for_book(b).ok().flatten()
+                        })
                     } else {
                         None
                     };

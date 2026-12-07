@@ -36,6 +36,8 @@ pub mod reader_provider;
 pub mod reader_store;
 pub mod search_query;
 pub mod secret_store;
+pub mod series_service;
+pub mod settings_service;
 pub mod sync_service;
 pub mod virtual_library_service;
 pub mod watch_folder;
@@ -75,6 +77,8 @@ pub use reader_provider::{BookContentProvider, ReaderContent, ReaderSection};
 pub use reader_store::*;
 pub use search_query::SearchQuery;
 pub use secret_store::SecretStore;
+pub use series_service::SeriesService;
+pub use settings_service::SettingsService;
 pub use sync_service::{
     CloudSyncBackend, FolderSyncBackend, GoogleDriveApiBackend, GoogleDriveTokens, SyncService,
 };

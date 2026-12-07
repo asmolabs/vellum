@@ -29,7 +29,9 @@ pub fn BracketSeriesModal(
             error_msg.set(None);
             let bs_task = bs.clone();
             spawn(async move {
-                let res = tokio::task::spawn_blocking(move || bs_task.scan_bracket_series()).await;
+                let res =
+                    tokio::task::spawn_blocking(move || bs_task.series().scan_bracket_series())
+                        .await;
                 is_scanning.set(false);
                 match res {
                     Ok(Ok(rep)) => {
@@ -82,9 +84,10 @@ pub fn BracketSeriesModal(
             let bs_task = bs.clone();
             spawn(async move {
                 let count_to_apply = to_apply.len();
-                let res =
-                    tokio::task::spawn_blocking(move || bs_task.apply_bracket_series(&to_apply))
-                        .await;
+                let res = tokio::task::spawn_blocking(move || {
+                    bs_task.series().apply_bracket_series(&to_apply)
+                })
+                .await;
                 is_applying.set(false);
                 match res {
                     Ok(Ok(_updated)) => {
@@ -118,8 +121,10 @@ pub fn BracketSeriesModal(
             renamed_count.set(None);
             let bs_task = bs.clone();
             spawn(async move {
-                let res =
-                    tokio::task::spawn_blocking(move || bs_task.rename_all_series_titles()).await;
+                let res = tokio::task::spawn_blocking(move || {
+                    bs_task.series().rename_all_series_titles()
+                })
+                .await;
                 is_renaming_all.set(false);
                 match res {
                     Ok(Ok(count)) => {

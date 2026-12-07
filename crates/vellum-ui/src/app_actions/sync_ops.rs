@@ -31,7 +31,7 @@ fn persist_sync_config(
 ) {
     let cfg = ss.config();
     crate::platform::warn_on_err(
-        bs.save_cloud_sync_config(&cfg),
+        bs.settings().save_cloud_sync_config(&cfg),
         "Enregistrement de la configuration de synchronisation impossible",
     );
     sync_config.set(cfg);
@@ -156,7 +156,7 @@ pub(super) fn build_sync_handlers(
                     let r = ss_cloned.sync_now();
                     let cfg = ss_cloned.config();
                     crate::platform::warn_on_err(
-                        pr_cloned.save_cloud_sync_config(&cfg),
+                        pr_cloned.settings().save_cloud_sync_config(&cfg),
                         "Enregistrement de la configuration de synchronisation impossible",
                     );
                     (r, cfg)
@@ -297,7 +297,7 @@ pub(super) fn build_sync_handlers(
                     let r = ss_cloned.connect_google_drive();
                     let cfg = ss_cloned.config();
                     crate::platform::warn_on_err(
-                        pr_cloned.save_cloud_sync_config(&cfg),
+                        pr_cloned.settings().save_cloud_sync_config(&cfg),
                         "Enregistrement de la configuration de synchronisation impossible",
                     );
                     (r, cfg)
@@ -353,7 +353,7 @@ pub(super) fn build_sync_handlers(
         move |cfg: SmtpConfig| {
             ctx.smtp_config.set(cfg.clone());
             crate::platform::warn_on_err(
-                bs.save_smtp_config(&cfg),
+                bs.settings().save_smtp_config(&cfg),
                 "Enregistrement de la configuration SMTP impossible",
             );
         }

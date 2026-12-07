@@ -189,7 +189,7 @@ pub(crate) fn render_app_overlays(
                 on_change_locale: {
                     let bs = book_service.clone();
                     move |new_loc| {
-                        let _ = bs.set_ui_locale(new_loc);
+                        let _ = bs.settings().set_ui_locale(new_loc);
                         st.ui_locale.set(new_loc);
                     }
                 },
@@ -197,7 +197,7 @@ pub(crate) fn render_app_overlays(
                 on_change_font_size: {
                     let bs = book_service.clone();
                     move |sz: String| {
-                        crate::platform::warn_on_err(bs.set_setting(vellum_core::AppSetting::UiFontSize, &sz), "Enregistrement de ui_font_size impossible");
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::UiFontSize, &sz), "Enregistrement de ui_font_size impossible");
                         st.ui_font_size.set(sz);
                     }
                 },
@@ -206,7 +206,7 @@ pub(crate) fn render_app_overlays(
                     let bs = book_service.clone();
                     move |enabled: bool| {
                         if let Err(e) =
-                            bs.set_setting_flag(vellum_core::AppSetting::OpdsLanEnabled, enabled)
+                            bs.settings().set_setting_flag(vellum_core::AppSetting::OpdsLanEnabled, enabled)
                         {
                             tracing::warn!("Impossible d'enregistrer opds_lan_enabled : {e}");
                         }
@@ -218,7 +218,7 @@ pub(crate) fn render_app_overlays(
                     let bs = book_service.clone();
                     move |enabled: bool| {
                         crate::platform::warn_on_err(
-                            bs.set_setting_flag(vellum_core::AppSetting::OpdsEnabled, enabled),
+                            bs.settings().set_setting_flag(vellum_core::AppSetting::OpdsEnabled, enabled),
                             "Enregistrement de opds_enabled impossible",
                         );
                         st.opds_enabled.set(enabled);
@@ -271,7 +271,7 @@ pub(crate) fn render_app_overlays(
                     let bs = book_service.clone();
                     move |dir: String| {
                         let locale = *st.ui_locale.read();
-                        crate::platform::warn_on_err(bs.set_setting(vellum_core::AppSetting::WatchFolderPath, &dir), "Enregistrement de watch_folder_path impossible");
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::WatchFolderPath, &dir), "Enregistrement de watch_folder_path impossible");
                         st.watch_folder_path.set(dir.clone());
                         match vellum_core::WatchFolderService::scan_once(
                             &bs,
@@ -523,7 +523,7 @@ pub(crate) fn render_app_overlays(
                         Option<String>,
                     )| {
                         let loc = *st.ui_locale.read();
-                        match bs.apply_series_suggestion(
+                        match bs.series().apply_series_suggestion(
                             &book_id,
                             &series,
                             series_index,

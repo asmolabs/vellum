@@ -1,9 +1,9 @@
 //! Réglages de l'application persistés en base, avec les secrets rangés dans `SecretStore`.
 //! L'interface passe par ces méthodes plutôt que par le dépôt de paramètres.
 
-use vellum_domain::{CloudSyncConfig, SmtpConfig, VellumResult};
+use std::sync::Arc;
 
-use super::BookService;
+use vellum_domain::{CloudSyncConfig, ParamStore, SmtpConfig, VellumResult};
 
 /// Réglage simple de l'interface ou du serveur (clé gérée par le cœur, valeur texte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,18 @@ impl AppSetting {
     }
 }
 
-impl BookService {
+/// Réglages applicatifs : préférences d'interface, drapeaux serveur, configurations de
+/// synchronisation et SMTP (secrets toujours dans `SecretStore`).
+#[derive(Clone)]
+pub struct SettingsService {
+    param_repo: Arc<dyn ParamStore>,
+}
+
+impl SettingsService {
+    pub fn new(param_repo: Arc<dyn ParamStore>) -> Self {
+        Self { param_repo }
+    }
+
     pub fn setting(&self, setting: AppSetting) -> Option<String> {
         self.param_repo.get_value(setting.key()).ok().flatten()
     }
@@ -70,8 +81,16 @@ impl BookService {
             .set_value("smtp_config", &serde_json::to_string(&persisted)?)
     }
 
-    /// Every book of the library (used to fill the library view).
-    pub fn all_books(&self) -> VellumResult<Vec<vellum_domain::Book>> {
-        self.book_repo.find_all()
+    /// Retourne la locale UI persistée dans `ParamRepository`, ou la locale système par défaut.
+    pub fn get_ui_locale(&self) -> crate::i18n::Locale {
+        match self.param_repo.get_value("ui_locale") {
+            Ok(Some(code)) => crate::i18n::Locale::parse_code(&code),
+            _ => crate::i18n::Locale::detect_system(),
+        }
+    }
+
+    /// Persiste la locale UI choisie par l'utilisateur (`"fr"` ou `"en"`).
+    pub fn set_ui_locale(&self, locale: crate::i18n::Locale) -> VellumResult<()> {
+        self.param_repo.set_value("ui_locale", locale.as_code())
     }
 }

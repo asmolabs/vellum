@@ -39,7 +39,7 @@ pub fn SeriesSuggestionModal(
 
     // Panneau de règles personnalisées
     let mut rules_open = use_signal(|| false);
-    let mut rules = use_signal(|| book_service.get_title_series_rules());
+    let mut rules = use_signal(|| book_service.series().get_title_series_rules());
     let mut rule_name = use_signal(String::new);
     let mut rule_pattern = use_signal(String::new);
     let mut rule_template = use_signal(|| "{title}".to_string());
@@ -68,7 +68,7 @@ pub fn SeriesSuggestionModal(
         let bid = cur.book_id.clone();
         move || {
             if let Ok(Some(book)) = bs.get_book_by_id(&bid) {
-                if let Ok(Some(next)) = bs.suggest_series_for_book(&book) {
+                if let Ok(Some(next)) = bs.series().suggest_series_for_book(&book) {
                     selected_choice_idx.set(0);
                     series_input.set(next.suggested_series.clone());
                     index_input.set(
@@ -337,7 +337,7 @@ pub fn SeriesSuggestionModal(
                                                 rule_error.set(None);
                                                 let mut next = rules.read().clone();
                                                 next.push(TitleSeriesRule::new(n, p, if t.is_empty() { "{title}".to_string() } else { t }));
-                                                if bs.save_title_series_rules(&next).is_ok() {
+                                                if bs.series().save_title_series_rules(&next).is_ok() {
                                                     rules.set(next);
                                                     rule_name.set(String::new());
                                                     rule_pattern.set(String::new());
@@ -378,7 +378,7 @@ pub fn SeriesSuggestionModal(
                                                                 .filter(|item| item.id != rid)
                                                                 .cloned()
                                                                 .collect();
-                                                            if bs.save_title_series_rules(&next).is_ok() {
+                                                            if bs.series().save_title_series_rules(&next).is_ok() {
                                                                 rules.set(next);
                                                                 reeval();
                                                             }

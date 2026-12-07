@@ -503,7 +503,7 @@ pub(super) async fn api_users_handler(
 }
 
 pub(super) async fn api_i18n_handler(State(service): State<Arc<BookService>>) -> Response {
-    let locale = match super::run_blocking(move || service.get_ui_locale()).await {
+    let locale = match super::run_blocking(move || service.settings().get_ui_locale()).await {
         Ok(loc) => loc,
         Err(status) => return status.into_response(),
     };

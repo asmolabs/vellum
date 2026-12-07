@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use vellum_domain::VellumResult;
 
-use super::BookService;
+use super::SeriesService;
 
 static RE_INSIDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[(?P<inside>[^\]]+)\]").expect("valid regex"));
@@ -159,7 +159,7 @@ pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<
     None
 }
 
-impl BookService {
+impl SeriesService {
     /// Analyse l'ensemble de la bibliothèque pour détecter tous les livres contenant un motif de série entre crochets.
     pub fn scan_bracket_series(&self) -> VellumResult<BracketSeriesScanReport> {
         let all_books = self.book_repo.find_all()?;
@@ -222,7 +222,7 @@ impl BookService {
             if new_title != book.title {
                 book.title = new_title;
                 let saved = self.book_repo.save(&book)?;
-                self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+                self.sync.record(vellum_domain::SyncAction::BookUpdated {
                     book: saved.clone(),
                     tags: saved.tags.clone(),
                 });

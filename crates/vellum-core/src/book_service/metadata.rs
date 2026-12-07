@@ -41,7 +41,7 @@ impl BookService {
                     book.series_index = Some((idx + 1) as f64);
                 }
                 if book.series != prev_series || book.series_index != prev_series_index {
-                    book.title = super::retitle_for_series_change(
+                    book.title = crate::series_service::retitle_for_series_change(
                         &book.title,
                         prev_series.as_deref(),
                         book.series.as_deref(),
@@ -160,7 +160,7 @@ impl BookService {
             book.series_index = None;
         }
         if book.series != prev_series || book.series_index != prev_series_index {
-            book.title = super::retitle_for_series_change(
+            book.title = crate::series_service::retitle_for_series_change(
                 &book.title,
                 prev_series.as_deref(),
                 book.series.as_deref(),
@@ -197,7 +197,7 @@ impl BookService {
 
         // Query enrichers with the bare title, without the automatic `[Series-NN]` prefix
         let bare_title = match book.series.as_deref() {
-            Some(series) => super::strip_series_title_prefix(&book.title, series),
+            Some(series) => crate::series_service::strip_series_title_prefix(&book.title, series),
             None => book.title.clone(),
         };
         let mut input_meta: HashMap<String, serde_json::Value> = HashMap::new();
@@ -229,7 +229,7 @@ impl BookService {
 
         if let Some(t) = enriched.get("title").and_then(|v| v.as_str()) {
             if !t.trim().is_empty() {
-                book.title = super::apply_series_title_prefix(
+                book.title = crate::series_service::apply_series_title_prefix(
                     t,
                     book.series.as_deref(),
                     book.series_index,

@@ -907,12 +907,15 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
         .save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
         .unwrap();
 
-    let scan = book_service.scan_bracket_series().unwrap();
+    let scan = book_service.series().scan_bracket_series().unwrap();
     assert_eq!(scan.total_books, 4);
     assert_eq!(scan.matched_count, 3);
 
     // Apply
-    let updated = book_service.apply_bracket_series(&scan.candidates).unwrap();
+    let updated = book_service
+        .series()
+        .apply_bracket_series(&scan.candidates)
+        .unwrap();
     assert_eq!(updated, 3);
 
     // Verify: titles are UNCHANGED, series and series_index are populated!

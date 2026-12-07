@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 use vellum_domain::{Book, VellumError, VellumResult};
 
-use super::{parse_bracket_series, BookService};
+use super::{parse_bracket_series, SeriesService};
 
 const SERIES_TITLE_RULES_KEY: &str = "series_title_rules";
 
@@ -321,7 +321,7 @@ pub fn validate_title_series_pattern(pattern: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-impl BookService {
+impl SeriesService {
     /// Retourne les règles personnalisées de détection/formatage de titre pour les séries.
     pub fn get_title_series_rules(&self) -> Vec<TitleSeriesRule> {
         self.param_repo
@@ -500,7 +500,7 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+        self.sync.record(vellum_domain::SyncAction::BookUpdated {
             book: saved.clone(),
             tags: saved.tags.clone(),
         });
@@ -512,7 +512,7 @@ impl BookService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ConversionService, MetadataService, PluginService};
+    use crate::{BookService, ConversionService, MetadataService, PluginService};
     use tempfile::TempDir;
     use vellum_domain::Book;
     use vellum_storage::{BookRepository, Database, ParamRepository, TagRepository};
@@ -585,6 +585,7 @@ mod tests {
         let saved_imported = book_repo.save(&imported).unwrap();
 
         let suggestion = svc
+            .series()
             .suggest_series_for_book(&saved_imported)
             .unwrap()
             .unwrap();
@@ -596,7 +597,7 @@ mod tests {
             r"^\[(?P<series>[^-\]]+)-(?P<index>\d+)\]\s*(?P<title>.+)$",
             "[{series}] {title}",
         );
-        svc.save_title_series_rules(&[rule]).unwrap();
+        svc.series().save_title_series_rules(&[rule]).unwrap();
 
         let bracket_book = book_repo
             .save(&Book::new(
@@ -604,7 +605,11 @@ mod tests {
                 "Isaac Asimov",
             ))
             .unwrap();
-        let s_custom = svc.suggest_series_for_book(&bracket_book).unwrap().unwrap();
+        let s_custom = svc
+            .series()
+            .suggest_series_for_book(&bracket_book)
+            .unwrap()
+            .unwrap();
         assert_eq!(s_custom.suggested_series, "Fondation");
         assert_eq!(s_custom.suggested_index, Some(2.0));
         assert_eq!(
