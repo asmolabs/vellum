@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, RwLock};
+use std::sync::{LazyLock, OnceLock, RwLock};
 
 use base64::Engine;
 use vellum_core::book_service::ensure_thumbnail_for_cover;
@@ -15,8 +15,19 @@ type CoverCacheMap = HashMap<CoverCacheKey, Option<String>>;
 static COVER_DATA_CACHE: LazyLock<RwLock<CoverCacheMap>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
+/// Library folder actually configured (`VELLUM_LIBRARY_DIR`, settings…), set at startup.
+static LIBRARY_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Registers the configured library folder; covers are resolved relative to it.
+pub fn set_library_dir(path: &Path) {
+    let _ = LIBRARY_DIR.set(path.to_path_buf());
+}
+
 fn default_library_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".vellum").join("library"))
+    LIBRARY_DIR
+        .get()
+        .cloned()
+        .or_else(|| dirs::home_dir().map(|h| h.join(".vellum").join("library")))
 }
 
 fn encode_file_to_data_uri(path: &Path) -> Option<String> {

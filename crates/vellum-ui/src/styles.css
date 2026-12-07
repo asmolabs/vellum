@@ -529,7 +529,6 @@ select option {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
   color: var(--text-primary);
 }
-}
 
 .form-input {
   width: 100%;

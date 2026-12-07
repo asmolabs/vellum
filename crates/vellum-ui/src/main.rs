@@ -99,6 +99,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     let services = use_hook(init_services);
+    cover_cache::set_library_dir(services.book_service.library_path());
     let book_service = services.book_service.clone();
     let sync_service = services.sync_service.clone();
     let litestream = services.litestream_service.clone();
