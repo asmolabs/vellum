@@ -541,9 +541,9 @@ fn App() -> Element {
             if *is_dragging_files.read() {
                 div { class: "drop-zone-overlay",
                     div { class: "drop-zone-box",
-                        div { style: "font-size: 36px; margin-bottom: 10px;", "📥" }
-                        h3 { style: "margin: 0 0 6px 0; font-size: 18px;", {translate(*ui_locale.read(), "toolbar.drop_title")} }
-                        p { style: "margin: 0; font-size: 13px; color: var(--text-secondary);", "EPUB, PDF, CBZ, CBR, MOBI, AZW3, TXT, MP3, M4B" }
+                        div { class: "fs-6xl mb-10", "📥" }
+                        h3 { class: "fs-xl mx-0 mt-0 mb-6", {translate(*ui_locale.read(), "toolbar.drop_title")} }
+                        p { class: "fs-md text-secondary m-0", "EPUB, PDF, CBZ, CBR, MOBI, AZW3, TXT, MP3, M4B" }
                     }
                 }
             }
@@ -618,7 +618,7 @@ fn App() -> Element {
                     div {
                         class: "win-ctrl-bar",
                         div {
-                            style: "flex: 1; height: 100%;",
+                            class: "flex-1 h-full",
                             onmousedown: move |_| {
                                 #[cfg(feature = "desktop")]
                                 dioxus::desktop::window().drag();
@@ -628,7 +628,7 @@ fn App() -> Element {
                                 dioxus::desktop::window().toggle_maximized();
                             },
                         }
-                        div { style: "display: flex; align-items: center; gap: 2px;",
+                        div { class: "row gap-2",
                             button {
                                 class: "win-ctrl-btn",
                                 title: translate(*ui_locale.read(), "window.minimize"),
@@ -701,26 +701,23 @@ fn App() -> Element {
 
                     if books.read().is_empty() {
                         div {
-                            style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 24px; max-width: 560px; margin: 0 auto; text-align: center;",
-                            span { style: "font-size: 46px;", "📚" }
-                            h2 { style: "font-size: 20px; font-weight: 700; margin: 0;", {translate(*ui_locale.read(), "onboarding.welcome")} }
-                            p { style: "font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;", {translate(*ui_locale.read(), "onboarding.subtitle")} }
-                            div { style: "display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px;",
+                            class: "stack flex-1 items-center justify-center gap-14 max-w-560 text-center py-40 px-24 my-0 mx-auto",
+                            span { class: "fs-8xl", "📚" }
+                            h2 { class: "fs-2xl font-bold m-0", {translate(*ui_locale.read(), "onboarding.welcome")} }
+                            p { class: "fs-md text-secondary leading-1-5 m-0", {translate(*ui_locale.read(), "onboarding.subtitle")} }
+                            div { class: "stack gap-8 w-full mt-8",
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-primary justify-start py-10 px-16",
                                     onclick: move |_| actions.on_import.call(()),
                                     {translate(*ui_locale.read(), "onboarding.step_import")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-secondary justify-start py-10 px-16",
                                     onclick: move |_| actions.on_import_calibre.call(()),
                                     {translate(*ui_locale.read(), "onboarding.step_calibre")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-secondary justify-start py-10 px-16",
                                     onclick: move |_| settings_open.set(true),
                                     {translate(*ui_locale.read(), "onboarding.step_gdrive")}
                                 }
@@ -782,20 +779,19 @@ fn App() -> Element {
                         }
                     } else if filtered_books.read().is_empty() {
                         div {
-                            style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--text-muted); padding: 60px 0;",
-                            span { style: "font-size: 40px;", "📚" }
-                            p { style: "font-size: 15px; font-weight: 500;", {translate(*ui_locale.read(), "toolbar.empty_title")} }
-                            p { style: "font-size: 13px;", {translate(*ui_locale.read(), "toolbar.empty_subtitle")} }
+                            class: "stack flex-1 items-center justify-center gap-12 muted py-60 px-0",
+                            span { class: "fs-7xl", "📚" }
+                            p { class: "fs-base-plus font-medium", {translate(*ui_locale.read(), "toolbar.empty_title")} }
+                            p { class: "fs-md", {translate(*ui_locale.read(), "toolbar.empty_subtitle")} }
                             button {
-                                class: "btn btn-primary",
-                                style: "margin-top: 8px;",
+                                class: "btn btn-primary mt-8",
                                 onclick: move |_| actions.on_import.call(()),
                                 {translate(*ui_locale.read(), "toolbar.add_book")}
                             }
                         }
                     } else if matches!(*view_mode.read(), ViewMode::Table | ViewMode::TableCarousel) {
-                        div { style: "display: flex; gap: 12px; flex: 1; min-height: 0; align-items: flex-start;",
-                            div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%;",
+                        div { class: "flex gap-12 flex-1 min-h-0 items-start",
+                            div { class: "stack flex-1 min-w-0 h-full",
                                 BooksTable {
                                     locale: *ui_locale.read(),
                                     books: filtered_books.read().clone(),
@@ -824,8 +820,8 @@ fn App() -> Element {
                             let total_filtered = all_filtered.len();
                             let cur_visible = (*visible_grid_count.read()).min(total_filtered);
                             rsx! {
-                                div { style: "display: flex; gap: 14px; align-items: flex-start;",
-                                    div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column;",
+                                div { class: "flex gap-14 items-start",
+                                    div { class: "stack flex-1 min-w-0",
                                         div {
                                             id: "vellum-books-grid",
                                             class: "books-grid",
@@ -887,10 +883,9 @@ fn App() -> Element {
                                         if cur_visible < total_filtered {
                                             div {
                                                 id: "vellum-grid-sentinel",
-                                                style: "display: flex; justify-content: center; align-items: center; padding: 24px 0;",
+                                                class: "row justify-center py-24 px-0",
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "font-size: 12px; padding: 6px 16px; border-radius: 8px;",
+                                                    class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
                                                     onclick: move |_| {
                                                         let cur = *visible_grid_count.peek();
                                                         visible_grid_count.set((cur + 120).min(total_filtered));
@@ -997,10 +992,10 @@ fn App() -> Element {
                     class: "modal-overlay",
                     onclick: move |_| shortcuts_open.set(false),
                     div {
-                        style: "width: min(440px, 92vw); background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 14px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 12px;",
+                        class: "stack w-min-440-92vw bg-surface border-active rounded-2xl shadow-24-64-60 gap-12 p-20",
                         onclick: move |e| e.stop_propagation(),
-                        div { style: "display: flex; align-items: center; justify-content: space-between;",
-                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", {translate(*ui_locale.read(), "shortcuts.title")} }
+                        div { class: "row justify-between",
+                            h3 { class: "fs-lg font-bold text-primary m-0", {translate(*ui_locale.read(), "shortcuts.title")} }
                             button {
                                 class: "btn btn-icon",
                                 onclick: move |_| shortcuts_open.set(false),
@@ -1018,10 +1013,10 @@ fn App() -> Element {
                             ("shortcuts.key_escape", "shortcuts.close_window"),
                         ].map(|(k, d)| (translate(*ui_locale.read(), k), translate(*ui_locale.read(), d))) {
                             div {
-                                style: "display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12.5px;",
-                                span { style: "color: var(--text-secondary);", "{desc}" }
+                                class: "row justify-between rounded-lg bg-base border-subtle fs-sm-plus py-6 px-10",
+                                span { class: "text-secondary", "{desc}" }
                                 kbd {
-                                    style: "font-family: monospace; font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--accent-primary); font-weight: 700;",
+                                    class: "font-mono fs-xs rounded-md bg-surface border-subtle text-accent font-bold py-2 px-7",
                                     "{key_label}"
                                 }
                             }

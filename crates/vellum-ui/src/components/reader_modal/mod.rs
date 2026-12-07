@@ -159,7 +159,7 @@ pub fn ReaderModal(
     );
 
     let body_style = if is_webtoon {
-        "padding: 0; overflow-y: auto; height: 100%; text-align: center;".to_string()
+        String::new()
     } else {
         format!(
             "padding: 22px {margin_h}px; text-align: {justify_css}; line-height: {line_height};"
@@ -167,7 +167,7 @@ pub fn ReaderModal(
     };
 
     let body_class = if is_webtoon {
-        "reader-screen-body webtoon-mode"
+        "reader-screen-body webtoon-mode overflow-y-auto h-full text-center p-0"
     } else {
         "reader-screen-body"
     };
@@ -251,7 +251,7 @@ pub fn ReaderModal(
 
             if let Some(ref msg) = *toast_msg.read() {
                 div {
-                    style: "position: fixed; top: 68px; right: 24px; background: rgba(16, 185, 129, 0.95); color: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 500; font-size: 13px; z-index: 200; box-shadow: 0 4px 16px rgba(0,0,0,0.3); animation: fadeInDown 0.2s ease;",
+                    class: "fixed top-68 right-24 bg-success-95 text-white rounded-lg font-medium fs-md z-200 shadow-4-16-30 anim-fade-in-down py-10 px-18",
                     "{msg}"
                 }
             }
@@ -360,8 +360,8 @@ pub fn ReaderModal(
                         style: "{body_style}",
                         if current_html.trim().is_empty() {
                             div {
-                                style: "margin: auto; text-align: center; color: var(--text-muted); padding: 60px 20px;",
-                                p { style: "font-size: 15px; font-weight: 500;", {translate(locale, "reader.empty_page")} }
+                                class: "text-center muted py-60 px-20 m-auto",
+                                p { class: "fs-base-plus font-medium", {translate(locale, "reader.empty_page")} }
                             }
                         } else {
                             div {
@@ -418,13 +418,13 @@ pub fn ReaderModal(
                         }
                     }
 
-                    div { style: "display: flex; align-items: center; gap: 16px; flex: 1; max-width: 540px; margin: 0 20px;",
+                    div { class: "row gap-16 flex-1 max-w-540 my-0 mx-20",
                         input {
                             r#type: "range",
                             min: "0",
                             max: "{total_pages.saturating_sub(1)}",
                             value: "{cur_page}",
-                            style: "flex: 1; accent-color: var(--accent-primary); cursor: pointer;",
+                            class: "flex-1 accent-themed pointer",
                             oninput: move |e| {
                                 if let Ok(target) = e.value().parse::<usize>() {
                                     let mut mut_sess = session.write();
@@ -449,7 +449,7 @@ pub fn ReaderModal(
                                 }
                             },
                         }
-                        span { style: "font-size: 12px; color: var(--text-muted); white-space: nowrap;",
+                        span { class: "fs-sm muted nowrap",
                             if is_webtoon {
                                 {translate_fmt(
                                     locale,

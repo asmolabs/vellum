@@ -25,7 +25,7 @@ pub(super) fn ReaderToolbar(
 
     rsx! {
         div { class: "reader-toolbar",
-            div { style: "display: flex; align-items: center; gap: 8px;",
+            div { class: "row gap-8",
                 button {
                     class: "btn btn-secondary",
                     onclick: move |_| on_close.call(()),
@@ -85,13 +85,13 @@ pub(super) fn ReaderToolbar(
                     }
                 }
 
-                div { style: "display: flex; flex-direction: column; margin-left: 6px; max-width: 280px;",
-                    span { style: "font-weight: 600; font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{book_title}" }
-                    span { style: "font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{chapter_title}" }
+                div { class: "stack max-w-280 ml-6",
+                    span { class: "font-semibold fs-md text-primary overflow-hidden text-ellipsis nowrap", "{book_title}" }
+                    span { class: "fs-xs muted overflow-hidden text-ellipsis nowrap", "{chapter_title}" }
                 }
             }
 
-            div { style: "display: flex; align-items: center; gap: 10px;",
+            div { class: "row gap-10",
                 if is_comic {
                     div { class: "comic-mode-pill",
                         button {
@@ -137,7 +137,7 @@ pub(super) fn ReaderToolbar(
 
                     button {
                         class: if prefs.comic_rtl { "btn btn-secondary active" } else { "btn btn-secondary" },
-                        style: "font-size: 11px; padding: 4px 10px;",
+                        class: "fs-xs py-4 px-10",
                         title: if prefs.comic_rtl {
                             translate(locale, "reader.dir_rtl_title")
                         } else {
@@ -158,8 +158,7 @@ pub(super) fn ReaderToolbar(
                     }
 
                     button {
-                        class: "btn btn-secondary",
-                        style: "font-size: 11px; padding: 4px 10px;",
+                        class: "btn btn-secondary fs-xs py-4 px-10",
                         title: match prefs.comic_fit_mode {
                             ComicFitMode::FitHeight => translate(locale, "reader.fit_height_title"),
                             ComicFitMode::FitWidth => translate(locale, "reader.fit_width_title"),
@@ -184,13 +183,13 @@ pub(super) fn ReaderToolbar(
                     }
                 } else {
                     div {
-                        style: "display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(255,255,255,0.05); border-radius: 14px; font-size: 11px; color: var(--text-secondary); cursor: default;",
+                        class: "row gap-6 bg-white-5 rounded-2xl fs-xs text-secondary cursor-default py-4 px-10",
                         title: "{translate_fmt(locale, \"reader.eta_title\", &[(\"ch\", &time_ch), (\"book\", &time_book), (\"wpm\", &prefs.words_per_minute.to_string())])}",
                         span { "⏱" }
                         span { "{time_ch}" }
                     }
 
-                    div { style: "display: flex; align-items: center; gap: 2px;",
+                    div { class: "row gap-2",
                         button {
                             class: "btn btn-icon",
                             title: translate(locale, "reader.font_smaller"),
@@ -206,7 +205,7 @@ pub(super) fn ReaderToolbar(
                             },
                             "A-"
                         }
-                        span { style: "font-size: 11px; width: 22px; text-align: center; color: var(--text-primary);", "{font_size}" }
+                        span { class: "fs-xs w-22 text-center text-primary", "{font_size}" }
                         button {
                             class: "btn btn-icon",
                             title: translate(locale, "reader.font_larger"),

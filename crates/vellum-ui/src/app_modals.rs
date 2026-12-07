@@ -367,63 +367,56 @@ pub(crate) fn render_app_overlays(
                 let loc = *st.ui_locale.read();
                 rsx! {
                     div {
-                        style: "position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--bg-surface); border: 1px solid var(--border-active); box-shadow: 0 18px 48px rgba(0,0,0,0.65); padding: 8px 16px; border-radius: 9999px; display: flex; align-items: center; gap: 10px; z-index: 1000;",
+                        class: "row fixed bottom-24 left-50pct translate-x-center bg-surface border-active shadow-18-48-65 rounded-pill gap-10 z-1000 py-8 px-16",
                         div {
-                            style: "display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--text-primary); padding-left: 4px;",
+                            class: "row gap-8 fs-sm-plus font-semibold text-primary pl-4",
                             span {
-                                style: "background: var(--accent-primary); color: #fff; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;",
+                                class: "bg-accent text-on-accent min-w-22 h-22 rounded-pill inline-flex items-center justify-center fs-xs font-bold tabular-nums py-0 px-6",
                                 "{count}"
                             }
                             span { {vellum_core::translate(loc, "selection.count_suffix")} }
                         }
-                        div { style: "width: 1px; height: 20px; background: var(--border-subtle);" }
+                        div { class: "vsep" }
                         button {
-                            class: "btn btn-primary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-primary chip-toggle",
                             onclick: move |_| st.bulk_edit_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Edit, size: 13 }
                             {vellum_core::translate(loc, "selection.bulk_edit")}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| st.bulk_convert_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::RefreshCw, size: 13 }
                             {vellum_core::translate(loc, "selection.convert")}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| st.bulk_regex_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Wrench, size: 13 }
                             {vellum_core::translate(loc, "selection.regex")}
                         }
                         if count >= 2 {
                             button {
-                                class: "btn btn-secondary",
-                                style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                                class: "btn btn-secondary chip-toggle",
                                 onclick: move |_| hd.on_bulk_merge.call(()),
                                 crate::components::LucideIcon { kind: crate::components::IconKind::Layers, size: 13 }
                                 {vellum_core::translate(loc, "selection.merge")}
                             }
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| hd.on_bulk_export.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
                             {vellum_core::translate(loc, "selection.export")}
                         }
                         button {
-                            class: "btn btn-danger",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-danger chip-toggle",
                             onclick: move |_| hd.on_bulk_delete.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Trash, size: 13 }
                             {vellum_core::translate_fmt(loc, "selection.delete_count", &[("count", &count_str)])}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 10px; font-size: 12px; border-radius: 20px; color: var(--text-muted); cursor: pointer;",
+                            class: "btn btn-secondary fs-sm rounded-chip muted pointer py-5 px-10",
                             onclick: move |_| st.selected_ids.set(HashSet::new()),
                             "✕"
                         }
@@ -596,16 +589,16 @@ pub(crate) fn render_app_overlays(
         if let Some((msg, ok)) = st.toast_msg.read().as_ref() {
             div {
                 class: "toast-banner",
-                style: if *ok {
-                    "background: rgba(20, 83, 45, 0.92); color: #dcfce7; border: 1px solid rgba(34, 197, 94, 0.45);"
+                class: if *ok {
+                    "bg-success-deep-92 text-success-fg-pale border-green-45"
                 } else {
-                    "background: rgba(127, 29, 29, 0.92); color: #fee2e2; border: 1px solid rgba(239, 68, 68, 0.45);"
+                    "bg-danger-deep-92 text-danger-fg-pale border-danger-45"
                 },
                 role: if *ok { "status" } else { "alert" },
                 "aria-live": if *ok { "polite" } else { "assertive" },
                 span { "{msg}" }
                 button {
-                    style: "background: transparent; border: none; color: inherit; cursor: pointer; font-size: 13px; padding: 0 2px;",
+                    class: "bg-transparent border-0 text-inherit pointer fs-md py-0 px-2",
                     "aria-label": translate(*st.ui_locale.read(), "common.close"),
                     onclick: move |_| st.toast_msg.set(None),
                     "✕"

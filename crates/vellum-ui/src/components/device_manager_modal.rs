@@ -374,7 +374,7 @@ pub fn DeviceManagerModal(
         }
         div {
             class: if embedded { "" } else { "modal-backdrop" },
-            style: if embedded { "flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%;" } else { "" },
+            class: if embedded { "stack flex-1 h-full min-h-0 w-full" } else { "" },
             onclick: move |_| {
                 if !embedded {
                     on_close.call(());
@@ -382,33 +382,32 @@ pub fn DeviceManagerModal(
             },
             div {
                 class: if embedded { "" } else { "modal-card" },
-                style: if embedded {
-                    "flex: 1; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border-color);"
+                class: if embedded {
+                    "stack flex-1 w-full h-full min-h-0 overflow-hidden rounded-xl bg-surface border-line p-0"
                 } else {
-                    "max-width: 980px; width: 94%; max-height: 88vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--border-color); box-shadow: 0 20px 40px rgba(0,0,0,0.35);"
+                    "stack max-w-980 w-94pct max-h-88vh overflow-hidden rounded-3xl bg-surface border-line shadow-20-40-35 p-0"
                 },
                 onclick: move |e| e.stop_propagation(),
 
                 // Header
                 div {
-                    style: "padding: 20px 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; background: var(--bg-surface-elevated, var(--bg-surface));",
-                    div { style: "display: flex; align-items: center; gap: 12px;",
+                    class: "row border-b-line justify-between bg-surface-elevated py-20 px-24",
+                    div { class: "row gap-12",
                         span {
-                            style: "width: 40px; height: 40px; border-radius: 10px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                            class: "w-40 h-40 rounded-card bg-accent-glow text-accent inline-flex items-center justify-center",
                             LucideIcon { kind: IconKind::BookOpen, size: 22 }
                         }
                         div {
-                            h2 { style: "font-size: 17px; font-weight: 700; margin: 0 0 3px 0; color: var(--text-primary);",
+                            h2 { class: "fs-lg-plus font-bold text-primary mx-0 mt-0 mb-3",
                                 {translate(locale, "device_manager.title")}
                             }
-                            p { style: "font-size: 12px; margin: 0; color: var(--text-muted);",
+                            p { class: "fs-sm muted m-0",
                                 {translate(locale, "device_manager.subtitle")}
                             }
                         }
                     }
                     button {
-                        class: "btn-icon",
-                        style: "width: 32px; height: 32px; border-radius: 8px; border: none; background: transparent; cursor: pointer; color: var(--text-muted); display: flex; align-items: center; justify-content: center;",
+                        class: "btn-icon row w-32 h-32 rounded-lg border-0 bg-transparent pointer muted justify-center",
                         onclick: move |_| on_close.call(()),
                         LucideIcon { kind: IconKind::X, size: 18 }
                     }
@@ -416,14 +415,13 @@ pub fn DeviceManagerModal(
 
                 // Device selector & Controls bar
                 div {
-                    style: "padding: 12px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "font-size: 13px; font-weight: 600; color: var(--text-secondary);",
+                    class: "row bg-sidebar border-b-line justify-between flex-wrap gap-12 py-12 px-24",
+                    div { class: "row gap-10",
+                        span { class: "fs-md font-semibold text-secondary",
                             {translate(locale, "device_manager.connected")}
                         }
                         select {
-                            class: "input-field",
-                            style: "padding: 5px 12px; font-size: 13px; font-weight: 500; border-radius: 8px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); cursor: pointer;",
+                            class: "input-field fs-md font-medium rounded-lg bg-surface text-primary border-line pointer py-5 px-12",
                             value: selected_kind.read().as_str(),
                             onchange: {
                                 let ds_tpl = device_service.clone();
@@ -449,21 +447,20 @@ pub fn DeviceManagerModal(
 
                         if let Some(ref mount) = *custom_mount.read() {
                             span {
-                                style: "font-size: 12px; color: var(--accent-primary); background: var(--accent-glow); padding: 4px 10px; border-radius: 6px; font-family: monospace;",
+                                class: "fs-sm text-accent bg-accent-glow rounded-md font-mono py-4 px-10",
                                 "{mount.display()}"
                             }
                         } else if let Some(ref comp) = cur_comp {
                             span {
-                                style: "font-size: 12px; color: var(--text-muted); background: var(--bg-surface); border: 1px solid var(--border-color); padding: 4px 10px; border-radius: 6px;",
+                                class: "fs-sm muted bg-surface border-line rounded-md py-4 px-10",
                                 "{comp.device.mount_point.display()}"
                             }
                         }
                     }
 
-                    div { style: "display: flex; align-items: center; gap: 8px;",
+                    div { class: "row gap-8",
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;",
+                            class: "btn btn-secondary fs-sm rounded-lg inline-flex items-center gap-6 py-6 px-12",
                             onclick: move |_| {
                                 if let Some(folder) = crate::platform::pick_folder(translate(locale, "device_manager.pick_mount_title")) {
                                     custom_mount.set(Some(folder));
@@ -474,8 +471,7 @@ pub fn DeviceManagerModal(
                             span { {translate(locale, "device_manager.select_custom_mount")} }
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;",
+                            class: "btn btn-secondary fs-sm rounded-lg inline-flex items-center gap-6 py-6 px-12",
                             disabled: *is_loading.read(),
                             onclick: move |_| load_comparison.call(()),
                             LucideIcon { kind: IconKind::RefreshCw, size: 14 }
@@ -483,8 +479,7 @@ pub fn DeviceManagerModal(
                         }
                         if cur_comp.is_some() || custom_mount.read().is_some() {
                             button {
-                                class: "btn btn-secondary",
-                                style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; border-color: rgba(59, 130, 246, 0.45); color: #60a5fa;",
+                                class: "btn btn-secondary fs-sm rounded-lg inline-flex items-center gap-6 border-c-info-45 text-info-fg py-6 px-12",
                                 disabled: *is_syncing_progress.read() || *is_loading.read(),
                                 onclick: move |_| do_sync_progress.call(()),
                                 span {
@@ -496,8 +491,7 @@ pub fn DeviceManagerModal(
                                 }
                             }
                             button {
-                                class: "btn btn-secondary",
-                                style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; border-color: rgba(245, 158, 11, 0.45); color: #fbbf24;",
+                                class: "btn btn-secondary fs-sm rounded-lg inline-flex items-center gap-6 border-c-warning-45 text-warning-fg py-6 px-12",
                                 disabled: *is_ejecting.read() || *is_transferring.read() || *is_importing.read(),
                                 onclick: move |_| do_eject.call(()),
                                 span {
@@ -514,13 +508,12 @@ pub fn DeviceManagerModal(
 
                 // Naming template bar (configurable per device kind)
                 div {
-                    style: "padding: 8px 24px; background: var(--bg-surface); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;",
-                    span { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);",
+                    class: "row bg-surface border-b-line gap-8 flex-wrap py-8 px-24",
+                    span { class: "fs-sm font-semibold text-secondary",
                         {translate(locale, "device_manager.naming_template_label")}
                     }
                     select {
-                        class: "input-field",
-                        style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-sidebar); color: var(--text-primary); border: 1px solid var(--border-color); cursor: pointer;",
+                        class: "input-field fs-sm rounded-md bg-sidebar text-primary border-line pointer py-4 px-8",
                         value: "{naming_template.read()}",
                         onchange: {
                             let ds_save = device_service.clone();
@@ -545,14 +538,12 @@ pub fn DeviceManagerModal(
                     }
                     input {
                         r#type: "text",
-                        class: "input-field",
-                        style: "flex: 1; min-width: 220px; padding: 4px 10px; font-size: 12px; font-family: monospace; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-sidebar); color: var(--text-primary);",
+                        class: "input-field flex-1 min-w-220 fs-sm font-mono rounded-md border-line bg-sidebar text-primary py-4 px-10",
                         value: "{naming_template.read()}",
                         oninput: move |evt: FormEvent| naming_template.set(evt.value()),
                     }
                     button {
-                        class: "btn btn-secondary",
-                        style: "font-size: 12px; padding: 4px 12px; border-radius: 6px;",
+                        class: "btn btn-secondary fs-sm rounded-md py-4 px-12",
                         onclick: {
                             let ds_save = device_service.clone();
                             move |_| {
@@ -573,7 +564,7 @@ pub fn DeviceManagerModal(
                 // Alert messages
                 if *is_loading.read() || *is_transferring.read() || *is_importing.read() || *is_syncing_progress.read() || *is_deleting.read() {
                     div {
-                        style: "margin: 12px 24px 0; padding: 10px 14px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 8px; color: #60a5fa; font-size: 13px; display: flex; align-items: center; gap: 10px;",
+                        class: "row bg-info-12 border-info-35 rounded-lg text-info-fg fs-md gap-10 py-10 px-14 mx-24 mt-12 mb-0",
                         span { class: "spin-icon",
                             LucideIcon { kind: IconKind::RefreshCw, size: 15 }
                         }
@@ -582,13 +573,13 @@ pub fn DeviceManagerModal(
                 }
                 if let Some(ref msg) = *success_msg.read() {
                     div {
-                        style: "margin: 12px 24px 0; padding: 10px 14px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; color: #10b981; font-size: 13px;",
+                        class: "bg-success-12 border-success-30 rounded-lg text-success fs-md py-10 px-14 mx-24 mt-12 mb-0",
                         "{msg}"
                     }
                 }
                 if let Some(ref msg) = *error_msg.read() {
                     div {
-                        style: "margin: 12px 24px 0; padding: 10px 14px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; color: #ef4444; font-size: 13px;",
+                        class: "bg-danger-12 border-danger-30 rounded-lg text-danger fs-md py-10 px-14 mx-24 mt-12 mb-0",
                         "{msg}"
                     }
                 }
@@ -596,26 +587,25 @@ pub fn DeviceManagerModal(
                 // Body content
                 if *is_loading.read() {
                     div {
-                        style: "padding: 60px; text-align: center; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 12px;",
+                        class: "stack text-center muted items-center gap-12 p-60",
                         span { class: "spin-icon",
                             LucideIcon { kind: IconKind::RefreshCw, size: 28 }
                         }
-                        span { style: "font-size: 14px; font-weight: 500; color: var(--text-primary);", {translate(locale, "device_manager.detecting")} }
-                        span { style: "font-size: 12px; max-width: 460px;", {translate(locale, "device_manager.syncing_banner")} }
+                        span { class: "fs-base font-medium text-primary", {translate(locale, "device_manager.detecting")} }
+                        span { class: "fs-sm max-w-460", {translate(locale, "device_manager.syncing_banner")} }
                     }
                 } else if cur_comp.is_none() {
                     div {
-                        style: "padding: 60px 32px; text-align: center; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 16px;",
+                        class: "stack text-center muted items-center gap-16 py-60 px-32",
                         LucideIcon { kind: IconKind::BookOpen, size: 40 }
-                        h3 { style: "margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary);",
+                        h3 { class: "fs-lg font-semibold text-primary m-0",
                             {translate(locale, "device_manager.no_device")}
                         }
-                        p { style: "margin: 0; max-width: 500px; font-size: 13px; line-height: 1.5;",
+                        p { class: "max-w-500 fs-md leading-1-5 m-0",
                             {translate(locale, "device_manager.no_device_desc")}
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "margin-top: 8px; padding: 8px 18px; border-radius: 8px; font-size: 13px;",
+                            class: "btn btn-primary rounded-lg fs-md py-8 px-18 mt-8",
                             onclick: move |_| {
                                 if let Some(folder) = crate::platform::pick_folder(translate(locale, "device_manager.pick_mount_title")) {
                                     custom_mount.set(Some(folder));
@@ -623,39 +613,38 @@ pub fn DeviceManagerModal(
                                 }
                             },
                             LucideIcon { kind: IconKind::FolderPlus, size: 16 }
-                            span { style: "margin-left: 6px;", {translate(locale, "device_manager.select_custom_mount")} }
+                            span { class: "ml-6", {translate(locale, "device_manager.select_custom_mount")} }
                         }
                     }
                 } else if let Some(ref comp) = cur_comp {
                     // Tabs Header & Search
                     div {
-                        style: "padding: 12px 24px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;",
-                        div { style: "display: flex; gap: 6px;",
+                        class: "row border-b-line justify-between flex-wrap gap-12 py-12 px-24",
+                        div { class: "flex gap-6",
                             button {
                                 class: if *active_tab.read() == 0 { "btn btn-primary" } else { "btn btn-ghost" },
-                                style: "font-size: 13px; padding: 6px 14px; border-radius: 8px;",
+                                class: "fs-md rounded-lg py-6 px-14",
                                 onclick: move |_| active_tab.set(0),
                                 {translate_fmt(locale, "device_manager.tab_to_transfer", &[("count", &comp.in_vellum_not_on_device.len().to_string())])}
                             }
                             button {
                                 class: if *active_tab.read() == 1 { "btn btn-primary" } else { "btn btn-ghost" },
-                                style: "font-size: 13px; padding: 6px 14px; border-radius: 8px;",
+                                class: "fs-md rounded-lg py-6 px-14",
                                 onclick: move |_| active_tab.set(1),
                                 {translate_fmt(locale, "device_manager.tab_on_device", &[("count", &comp.present_on_device.len().to_string())])}
                             }
                             button {
                                 class: if *active_tab.read() == 2 { "btn btn-primary" } else { "btn btn-ghost" },
-                                style: "font-size: 13px; padding: 6px 14px; border-radius: 8px;",
+                                class: "fs-md rounded-lg py-6 px-14",
                                 onclick: move |_| active_tab.set(2),
                                 {translate_fmt(locale, "device_manager.tab_only_device", &[("count", &comp.on_device_not_in_vellum.len().to_string())])}
                             }
                         }
 
-                        div { style: "position: relative; width: 260px;",
+                        div { class: "relative w-260",
                             input {
                                 r#type: "text",
-                                class: "input-field",
-                                style: "width: 100%; font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);",
+                                class: "input-field w-full fs-sm rounded-lg border-line bg-surface text-primary py-6 px-12",
                                 placeholder: translate(locale, "device_manager.search_placeholder"),
                                 value: "{search_query.read()}",
                                 oninput: move |evt: FormEvent| search_query.set(evt.value()),
@@ -698,13 +687,12 @@ pub fn DeviceManagerModal(
                             let filtered_len = to_transfer.len();
 
                             rsx! {
-                                div { style: "display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;",
+                                div { class: "stack flex-1 min-h-0 overflow-hidden",
                                     // Filter bar (Series, Author, Format, Status)
                                     div {
-                                        style: "padding: 8px 24px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;",
+                                        class: "row bg-sidebar border-b-line gap-8 flex-wrap py-8 px-24",
                                         select {
-                                            class: "input-field",
-                                            style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); max-width: 220px;",
+                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-220 py-4 px-8",
                                             value: "{f_series}",
                                             onchange: move |evt: FormEvent| filter_series.set(evt.value()),
                                             option { value: "", {translate(locale, "device_manager.filter_all_series")} }
@@ -714,8 +702,7 @@ pub fn DeviceManagerModal(
                                             }
                                         }
                                         select {
-                                            class: "input-field",
-                                            style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); max-width: 200px;",
+                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-200 py-4 px-8",
                                             value: "{f_author}",
                                             onchange: move |evt: FormEvent| filter_author.set(evt.value()),
                                             option { value: "", {translate(locale, "device_manager.filter_all_authors")} }
@@ -724,8 +711,7 @@ pub fn DeviceManagerModal(
                                             }
                                         }
                                         select {
-                                            class: "input-field",
-                                            style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color);",
+                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
                                             value: "{f_format}",
                                             onchange: move |evt: FormEvent| filter_format.set(evt.value()),
                                             option { value: "", {translate(locale, "device_manager.filter_all_formats")} }
@@ -734,8 +720,7 @@ pub fn DeviceManagerModal(
                                             }
                                         }
                                         select {
-                                            class: "input-field",
-                                            style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color);",
+                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
                                             value: "{f_status}",
                                             onchange: move |evt: FormEvent| filter_status.set(evt.value()),
                                             option { value: "all", {translate(locale, "device_manager.filter_all_statuses")} }
@@ -745,8 +730,7 @@ pub fn DeviceManagerModal(
                                         }
                                         if has_active_filters {
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 11px; padding: 4px 8px; color: var(--text-muted);",
+                                                class: "btn btn-ghost fs-xs muted py-4 px-8",
                                                 onclick: move |_| {
                                                     search_query.set(String::new());
                                                     filter_series.set(String::new());
@@ -757,17 +741,16 @@ pub fn DeviceManagerModal(
                                                 {translate(locale, "device_manager.filter_reset")}
                                             }
                                         }
-                                        span { style: "margin-left: auto; font-size: 11px; color: var(--text-muted);",
+                                        span { class: "fs-xs muted ml-auto",
                                             "{filtered_len} / {comp.in_vellum_not_on_device.len()}"
                                         }
                                     }
 
                                     div {
-                                        style: "padding: 10px 24px; background: var(--bg-surface-elevated, var(--bg-surface)); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;",
-                                        div { style: "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;",
+                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                        div { class: "row gap-8 flex-wrap",
                                             select {
-                                                class: "input-field",
-                                                style: "padding: 4px 8px; font-size: 12px; border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); cursor: pointer;",
+                                                class: "input-field fs-sm rounded-md bg-surface text-primary border-line pointer py-4 px-8",
                                                 value: "{cur_batch}",
                                                 onchange: move |evt: FormEvent| {
                                                     if let Ok(n) = evt.value().parse::<usize>() {
@@ -789,34 +772,30 @@ pub fn DeviceManagerModal(
                                                 option { value: "0", {translate(locale, "device_manager.batch_all")} }
                                             }
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_transfer_ids.set(batch_ids.clone()),
                                                 {translate_fmt(locale, "device_manager.select_batch", &[("count", &batch_len.to_string())])}
                                             }
-                                            span { style: "color: var(--border-color);", "|" }
+                                            span { class: "text-line", "|" }
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_transfer_ids.set(ids_for_select.clone()),
                                                 {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
                                             }
-                                            span { style: "color: var(--border-color);", "|" }
+                                            span { class: "text-line", "|" }
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_transfer_ids.set(HashSet::new()),
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
-                                            span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
+                                            span { class: "fs-sm muted ml-8",
                                                 {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_transfer_ids.read().len().to_string())])}
                                             }
                                         }
 
-                                        div { style: "display: flex; align-items: center; gap: 10px;",
+                                        div { class: "row gap-10",
                                             select {
-                                                class: "input-field",
-                                                style: "padding: 5px 10px; font-size: 12px; border-radius: 8px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); cursor: pointer;",
+                                                class: "input-field fs-sm rounded-lg bg-surface text-primary border-line pointer py-5 px-10",
                                                 value: "{target_format.read()}",
                                                 onchange: move |evt: FormEvent| target_format.set(evt.value()),
                                                 option { value: "auto", {translate(locale, "device_manager.target_format_auto")} }
@@ -827,8 +806,7 @@ pub fn DeviceManagerModal(
                                                 option { value: "mobi", "MOBI (Kindle)" }
                                             }
                                             button {
-                                                class: "btn btn-primary",
-                                                style: "font-size: 13px; padding: 6px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px;",
+                                                class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
                                                 disabled: *is_transferring.read() || selected_transfer_ids.read().is_empty(),
                                                 onclick: move |_| do_transfer.call(()),
                                                 if *is_transferring.read() {
@@ -843,18 +821,18 @@ pub fn DeviceManagerModal(
                                     }
 
                                     if to_transfer.is_empty() {
-                                        div { style: "padding: 48px; text-align: center; color: var(--text-muted); font-size: 13px;",
+                                        div { class: "text-center muted fs-md p-48",
                                             {translate(locale, "device_manager.empty_to_transfer")}
                                         }
                                     } else {
-                                        div { style: if embedded { "flex: 1; overflow-y: auto; min-height: 0;" } else { "flex: 1; overflow-y: auto; max-height: 400px;" },
-                                            table { style: "width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;",
+                                        div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
+                                            table { class: "w-full border-collapse fs-md text-left",
                                                 thead {
-                                                    tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
-                                                        th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
-                                                        th { style: "padding: 10px 16px; width: 120px;", {translate(locale, "toolbar.filter_format")} }
+                                                    tr { class: "border-b-line muted fs-sm",
+                                                        th { class: "w-44 py-10 px-16", "" }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
+                                                        th { class: "w-120 py-10 px-16", {translate(locale, "toolbar.filter_format")} }
                                                     }
                                                 }
                                                 tbody {
@@ -866,8 +844,7 @@ pub fn DeviceManagerModal(
                                                             rsx! {
                                                                 tr {
                                                                     key: "{b_id}",
-                                                                    style: "border-bottom: 1px solid var(--border-color); cursor: pointer; transition: background 0.15s;",
-                                                                    class: "book-row",
+                                                                    class: "book-row border-b-line pointer transition-bg",
                                                                     onclick: {
                                                                         let id_toggle = b_id.clone();
                                                                         move |_| {
@@ -880,7 +857,7 @@ pub fn DeviceManagerModal(
                                                                             selected_transfer_ids.set(set);
                                                                         }
                                                                     },
-                                                                    td { style: "padding: 10px 16px; text-align: center;",
+                                                                    td { class: "text-center py-10 px-16",
                                                                         input {
                                                                             r#type: "checkbox",
                                                                             checked: is_chk,
@@ -899,13 +876,13 @@ pub fn DeviceManagerModal(
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { style: "padding: 10px 16px; font-weight: 500; color: var(--text-primary);",
+                                                                    td { class: "font-medium text-primary py-10 px-16",
                                                                         "{b.title}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-secondary);",
+                                                                    td { class: "text-secondary py-10 px-16",
                                                                         "{b.author}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-muted); font-size: 12px;",
+                                                                    td { class: "muted fs-sm py-10 px-16",
                                                                         "{fmt_str}"
                                                                     }
                                                                 }
@@ -934,31 +911,28 @@ pub fn DeviceManagerModal(
                             let paths_for_select = all_on_dev_paths.clone();
 
                             rsx! {
-                                div { style: "display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;",
+                                div { class: "stack flex-1 min-h-0 overflow-hidden",
                                     div {
-                                        style: "padding: 10px 24px; background: var(--bg-surface-elevated, var(--bg-surface)); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;",
-                                        div { style: "display: flex; align-items: center; gap: 10px;",
+                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                        div { class: "row gap-10",
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_on_device_paths.set(paths_for_select.clone()),
                                                 {translate(locale, "device_manager.select_all")}
                                             }
-                                            span { style: "color: var(--border-color);", "|" }
+                                            span { class: "text-line", "|" }
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_on_device_paths.set(HashSet::new()),
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
-                                            span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
+                                            span { class: "fs-sm muted ml-8",
                                                 {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_on_device_paths.read().len().to_string())])}
                                             }
                                         }
 
                                         button {
-                                            class: "btn btn-secondary",
-                                            style: "font-size: 13px; padding: 6px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; border-color: rgba(239, 68, 68, 0.45); color: #f87171;",
+                                            class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
                                             disabled: *is_deleting.read() || selected_on_device_paths.read().is_empty(),
                                             onclick: move |_| {
                                                 let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
@@ -974,20 +948,20 @@ pub fn DeviceManagerModal(
                                         }
                                     }
 
-                                    div { style: if embedded { "flex: 1; min-height: 0; overflow-y: auto;" } else { "flex: 1; min-height: 0; overflow-y: auto; max-height: 450px;" },
+                                    div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
                                         if on_dev.is_empty() {
-                                            div { style: "padding: 48px; text-align: center; color: var(--text-muted); font-size: 13px;",
+                                            div { class: "text-center muted fs-md p-48",
                                                 {translate(locale, "device_manager.empty_on_device")}
                                             }
                                         } else {
-                                            table { style: "width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;",
+                                            table { class: "w-full border-collapse fs-md text-left",
                                                 thead {
-                                                    tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
-                                                        th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
-                                                        th { style: "padding: 10px 16px; width: 140px;", {translate(locale, "device_manager.col_file")} }
-                                                        th { style: "padding: 10px 16px; width: 120px;", {translate(locale, "device_manager.col_progress")} }
+                                                    tr { class: "border-b-line muted fs-sm",
+                                                        th { class: "w-44 py-10 px-16", "" }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
+                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                                        th { class: "w-120 py-10 px-16", {translate(locale, "device_manager.col_progress")} }
                                                     }
                                                 }
                                                 tbody {
@@ -998,8 +972,7 @@ pub fn DeviceManagerModal(
                                                             rsx! {
                                                                 tr {
                                                                     key: "{d.filename}",
-                                                                    style: "border-bottom: 1px solid var(--border-color); cursor: pointer;",
-                                                                    class: "book-row",
+                                                                    class: "book-row border-b-line pointer",
                                                                     onclick: {
                                                                         let p_toggle = rel_p.clone();
                                                                         move |_| {
@@ -1012,7 +985,7 @@ pub fn DeviceManagerModal(
                                                                             selected_on_device_paths.set(set);
                                                                         }
                                                                     },
-                                                                    td { style: "padding: 10px 16px; text-align: center;",
+                                                                    td { class: "text-center py-10 px-16",
                                                                         input {
                                                                             r#type: "checkbox",
                                                                             checked: is_chk,
@@ -1031,16 +1004,16 @@ pub fn DeviceManagerModal(
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { style: "padding: 10px 16px; font-weight: 500; color: var(--text-primary);",
+                                                                    td { class: "font-medium text-primary py-10 px-16",
                                                                         "{d.title}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-secondary);",
+                                                                    td { class: "text-secondary py-10 px-16",
                                                                         "{d.author}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-muted); font-size: 11px; font-family: monospace;",
+                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
                                                                         "{d.filename}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--accent-primary); font-size: 12px;",
+                                                                    td { class: "text-accent fs-sm py-10 px-16",
                                                                         if let Some(pct) = d.progress_percent {
                                                                             "{pct:.0}%"
                                                                         } else {
@@ -1073,32 +1046,29 @@ pub fn DeviceManagerModal(
                             let paths_for_select = all_paths.clone();
 
                             rsx! {
-                                div { style: "display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;",
+                                div { class: "stack flex-1 min-h-0 overflow-hidden",
                                     div {
-                                        style: "padding: 10px 24px; background: var(--bg-surface-elevated, var(--bg-surface)); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;",
-                                        div { style: "display: flex; align-items: center; gap: 10px;",
+                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                        div { class: "row gap-10",
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_import_paths.set(paths_for_select.clone()),
                                                 {translate(locale, "device_manager.select_all")}
                                             }
-                                            span { style: "color: var(--border-color);", "|" }
+                                            span { class: "text-line", "|" }
                                             button {
-                                                class: "btn btn-ghost",
-                                                style: "font-size: 12px; padding: 4px 8px;",
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
                                                 onclick: move |_| selected_import_paths.set(HashSet::new()),
                                                 {translate(locale, "device_manager.deselect_all")}
                                             }
-                                            span { style: "font-size: 12px; color: var(--text-muted); margin-left: 8px;",
+                                            span { class: "fs-sm muted ml-8",
                                                 {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_import_paths.read().len().to_string())])}
                                             }
                                         }
 
-                                        div { style: "display: flex; align-items: center; gap: 8px;",
+                                        div { class: "row gap-8",
                                             button {
-                                                class: "btn btn-secondary",
-                                                style: "font-size: 13px; padding: 6px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; border-color: rgba(239, 68, 68, 0.45); color: #f87171;",
+                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
                                                 disabled: *is_deleting.read() || selected_import_paths.read().is_empty(),
                                                 onclick: move |_| {
                                                     let paths: Vec<PathBuf> = selected_import_paths.peek().iter().cloned().collect();
@@ -1113,8 +1083,7 @@ pub fn DeviceManagerModal(
                                                 }
                                             }
                                             button {
-                                                class: "btn btn-secondary",
-                                                style: "font-size: 13px; padding: 6px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px;",
+                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
                                                 disabled: *is_importing.read() || selected_import_paths.read().is_empty(),
                                                 onclick: move |_| do_import.call(()),
                                                 if *is_importing.read() {
@@ -1129,18 +1098,18 @@ pub fn DeviceManagerModal(
                                     }
 
                                     if only_dev.is_empty() {
-                                        div { style: "padding: 48px; text-align: center; color: var(--text-muted); font-size: 13px;",
+                                        div { class: "text-center muted fs-md p-48",
                                             {translate(locale, "device_manager.empty_only_device")}
                                         }
                                     } else {
-                                        div { style: if embedded { "flex: 1; overflow-y: auto; min-height: 0;" } else { "flex: 1; overflow-y: auto; max-height: 400px;" },
-                                            table { style: "width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;",
+                                        div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
+                                            table { class: "w-full border-collapse fs-md text-left",
                                                 thead {
-                                                    tr { style: "border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 12px;",
-                                                        th { style: "width: 44px; padding: 10px 16px;", "" }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_title")} }
-                                                        th { style: "padding: 10px 16px;", {translate(locale, "table.col_author")} }
-                                                        th { style: "padding: 10px 16px; width: 140px;", {translate(locale, "device_manager.col_file")} }
+                                                    tr { class: "border-b-line muted fs-sm",
+                                                        th { class: "w-44 py-10 px-16", "" }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
+                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
                                                     }
                                                 }
                                                 tbody {
@@ -1151,8 +1120,7 @@ pub fn DeviceManagerModal(
                                                             rsx! {
                                                                 tr {
                                                                     key: "{d.filename}",
-                                                                    style: "border-bottom: 1px solid var(--border-color); cursor: pointer;",
-                                                                    class: "book-row",
+                                                                    class: "book-row border-b-line pointer",
                                                                     onclick: {
                                                                         let p_toggle = rel_p.clone();
                                                                         move |_| {
@@ -1165,7 +1133,7 @@ pub fn DeviceManagerModal(
                                                                             selected_import_paths.set(set);
                                                                         }
                                                                     },
-                                                                    td { style: "padding: 10px 16px; text-align: center;",
+                                                                    td { class: "text-center py-10 px-16",
                                                                         input {
                                                                             r#type: "checkbox",
                                                                             checked: is_chk,
@@ -1184,13 +1152,13 @@ pub fn DeviceManagerModal(
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { style: "padding: 10px 16px; font-weight: 500; color: var(--text-primary);",
+                                                                    td { class: "font-medium text-primary py-10 px-16",
                                                                         "{d.title}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-secondary);",
+                                                                    td { class: "text-secondary py-10 px-16",
                                                                         "{d.author}"
                                                                     }
-                                                                    td { style: "padding: 10px 16px; color: var(--text-muted); font-size: 11px; font-family: monospace;",
+                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
                                                                         "{d.filename}"
                                                                     }
                                                                 }

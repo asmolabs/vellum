@@ -43,8 +43,8 @@ pub(super) fn ReaderSearchDrawer(
                 class: "reader-search-drawer",
                 onclick: move |e| e.stop_propagation(),
 
-                div { style: "padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;",
-                    span { style: "font-weight: 600; font-size: 14px; color: var(--text-primary);", {translate(locale, "reader.search_header")} }
+                div { class: "row border-b-subtle justify-between py-16 px-20",
+                    span { class: "font-semibold fs-base text-primary", {translate(locale, "reader.search_header")} }
                     button {
                         class: "btn btn-icon",
                         onclick: move |_| active_drawer.set(None),
@@ -52,9 +52,9 @@ pub(super) fn ReaderSearchDrawer(
                     }
                 }
 
-                div { style: "padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); display: flex; gap: 8px;",
+                div { class: "border-b-subtle flex gap-8 py-12 px-16",
                     input {
-                        style: "flex: 1; padding: 8px 12px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none;",
+                        class: "flex-1 bg-white-6 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
                         placeholder: translate(locale, "reader.search_placeholder"),
                         autofocus: true,
                         value: "{search_query}",
@@ -72,13 +72,13 @@ pub(super) fn ReaderSearchDrawer(
                     }
                 }
 
-                div { style: "flex: 1; overflow-y: auto; padding: 12px 16px;",
+                div { class: "flex-1 overflow-y-auto py-12 px-16",
                     if *is_searching.read() {
-                        div { style: "padding: 30px; text-align: center; color: var(--text-muted); font-size: 12px;",
+                        div { class: "text-center muted fs-sm p-30",
                             {translate(locale, "reader.search_loading")}
                         }
                     } else if search_results.read().is_empty() {
-                        div { style: "padding: 40px 10px; text-align: center; color: var(--text-muted); font-size: 12px;",
+                        div { class: "text-center muted fs-sm py-40 px-10",
                             if search_query.read().trim().is_empty() {
                                 {translate(locale, "reader.search_empty_prompt")}
                             } else {
@@ -86,7 +86,7 @@ pub(super) fn ReaderSearchDrawer(
                             }
                         }
                     } else {
-                        div { style: "font-size: 11px; color: var(--text-muted); margin-bottom: 10px;",
+                        div { class: "fs-xs muted mb-10",
                             {translate_fmt(
                                 locale,
                                 "reader.search_results_count",
@@ -104,7 +104,7 @@ pub(super) fn ReaderSearchDrawer(
                                     div {
                                         class: "reader-search-card",
                                         onclick: move |_| jump_and_notify(session, active_drawer, on_progress_update, ch_idx),
-                                        div { style: "font-size: 11px; font-weight: 600; color: var(--accent-primary);",
+                                        div { class: "fs-xs font-semibold text-accent",
                                             "{ch_title}"
                                         }
                                         div { class: "reader-search-snippet",

@@ -62,25 +62,25 @@ pub fn SettingsModal(
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| translate(locale, "settings.no_folder").to_string());
 
-    let (sync_badge_text, sync_badge_style) = if sync_available && sync_config.enabled {
+    let (sync_badge_text, sync_badge_class) = if sync_available && sync_config.enabled {
         (
             translate(locale, "settings.status_active"),
-            "background: rgba(16, 185, 129, 0.2); color: #34d399; border-color: rgba(16, 185, 129, 0.4);",
+            "bg-success-20 text-success-fg border-c-success-40",
         )
     } else if sync_available && !sync_config.enabled {
         (
             translate(locale, "settings.status_disabled"),
-            "background: rgba(148, 163, 184, 0.2); color: #94a3b8; border-color: rgba(148, 163, 184, 0.3);",
+            "bg-slate-20 text-slate-fg border-c-slate-30",
         )
     } else if sync_config.sync_folder_path.is_some() && !sync_available {
         (
             translate(locale, "settings.status_folder_missing"),
-            "background: rgba(245, 158, 11, 0.2); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4);",
+            "bg-warning-20 text-warning-fg border-c-warning-40",
         )
     } else {
         (
             translate(locale, "settings.status_unconfigured"),
-            "background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: rgba(239, 68, 68, 0.3);",
+            "bg-danger-20 text-danger-fg border-c-danger-30",
         )
     };
 
@@ -107,12 +107,11 @@ pub fn SettingsModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: min(680px, 94vw); max-height: 90vh; overflow-y: auto;",
+                class: "drawer-panel w-min-680-94vw max-h-90vh overflow-y-auto",
                 onclick: move |evt| evt.stop_propagation(),
 
                 div { class: "drawer-header",
-                    h3 { style: "font-size: 16px; font-weight: 700;", "{translate(locale, \"settings.title\")}" }
+                    h3 { class: "fs-lg font-bold", "{translate(locale, \"settings.title\")}" }
                     button {
                         class: "btn btn-icon",
                         onclick: move |_| on_close.call(()),
@@ -121,7 +120,7 @@ pub fn SettingsModal(
                 }
 
                 // Barre d'onglets pour aérer les paramètres
-                div { style: "display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle);",
+                div { class: "flex gap-6 flex-wrap border-b-subtle pb-10",
                     for (tab_id, tab_key) in [
                         ("general", "settings.tab_general"),
                         ("cloud", "settings.tab_cloud"),
@@ -130,7 +129,7 @@ pub fn SettingsModal(
                     ] {
                         button {
                             class: if *active_tab.read() == tab_id { "btn btn-primary" } else { "btn btn-secondary" },
-                            style: "font-size: 12px; padding: 6px 12px;",
+                            class: "fs-sm py-6 px-12",
                             onclick: move |_| active_tab.set(tab_id),
                             "{translate(locale, tab_key)}"
                         }
@@ -139,22 +138,22 @@ pub fn SettingsModal(
 
                 // 0. Langue de l'interface (i18n)
                 if *active_tab.read() == "general" {
-                div { style: "display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-                    span { style: "font-size: 13px; font-weight: 600;", "{translate(locale, \"settings.language\")}" }
-                    div { style: "display: flex; gap: 8px;",
+                div { class: "row justify-between bg-white-3 border-subtle rounded-card py-12 px-16",
+                    span { class: "fs-md font-semibold", "{translate(locale, \"settings.language\")}" }
+                    div { class: "flex gap-8",
                         for loc in Locale::all().iter().copied() {
                             button {
                                 class: if locale == loc { "btn btn-primary" } else { "btn btn-secondary" },
-                                style: "font-size: 12px; padding: 4px 12px;",
+                                class: "fs-sm py-4 px-12",
                                 onclick: move |_| on_change_locale.call(loc),
                                 "{loc.display_name()}"
                             }
                         }
                     }
                 }
-                div { style: "display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-                    span { style: "font-size: 13px; font-weight: 600;", "{translate(locale, \"settings.font_size\")}" }
-                    div { style: "display: flex; gap: 8px;",
+                div { class: "row justify-between bg-white-3 border-subtle rounded-card py-12 px-16",
+                    span { class: "fs-md font-semibold", "{translate(locale, \"settings.font_size\")}" }
+                    div { class: "flex gap-8",
                         for (id, label_key) in [
                             ("small", "settings.font_small"),
                             ("normal", "settings.font_normal"),
@@ -166,7 +165,7 @@ pub fn SettingsModal(
                                 rsx! {
                                     button {
                                         class: if is_active { "btn btn-primary" } else { "btn btn-secondary" },
-                                        style: "font-size: 12px; padding: 4px 12px;",
+                                        class: "fs-sm py-4 px-12",
                                         onclick: move |_| on_change_font_size.call(id.to_string()),
                                         "{label}"
                                     }
@@ -179,36 +178,35 @@ pub fn SettingsModal(
 
                 // 1. Synchronisation Google Drive Multi-Postes
                 if *active_tab.read() == "cloud" {
-                div { style: "display: flex; flex-direction: column; gap: 12px; padding: 16px; background: rgba(59, 130, 246, 0.04); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 12px;",
-                    div { style: "display: flex; justify-content: space-between; align-items: center;",
-                        div { style: "display: flex; align-items: center; gap: 8px;",
-                            span { style: "font-size: 16px;", "☁️" }
-                            span { style: "font-weight: 700; font-size: 14px; color: #93c5fd;", {translate(locale, "settings.sync_title")} }
+                div { class: "stack gap-12 bg-info-4 border-info-20 rounded-xl p-16",
+                    div { class: "row justify-between",
+                        div { class: "row gap-8",
+                            span { class: "fs-lg", "☁️" }
+                            span { class: "font-bold fs-base text-info-fg-soft", {translate(locale, "settings.sync_title")} }
                         }
                         span {
-                            class: "format-pill",
-                            style: "{sync_badge_style}",
+                            class: "format-pill {sync_badge_class}",
                             "{sync_badge_text}"
                         }
                     }
 
-                    p { style: "font-size: 12px; color: var(--text-secondary); line-height: 1.5;",
+                    p { class: "fs-sm text-secondary leading-1-5",
                         {translate(locale, "settings.sync_desc")}
                     }
 
                     // Mode de connexion Google Drive (API directe vs Dossier local)
-                    div { style: "display: flex; flex-direction: column; gap: 6px;",
-                        span { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);", {translate(locale, "settings.sync_mode_label")} }
-                        div { style: "display: flex; gap: 8px;",
+                    div { class: "stack gap-6",
+                        span { class: "fs-sm font-semibold text-secondary", {translate(locale, "settings.sync_mode_label")} }
+                        div { class: "flex gap-8",
                             button {
                                 class: if is_api_mode { "btn btn-primary" } else { "btn btn-secondary" },
-                                style: "flex: 1; font-size: 11px; padding: 6px 10px;",
+                                class: "flex-1 fs-xs py-6 px-10",
                                 onclick: move |_| on_set_sync_mode.call(CloudSyncMode::GoogleDriveApi),
                                 {translate(locale, "settings.sync_mode_api")}
                             }
                             button {
                                 class: if !is_api_mode { "btn btn-primary" } else { "btn btn-secondary" },
-                                style: "flex: 1; font-size: 11px; padding: 6px 10px;",
+                                class: "flex-1 fs-xs py-6 px-10",
                                 onclick: move |_| on_set_sync_mode.call(CloudSyncMode::GoogleDriveFolder),
                                 {translate(locale, "settings.sync_mode_folder")}
                             }
@@ -216,45 +214,41 @@ pub fn SettingsModal(
                     }
 
                     if is_api_mode {
-                        div { style: "display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: rgba(0,0,0,0.25); border-radius: 8px; border: 1px solid var(--border-subtle);",
-                            div { style: "display: flex; flex-direction: column; gap: 4px;",
-                                span { style: "font-size: 11px; font-weight: 600; color: var(--text-secondary);", {translate(locale, "settings.gdrive_client_id")} }
+                        div { class: "stack gap-8 bg-black-25 rounded-lg border-subtle py-10 px-12",
+                            div { class: "stack gap-4",
+                                span { class: "fs-xs font-semibold text-secondary", {translate(locale, "settings.gdrive_client_id")} }
                                 input {
-                                    class: "input",
-                                    style: "font-size: 11px; font-family: monospace;",
+                                    class: "input fs-xs font-mono",
                                     placeholder: "123456789-xxxx.apps.googleusercontent.com",
                                     value: "{gdrive_client_id}",
                                     oninput: move |evt| gdrive_client_id.set(evt.value()),
                                 }
                             }
-                            div { style: "display: flex; gap: 8px;",
-                                div { style: "flex: 1; display: flex; flex-direction: column; gap: 4px;",
-                                    span { style: "font-size: 11px; font-weight: 600; color: var(--text-secondary);", {translate(locale, "settings.gdrive_client_secret")} }
+                            div { class: "flex gap-8",
+                                div { class: "stack flex-1 gap-4",
+                                    span { class: "fs-xs font-semibold text-secondary", {translate(locale, "settings.gdrive_client_secret")} }
                                     input {
-                                        class: "input",
+                                        class: "input fs-xs font-mono",
                                         r#type: "password",
-                                        style: "font-size: 11px; font-family: monospace;",
                                         placeholder: "GOCSPX-...",
                                         value: "{gdrive_client_secret}",
                                         oninput: move |evt| gdrive_client_secret.set(evt.value()),
                                     }
                                 }
-                                div { style: "width: 160px; display: flex; flex-direction: column; gap: 4px;",
-                                    span { style: "font-size: 11px; font-weight: 600; color: var(--text-secondary);", {translate(locale, "settings.gdrive_folder_name")} }
+                                div { class: "stack w-160 gap-4",
+                                    span { class: "fs-xs font-semibold text-secondary", {translate(locale, "settings.gdrive_folder_name")} }
                                     input {
-                                        class: "input",
-                                        style: "font-size: 11px;",
+                                        class: "input fs-xs",
                                         placeholder: "Vellum",
                                         value: "{gdrive_folder_name}",
                                         oninput: move |evt| gdrive_folder_name.set(evt.value()),
                                     }
                                 }
                             }
-                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px;",
-                                div { style: "display: flex; align-items: center; gap: 8px;",
+                            div { class: "row justify-between gap-8 mt-2",
+                                div { class: "row gap-8",
                                     button {
-                                        class: "btn btn-secondary",
-                                        style: "font-size: 11px; padding: 6px 10px;",
+                                        class: "btn btn-secondary fs-xs py-6 px-10",
                                         onclick: move |_| {
                                             on_save_gdrive_creds.call((
                                                 gdrive_client_id.read().clone(),
@@ -265,8 +259,7 @@ pub fn SettingsModal(
                                         {translate(locale, "settings.gdrive_save_creds")}
                                     }
                                     button {
-                                        class: "btn btn-primary",
-                                        style: "font-size: 11px; padding: 6px 12px;",
+                                        class: "btn btn-primary fs-xs py-6 px-12",
                                         disabled: gdrive_client_id.read().trim().is_empty(),
                                         onclick: move |_| {
                                             on_save_gdrive_creds.call((
@@ -280,40 +273,37 @@ pub fn SettingsModal(
                                     }
                                     if sync_available {
                                         button {
-                                            class: "btn btn-secondary",
-                                            style: "font-size: 11px; padding: 6px 10px; color: #f87171;",
+                                            class: "btn btn-secondary fs-xs text-danger-fg py-6 px-10",
                                             onclick: move |_| on_disconnect_gdrive.call(()),
                                             {translate(locale, "settings.gdrive_disconnect")}
                                         }
                                     }
                                 }
                                 if sync_available {
-                                    span { style: "font-size: 11px; color: #34d399;", "{connected_label}" }
+                                    span { class: "fs-xs text-success-fg", "{connected_label}" }
                                 }
                             }
-                            p { style: "font-size: 11px; color: var(--text-muted); line-height: 1.4; margin: 0;",
+                            p { class: "fs-xs muted leading-1-4 m-0",
                                 {translate(locale, "settings.gdrive_help")}
                             }
                         }
                     } else {
                         // Emplacement du dossier Drive local
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
-                            span { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary);", {translate(locale, "settings.sync_folder_label")} }
-                            div { style: "display: flex; align-items: center; gap: 8px;",
+                        div { class: "stack gap-6",
+                            span { class: "fs-sm font-semibold text-secondary", {translate(locale, "settings.sync_folder_label")} }
+                            div { class: "row gap-8",
                                 div {
-                                    style: "flex: 1; font-size: 11px; background: rgba(0,0,0,0.4); padding: 8px 12px; border-radius: 6px; font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--border-subtle);",
+                                    class: "flex-1 fs-xs bg-black-40 rounded-md font-mono overflow-hidden text-ellipsis nowrap border-subtle py-8 px-12",
                                     title: "{folder_display}",
                                     "{folder_display}"
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 11px; padding: 6px 10px; white-space: nowrap;",
+                                    class: "btn btn-secondary fs-xs nowrap py-6 px-10",
                                     onclick: move |_| on_select_folder.call(()),
                                     {translate(locale, "settings.choose_folder")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 11px; padding: 6px 10px; white-space: nowrap;",
+                                    class: "btn btn-secondary fs-xs nowrap py-6 px-10",
                                     title: translate(locale, "settings.auto_detect_tooltip"),
                                     onclick: move |_| on_auto_detect_folder.call(()),
                                     {translate(locale, "settings.auto_detect_btn")}
@@ -323,25 +313,25 @@ pub fn SettingsModal(
                     }
 
                     // Options de synchronisation
-                    div { style: "display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06);",
-                        label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px;",
+                    div { class: "stack gap-8 border-t-white-6 pt-8 mt-4",
+                        label { class: "row gap-10 pointer fs-sm",
                             input {
                                 r#type: "checkbox",
                                 checked: sync_config.enabled,
                                 onchange: move |evt| on_toggle_enabled.call(evt.value() == "true"),
                             }
-                            span { style: "font-weight: 500;", {translate(locale, "settings.sync_enable")} }
+                            span { class: "font-medium", {translate(locale, "settings.sync_enable")} }
                         }
 
-                        label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px;",
+                        label { class: "row gap-10 pointer fs-sm",
                             input {
                                 r#type: "checkbox",
                                 checked: sync_config.auto_download_books,
                                 onchange: move |evt| on_toggle_auto_download.call(evt.value() == "true"),
                             }
-                            div { style: "display: flex; flex-direction: column;",
-                                span { style: "font-weight: 500;", {translate(locale, "settings.sync_auto_download")} }
-                                span { style: "font-size: 11px; color: var(--text-muted);", {translate(locale, "settings.sync_auto_download_desc")} }
+                            div { class: "stack",
+                                span { class: "font-medium", {translate(locale, "settings.sync_auto_download")} }
+                                span { class: "fs-xs muted", {translate(locale, "settings.sync_auto_download_desc")} }
                             }
                         }
                     }
@@ -349,20 +339,19 @@ pub fn SettingsModal(
                     // Message d'état de synchronisation si présent
                     if let Some(msg) = sync_message.as_ref() {
                         div {
-                            style: "font-size: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); color: #c7d2fe;",
+                            class: "fs-sm rounded-md bg-indigo-15 border-indigo-30 text-indigo-fg-light py-8 px-12",
                             "{msg}"
                         }
                     }
 
                     // Actions & Pied du bloc Sync
-                    div { style: "display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: 11px; color: var(--text-muted);",
-                        div { style: "display: flex; flex-direction: column; gap: 2px;",
+                    div { class: "row justify-between fs-xs muted mt-4",
+                        div { class: "stack gap-2",
                             span { {translate_fmt(locale, "settings.sync_client", &[("name", &sync_config.client_name), ("id", &sync_config.client_id)])} }
                             span { {translate_fmt(locale, "settings.sync_last", &[("date", last_sync_text)])} }
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "font-size: 12px; padding: 6px 14px; gap: 6px;",
+                            class: "btn btn-primary fs-sm gap-6 py-6 px-14",
                             disabled: is_syncing || !sync_available,
                             onclick: move |_| on_sync_now.call(()),
                             span { if is_syncing { "⏳" } else { "🔄" } }
@@ -372,15 +361,15 @@ pub fn SettingsModal(
                 }
 
                 // 4. Litestream
-                div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-                    div { style: "display: flex; justify-content: space-between; align-items: center;",
-                        span { style: "font-weight: 600; font-size: 13px;", {translate(locale, "settings.litestream_title")} }
+                div { class: "stack gap-8 bg-white-3 border-subtle rounded-card p-14",
+                    div { class: "row justify-between",
+                        span { class: "font-semibold fs-md", {translate(locale, "settings.litestream_title")} }
                         span { class: "format-pill", "WAL STREAM" }
                     }
-                    p { style: "font-size: 12px; color: var(--text-secondary);",
+                    p { class: "fs-sm text-secondary",
                         {translate(locale, "settings.litestream_desc")}
                     }
-                    div { style: "font-size: 12px; color: var(--text-muted);",
+                    div { class: "fs-sm muted",
                         {translate_fmt(locale, "settings.litestream_status", &[("status", &litestream_status_text)])}
                     }
                 }
@@ -398,43 +387,43 @@ pub fn SettingsModal(
                 }
 
                 // 3. Serveur OPDS
-                div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-                    div { style: "display: flex; justify-content: space-between; align-items: center;",
-                        span { style: "font-weight: 600; font-size: 13px;", {translate(locale, "settings.opds_title")} }
+                div { class: "stack gap-8 bg-white-3 border-subtle rounded-card p-14",
+                    div { class: "row justify-between",
+                        span { class: "font-semibold fs-md", {translate(locale, "settings.opds_title")} }
                         span {
                             class: "format-pill",
-                            style: if opds_running { "background: rgba(16, 185, 129, 0.2); color: #34d399; border-color: rgba(16, 185, 129, 0.4);" } else { "background: rgba(239, 68, 68, 0.2); color: #f87171;" },
+                            class: if opds_running { "bg-success-20 text-success-fg border-c-success-40" } else { "bg-danger-20 text-danger-fg" },
                             {if opds_running { translate(locale, "settings.status_active") } else { translate(locale, "settings.status_stopped") }}
                         }
                     }
-                    p { style: "font-size: 12px; color: var(--text-secondary);",
+                    p { class: "fs-sm text-secondary",
                         {translate(locale, "settings.opds_desc")}
                     }
-                    div { style: "display: flex; align-items: center; justify-content: space-between; font-size: 12px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; font-family: monospace;",
+                    div { class: "row justify-between fs-sm bg-black-30 rounded-md font-mono py-8 px-12",
                         span { "{opds_url}" }
-                        span { style: "color: var(--accent-primary);", "Port {opds_port}" }
+                        span { class: "text-accent", "Port {opds_port}" }
                     }
-                    div { style: "display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; font-family: monospace;",
+                    div { class: "row justify-between gap-8 fs-sm bg-black-30 rounded-md font-mono py-8 px-12",
                         span { {translate(locale, "settings.opds_token")} }
-                        span { style: "user-select: all; color: var(--accent-primary);", "{opds_token}" }
+                        span { class: "select-all text-accent", "{opds_token}" }
                     }
-                    label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px; margin-top: 2px;",
+                    label { class: "row gap-10 pointer fs-sm mt-2",
                         input {
                             r#type: "checkbox",
                             checked: opds_lan_enabled,
                             onchange: move |evt| on_toggle_opds_lan.call(evt.value() == "true"),
                         }
-                        span { style: "font-weight: 500;", {translate(locale, "settings.opds_lan")} }
-                        span { style: "font-size: 11px; color: var(--text-muted);", {translate(locale, "settings.opds_restart_hint")} }
+                        span { class: "font-medium", {translate(locale, "settings.opds_lan")} }
+                        span { class: "fs-xs muted", {translate(locale, "settings.opds_restart_hint")} }
                     }
-                    label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px; margin-top: 2px;",
+                    label { class: "row gap-10 pointer fs-sm mt-2",
                         input {
                             r#type: "checkbox",
                             checked: opds_enabled,
                             onchange: move |evt| on_toggle_opds.call(evt.value() == "true"),
                         }
-                        span { style: "font-weight: 500;", {translate(locale, "settings.opds_enable")} }
-                        span { style: "font-size: 11px; color: var(--text-muted);", {translate(locale, "settings.opds_restart_hint")} }
+                        span { class: "font-medium", {translate(locale, "settings.opds_enable")} }
+                        span { class: "fs-xs muted", {translate(locale, "settings.opds_restart_hint")} }
                     }
                 }
                 }
@@ -451,7 +440,7 @@ pub fn SettingsModal(
                 }
 
                 // 5. Plugins
-                div { style: "display: flex; flex-direction: column; gap: 8px;",
+                div { class: "stack gap-8",
                     div {
                         class: "sidebar-section-title",
                         {
@@ -459,13 +448,13 @@ pub fn SettingsModal(
                             translate_fmt(locale, "settings.plugins_title", &[("count", &p_count)])
                         }
                     }
-                    div { style: "display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto;",
+                    div { class: "stack gap-6 max-h-200 overflow-y-auto",
                         for p in plugins.iter() {
                             div {
-                                style: "display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: 8px; font-size: 12px;",
-                                div { style: "display: flex; flex-direction: column;",
-                                    span { style: "font-weight: 600;", "{p.name}" }
-                                    span { style: "font-size: 10px; color: var(--text-muted);", "{p.id} • v{p.version}" }
+                                class: "row justify-between bg-white-2 border-subtle rounded-lg fs-sm py-8 px-12",
+                                div { class: "stack",
+                                    span { class: "font-semibold", "{p.name}" }
+                                    span { class: "fs-2xs muted", "{p.id} • v{p.version}" }
                                 }
                                 span { class: "format-pill", "{p.type_string()}" }
                             }

@@ -65,33 +65,31 @@ pub fn Sidebar(
     if collapsed {
         return rsx! {
             aside {
-                class: "sidebar",
-                style: "width: 58px; min-width: 58px; padding: 12px 6px; align-items: center; gap: 8px;",
+                class: "sidebar w-58 min-w-58 items-center gap-8 py-12 px-6",
                 button {
-                    style: "width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--border-subtle); background: var(--bg-card); padding: 0; display: flex; align-items: center; justify-content: center; cursor: pointer;",
+                    class: "row w-36 h-36 rounded-card border-subtle bg-card justify-center pointer p-0",
                     title: "Vellum",
                     onclick: move |_| sidebar_collapsed.set(false),
                     img {
                         src: "{*VELLUM_LOGO_DATA_URI}",
                         alt: "Vellum",
-                        style: "width: 24px; height: 24px; border-radius: 6px; object-fit: contain;",
+                        class: "w-24 h-24 rounded-md object-contain",
                     }
                 }
                 button {
-                    class: "btn btn-icon",
-                    style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                    class: "btn btn-icon icon-tile",
                     title: translate(locale, "header.command_palette"),
                     onclick: move |_| on_open_palette.call(()),
                     LucideIcon { kind: IconKind::Search, size: 18 }
                 }
                 button {
                     class: if cur_view == ViewMode::Home { "btn btn-primary" } else { "btn btn-icon" },
-                    style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                    class: "icon-tile",
                     title: translate(locale, "toolbar.view_home"),
                     onclick: move |_| view_mode.set(ViewMode::Home),
                     LucideIcon { kind: IconKind::Home, size: 18 }
                 }
-                div { style: "width: 28px; height: 1px; background: var(--border-subtle); margin: 4px 0;" }
+                div { class: "w-28 h-1 bg-subtle my-4 mx-0" }
                 for (mt, icon_kind) in [
                     (MediaType::Books, IconKind::BookOpen),
                     (MediaType::Audiobooks, IconKind::Headphones),
@@ -103,7 +101,7 @@ pub fn Sidebar(
                         rsx! {
                             button {
                                 class: if is_active { "btn btn-primary" } else { "btn btn-icon" },
-                                style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                                class: "icon-tile",
                                 title: "{label}",
                                 onclick: move |_| {
                                     media_type.set(mt);
@@ -119,7 +117,7 @@ pub fn Sidebar(
                         }
                     }
                 }
-                div { style: "width: 28px; height: 1px; background: var(--border-subtle); margin: 4px 0;" }
+                div { class: "w-28 h-1 bg-subtle my-4 mx-0" }
                 for (f, icon_kind) in filters.iter().copied() {
                     {
                         let is_active = cur_view != ViewMode::Home && *current_filter.read() == f && selected_series.read().is_none() && selected_tag.read().is_none();
@@ -127,7 +125,7 @@ pub fn Sidebar(
                         rsx! {
                             button {
                                 class: if is_active { "btn btn-primary" } else { "btn btn-icon" },
-                                style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                                class: "icon-tile",
                                 title: "{label}",
                                 onclick: move |_| {
                                     current_filter.set(f);
@@ -142,24 +140,21 @@ pub fn Sidebar(
                         }
                     }
                 }
-                div { style: "flex: 1;" }
+                div { class: "flex-1" }
                 button {
-                    class: "btn btn-primary",
-                    style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                    class: "btn btn-primary icon-tile",
                     title: translate(locale, "action.import"),
                     onclick: move |_| on_import.call(()),
                     LucideIcon { kind: IconKind::Plus, size: 18 }
                 }
                 button {
-                    class: "btn btn-icon",
-                    style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                    class: "btn btn-icon icon-tile",
                     title: translate(locale, "sidebar.stats_tooltip"),
                     onclick: move |_| on_open_stats.call(()),
                     LucideIcon { kind: IconKind::BarChart, size: 18 }
                 }
                 button {
-                    class: "btn btn-icon",
-                    style: "width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;",
+                    class: "btn btn-icon icon-tile",
                     title: translate(locale, "header.settings_tooltip"),
                     onclick: move |_| on_open_settings.call(()),
                     LucideIcon { kind: IconKind::Settings, size: 18 }
@@ -172,22 +167,21 @@ pub fn Sidebar(
         aside { class: "sidebar",
             // Brand Header (BookOrbit AppSidebar header)
             div {
-                style: "display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; border-bottom: 1px solid var(--border-subtle);",
+                class: "row justify-between border-b-subtle px-4 pt-2 pb-10",
                 div {
-                    style: "display: flex; align-items: center; gap: 10px; cursor: pointer;",
+                    class: "row gap-10 pointer",
                     onclick: move |_| view_mode.set(ViewMode::Home),
                     img {
                         src: "{*VELLUM_LOGO_DATA_URI}",
                         alt: "Vellum",
-                        style: "width: 30px; height: 30px; border-radius: 8px; object-fit: contain;",
+                        class: "w-30 h-30 rounded-lg object-contain",
                     }
                     span { class: "logo-text",
                         "Vellum"
                     }
                 }
                 button {
-                    class: "btn btn-icon",
-                    style: "width: 28px; height: 28px; border: none; background: transparent;",
+                    class: "btn btn-icon w-28 h-28 border-0 bg-transparent",
                     title: translate(locale, "sidebar.collapse"),
                     onclick: move |_| sidebar_collapsed.set(true),
                     LucideIcon { kind: IconKind::PanelLeft, size: 15 }
@@ -195,23 +189,21 @@ pub fn Sidebar(
             }
 
             // Recherche globale dans la sidebar façon BookOrbit (⌘K + recherche plein texte)
-            div { style: "display: flex; align-items: center; gap: 6px;",
+            div { class: "row gap-6",
                 button {
-                    class: "nav-item",
-                    style: "flex: 1; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 10px; cursor: pointer; color: var(--text-secondary);",
+                    class: "nav-item flex-1 bg-card border-subtle rounded-lg pointer text-secondary py-6 px-10",
                     onclick: move |_| on_open_palette.call(()),
-                    span { style: "display: flex; align-items: center; gap: 8px; font-size: 13px;",
+                    span { class: "row gap-8 fs-md",
                         LucideIcon { kind: IconKind::Search, size: 15 }
                         span { "{translate(locale, \"action.search\")}" }
                     }
                     span {
-                        style: "font-family: monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--bg-primary); border: 1px solid var(--border-subtle); color: var(--text-muted);",
+                        class: "font-mono fs-2xs rounded-sm bg-base border-subtle muted py-1 px-5",
                         "⌘K"
                     }
                 }
                 button {
-                    class: "btn btn-icon",
-                    style: "width: 32px; height: 32px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center;",
+                    class: "btn btn-icon row w-32 h-32 rounded-lg bg-card border-subtle justify-center",
                     title: translate(locale, "header.content_search_tooltip"),
                     onclick: move |_| on_open_content_search.call(()),
                     LucideIcon { kind: IconKind::BookOpen, size: 14 }
@@ -219,10 +211,10 @@ pub fn Sidebar(
             }
             if !search_query.read().is_empty() {
                 div {
-                    style: "display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 6px; background: var(--accent-glow); border: 1px solid var(--border-active); font-size: 11px; color: var(--accent-primary);",
-                    span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "\"{search_query}\"" }
+                    class: "row justify-between rounded-md bg-accent-glow border-active fs-xs text-accent py-4 px-8",
+                    span { class: "overflow-hidden text-ellipsis nowrap", "\"{search_query}\"" }
                     button {
-                        style: "background: none; border: none; color: inherit; cursor: pointer; padding: 0 4px;",
+                        class: "bg-none border-0 text-inherit pointer py-0 px-4",
                         onclick: move |_| search_query.set(String::new()),
                         "✕"
                     }
@@ -234,7 +226,7 @@ pub fn Sidebar(
                 div {
                     class: if cur_view == ViewMode::Home { "nav-item active" } else { "nav-item" },
                     onclick: move |_| view_mode.set(ViewMode::Home),
-                    span { style: "display: flex; align-items: center; gap: 8px;",
+                    span { class: "row gap-8",
                         LucideIcon { kind: IconKind::LayoutDashboard, size: 15 }
                         span { "{translate(locale, \"toolbar.view_home\").trim_start_matches(\"🏠 \")}" }
                     }
@@ -242,7 +234,7 @@ pub fn Sidebar(
             }
 
             // Zone 2 : Bibliothèques (séparation Livres, Audio, Comics comme dans BookOrbit)
-            div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+            div { class: "divider-top",
                 div { class: "sidebar-section-title", "{translate(locale, \"nav.libraries\")}" }
                 nav { class: "nav-list",
                     for (mt, icon_kind, count) in [
@@ -266,7 +258,7 @@ pub fn Sidebar(
                                         selected_series.set(None);
                                         view_mode.set(ViewMode::Grid);
                                     },
-                                    span { style: "display: flex; align-items: center; gap: 8px;",
+                                    span { class: "row gap-8",
                                         LucideIcon { kind: icon_kind, size: 15 }
                                         span { "{translate(locale, mt.i18n_key())}" }
                                     }
@@ -279,7 +271,7 @@ pub fn Sidebar(
             }
 
             // Zone 3 : Parcourir (Tout, Séries, Auteurs)
-            div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+            div { class: "divider-top",
                 div { class: "sidebar-section-title", "{translate(locale, \"nav.browse\")}" }
                 nav { class: "nav-list",
                     div {
@@ -291,7 +283,7 @@ pub fn Sidebar(
                             selected_series.set(None);
                             view_mode.set(ViewMode::Grid);
                         },
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::Library, size: 15 }
                             span { "{translate(locale, \"nav.all_books\")}" }
                         }
@@ -302,7 +294,7 @@ pub fn Sidebar(
                     div {
                         class: if cur_view == ViewMode::Series { "nav-item active" } else { "nav-item" },
                         onclick: move |_| view_mode.set(ViewMode::Series),
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::Layers, size: 15 }
                             span { "{translate(locale, \"nav.series\")}" }
                         }
@@ -311,7 +303,7 @@ pub fn Sidebar(
                     div {
                         class: if cur_view == ViewMode::Authors { "nav-item active" } else { "nav-item" },
                         onclick: move |_| view_mode.set(ViewMode::Authors),
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::Users, size: 15 }
                             span { "{translate(locale, \"nav.authors\")}" }
                         }
@@ -320,7 +312,7 @@ pub fn Sidebar(
             }
 
             // Zone 3 : Lecture (En cours, Terminés, À lire, Historique, Statistiques)
-            div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+            div { class: "divider-top",
                 div { class: "sidebar-section-title", "{translate(locale, \"nav.reading_zone\")}" }
                 nav { class: "nav-list",
                     for (f, icon_kind) in filters.iter().copied().skip(1) {
@@ -343,7 +335,7 @@ pub fn Sidebar(
                                         selected_series.set(None);
                                         view_mode.set(ViewMode::Grid);
                                     },
-                                    span { style: "display: flex; align-items: center; gap: 8px;",
+                                    span { class: "row gap-8",
                                         LucideIcon { kind: icon_kind, size: 15 }
                                         span { "{filter_label}" }
                                     }
@@ -355,7 +347,7 @@ pub fn Sidebar(
                     div {
                         class: if cur_view == ViewMode::History { "nav-item active" } else { "nav-item" },
                         onclick: move |_| view_mode.set(ViewMode::History),
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::History, size: 15 }
                             span { "{translate(locale, \"nav.history\")}" }
                         }
@@ -363,7 +355,7 @@ pub fn Sidebar(
                     div {
                         class: if cur_view == ViewMode::Annotations { "nav-item active" } else { "nav-item" },
                         onclick: move |_| view_mode.set(ViewMode::Annotations),
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::Highlighter, size: 15 }
                             span { {translate(locale, "nav.annotations")} }
                         }
@@ -371,7 +363,7 @@ pub fn Sidebar(
                     div {
                         class: "nav-item",
                         onclick: move |_| on_open_stats.call(()),
-                        span { style: "display: flex; align-items: center; gap: 8px;",
+                        span { class: "row gap-8",
                             LucideIcon { kind: IconKind::BarChart, size: 15 }
                             span { "{translate(locale, \"nav.statistics\")}" }
                         }
@@ -389,18 +381,18 @@ pub fn Sidebar(
                             rsx! {
                                 div {
                                     class: if cur_view == ViewMode::DeviceManager { "nav-item active" } else { "nav-item" },
-                                    style: if cur_view == ViewMode::DeviceManager {
-                                        "color: #34d399; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.16);"
+                                    class: if cur_view == ViewMode::DeviceManager {
+                                        "text-success-fg border-emerald-45 bg-emerald-16"
                                     } else {
-                                        "color: #34d399; border: 1px solid rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.08);"
+                                        "text-success-fg border-emerald-28 bg-emerald-8"
                                     },
                                     title: translate(locale, "header.device_manager_tooltip"),
                                     onclick: move |_| on_open_device_manager.call(()),
-                                    span { style: "display: flex; align-items: center; gap: 8px;",
+                                    span { class: "row gap-8",
                                         LucideIcon { kind: IconKind::BookOpen, size: 15 }
                                         span { "{translate(locale, \"nav.ereader\")}" }
                                     }
-                                    span { class: "nav-badge", style: "background: rgba(52, 211, 153, 0.2); color: #34d399;", "{dev_badge}" }
+                                    span { class: "nav-badge bg-emerald-20 text-success-fg", "{dev_badge}" }
                                 }
                             }
                         }
@@ -409,13 +401,12 @@ pub fn Sidebar(
             }
 
             // Bibliothèques virtuelles
-            div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+            div { class: "divider-top",
                 div {
-                    class: "sidebar-section-title",
-                    style: "display: flex; justify-content: space-between; align-items: center;",
+                    class: "sidebar-section-title row justify-between",
                     span { "{translate(locale, \"sidebar.virtual_libraries\")}" }
                     button {
-                        style: "background: none; border: none; color: #818cf8; cursor: pointer; font-size: 14px; font-weight: 700; padding: 0 4px;",
+                        class: "bg-none border-0 text-indigo-fg pointer fs-base font-bold py-0 px-4",
                         title: translate(locale, "sidebar.create_vl"),
                         onclick: move |_| {
                             let next = !*show_new_vl.read();
@@ -426,23 +417,23 @@ pub fn Sidebar(
                 }
                 if *show_new_vl.read() {
                     div {
-                        style: "display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; margin-bottom: 8px; background: rgba(255,255,255,0.04); border-radius: 6px;",
+                        class: "stack gap-6 bg-white-4 rounded-md py-6 px-8 mb-8",
                         input {
                             r#type: "text",
                             placeholder: translate(locale, "sidebar.vl_name_placeholder"),
-                            style: "font-size: 11px; padding: 4px 6px; border-radius: 4px; background: rgba(0,0,0,0.3); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.1);",
+                            class: "fs-xs rounded-sm bg-black-30 text-slate-fg-light border-white-10 py-4 px-6",
                             value: "{new_vl_name}",
                             oninput: move |e| new_vl_name.set(e.value()),
                         }
                         input {
                             r#type: "text",
                             placeholder: translate(locale, "sidebar.vl_query_placeholder"),
-                            style: "font-size: 11px; padding: 4px 6px; border-radius: 4px; background: rgba(0,0,0,0.3); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.1);",
+                            class: "fs-xs rounded-sm bg-black-30 text-slate-fg-light border-white-10 py-4 px-6",
                             value: "{new_vl_query}",
                             oninput: move |e| new_vl_query.set(e.value()),
                         }
                         button {
-                            style: "font-size: 11px; padding: 4px; border-radius: 4px; background: rgba(99, 102, 241, 0.25); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.4); cursor: pointer;",
+                            class: "fs-xs rounded-sm bg-indigo-25 text-indigo-fg-soft border-indigo-40 pointer p-4",
                             onclick: move |_| {
                                 let name = new_vl_name.read().trim().to_string();
                                 let query = new_vl_query.read().trim().to_string();
@@ -468,7 +459,7 @@ pub fn Sidebar(
                                 rsx! {
                                     span {
                                         class: if is_selected { "tag-pill active" } else { "tag-pill" },
-                                        style: "display: inline-flex; align-items: center; gap: 4px; border-color: rgba(99, 102, 241, 0.45); color: #a5b4fc;",
+                                        class: "inline-flex items-center gap-4 border-c-indigo-45 text-indigo-fg-soft",
                                         title: "{vl_query}",
                                         onclick: move |_| {
                                             if active_virtual_library_id.read().as_ref() == Some(&vl_id) {
@@ -479,7 +470,7 @@ pub fn Sidebar(
                                         },
                                         "🗂️ {vl.name}"
                                         button {
-                                            style: "background: none; border: none; color: inherit; cursor: pointer; font-size: 10px; opacity: 0.7; padding: 0 2px;",
+                                            class: "bg-none border-0 text-inherit pointer fs-2xs opacity-70 py-0 px-2",
                                             onclick: move |evt| {
                                                 evt.stop_propagation();
                                                 on_delete_virtual_library.call(vl_id_del.clone());
@@ -496,14 +487,14 @@ pub fn Sidebar(
 
             // Séries & Sagas (repliable)
             if !series_counts.is_empty() {
-                div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+                div { class: "divider-top",
                     div {
-                        style: "display: flex; justify-content: space-between; align-items: center; cursor: pointer;",
+                        class: "row justify-between pointer",
                         onclick: move |_| {
                             let cur = *show_series.read();
                             show_series.set(!cur);
                         },
-                        div { class: "sidebar-section-title", style: "display: flex; align-items: center; gap: 6px;",
+                        div { class: "sidebar-section-title row gap-6",
                             LucideIcon { kind: IconKind::Layers, size: 13 }
                             span { "{translate(locale, \"nav.series\")}" }
                         }
@@ -522,7 +513,7 @@ pub fn Sidebar(
                                 rsx! {
                                     span {
                                         class: if is_selected { "tag-pill active" } else { "tag-pill" },
-                                        style: "border-color: rgba(167, 139, 250, 0.4); color: #c4b5fd;",
+                                        class: "border-c-violet-40 text-violet-fg-soft",
                                         onclick: move |_| {
                                             if selected_series.read().as_ref() == Some(&s_clone) {
                                                 selected_series.set(None);
@@ -545,14 +536,14 @@ pub fn Sidebar(
 
             // Étiquettes / Tags (repliable)
             if !tags_counts.is_empty() {
-                div { style: "border-top: 1px solid var(--border-subtle); padding-top: 10px;",
+                div { class: "divider-top",
                     div {
-                        style: "display: flex; justify-content: space-between; align-items: center; cursor: pointer;",
+                        class: "row justify-between pointer",
                         onclick: move |_| {
                             let cur = *show_tags.read();
                             show_tags.set(!cur);
                         },
-                        div { class: "sidebar-section-title", style: "display: flex; align-items: center; gap: 6px;",
+                        div { class: "sidebar-section-title row gap-6",
                             LucideIcon { kind: IconKind::Tag, size: 13 }
                             span { "{translate(locale, \"nav.tags\")}" }
                         }
@@ -592,21 +583,21 @@ pub fn Sidebar(
             }
 
             // Dock Thème & Actions (inspiré de SidebarDock dans BookOrbit — remplace la barre du haut)
-            div { style: "margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 10px; display: flex; flex-direction: column; gap: 10px; position: relative;",
+            div { class: "stack border-t-subtle gap-10 relative pt-10 mt-auto",
                 // Ligne 1 : Pastilles de thème
-                div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
-                    span { style: "display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);",
+                div { class: "row justify-between gap-6",
+                    span { class: "inline-flex items-center gap-5 fs-xs font-bold muted",
                         LucideIcon { kind: IconKind::Palette, size: 13 }
                         span { {translate(locale, "sidebar.theme")} }
                     }
-                    div { style: "display: flex; align-items: center; gap: 5px;",
-                        for (id, label_key, bg, accent) in [
-                            ("midnight", "sidebar.theme_midnight", "#0a0c14", "#6366f1"),
-                            ("nordic", "sidebar.theme_nordic", "#0b1120", "#0ea5e9"),
-                            ("emerald", "sidebar.theme_emerald", "#06130f", "#10b981"),
-                            ("amber", "sidebar.theme_amber", "#130e09", "#f59e0b"),
-                            ("sepia", "sidebar.theme_sepia", "#f4ede2", "#b45309"),
-                            ("paper", "sidebar.theme_paper", "#f1f5f9", "#4f46e5"),
+                    div { class: "row gap-5",
+                        for (id, label_key) in [
+                            ("midnight", "sidebar.theme_midnight"),
+                            ("nordic", "sidebar.theme_nordic"),
+                            ("emerald", "sidebar.theme_emerald"),
+                            ("amber", "sidebar.theme_amber"),
+                            ("sepia", "sidebar.theme_sepia"),
+                            ("paper", "sidebar.theme_paper"),
                         ] {
                             {
                                 let is_active = ui_theme == id;
@@ -614,10 +605,11 @@ pub fn Sidebar(
                                 rsx! {
                                     button {
                                         title: "{label}",
-                                        style: if is_active {
-                                            "width: 20px; height: 20px; border-radius: 999px; border: 2px solid var(--text-primary); box-shadow: 0 0 0 2px var(--accent-primary); background: linear-gradient(135deg, {bg} 45%, {accent} 55%); cursor: pointer; transition: transform 0.15s;"
+                                        class: "theme-swatch-{id}",
+                                        class: if is_active {
+                                            "w-20 h-20 rounded-pill border-2-text-primary ring-accent pointer transition-transform"
                                         } else {
-                                            "width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--border-subtle); background: linear-gradient(135deg, {bg} 45%, {accent} 55%); cursor: pointer; opacity: 0.75; transition: transform 0.15s, opacity 0.15s;"
+                                            "w-18 h-18 rounded-pill border-subtle pointer opacity-75 transition-transform-opacity"
                                         },
                                         onclick: move |_| on_change_theme.call(id.to_string()),
                                     }
@@ -628,12 +620,12 @@ pub fn Sidebar(
                 }
 
                 // Ligne 1b : Taille de la police globale
-                div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
-                    span { style: "display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);",
+                div { class: "row justify-between gap-6",
+                    span { class: "inline-flex items-center gap-5 fs-xs font-bold muted",
                         span { "Aa" }
                         span { {translate(locale, "sidebar.font")} }
                     }
-                    div { style: "display: inline-flex; align-items: center; gap: 3px; background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 7px; padding: 2px;",
+                    div { class: "inline-flex items-center gap-3 bg-base border-subtle rounded-md p-2",
                         for (id, label_key) in [
                             ("small", "settings.font_small"),
                             ("normal", "settings.font_normal"),
@@ -645,10 +637,10 @@ pub fn Sidebar(
                                 rsx! {
                                     button {
                                         title: "{label}",
-                                        style: if is_active {
-                                            "padding: 2px 7px; border-radius: 5px; background: var(--accent-primary); color: #fff; border: none; font-size: 11px; font-weight: 600; cursor: pointer;"
+                                        class: if is_active {
+                                            "rounded-md bg-accent text-on-accent border-0 fs-xs font-semibold pointer py-2 px-7"
                                         } else {
-                                            "padding: 2px 7px; border-radius: 5px; background: transparent; color: var(--text-secondary); border: none; font-size: 11px; font-weight: 500; cursor: pointer;"
+                                            "rounded-md bg-transparent text-secondary border-0 fs-xs font-medium pointer py-2 px-7"
                                         },
                                         onclick: move |_| on_change_font_size.call(id.to_string()),
                                         "{label}"
@@ -660,18 +652,16 @@ pub fn Sidebar(
                 }
 
                 // Ligne 2 : Dock d'actions (Importer, Sync, Liseuses, Outils, Paramètres)
-                div { style: "display: flex; align-items: center; gap: 6px;",
+                div { class: "row gap-6",
                     button {
-                        class: "btn btn-primary",
-                        style: "flex: 1; justify-content: center; height: 32px; padding: 0 10px; font-size: 12px;",
+                        class: "btn btn-primary flex-1 justify-center h-32 fs-sm py-0 px-10",
                         onclick: move |_| on_import.call(()),
                         LucideIcon { kind: IconKind::Plus, size: 14 }
                         span { "{translate(locale, \"action.import\")}" }
                     }
                     if sync_available {
                         button {
-                            class: "btn btn-icon",
-                            style: "width: 32px; height: 32px; color: #60a5fa;",
+                            class: "btn btn-icon w-32 h-32 text-info-fg",
                             title: translate(locale, "header.sync_tooltip"),
                             disabled: is_syncing,
                             onclick: move |_| on_sync_cloud.call(()),
@@ -680,16 +670,14 @@ pub fn Sidebar(
                     }
                     for _dev in connected_devices.iter().take(1) {
                         button {
-                            class: "btn btn-icon",
-                            style: "width: 32px; height: 32px; color: #34d399;",
+                            class: "btn btn-icon w-32 h-32 text-success-fg",
                             title: translate(locale, "header.device_manager_tooltip"),
                             onclick: move |_| on_open_device_manager.call(()),
                             LucideIcon { kind: IconKind::BookOpen, size: 15 }
                         }
                     }
                     button {
-                        class: "btn btn-icon",
-                        style: "width: 32px; height: 32px;",
+                        class: "btn btn-icon w-32 h-32",
                         title: translate(locale, "header.tools"),
                         onclick: move |_| {
                             let cur = *tools_open.read();
@@ -698,8 +686,7 @@ pub fn Sidebar(
                         LucideIcon { kind: IconKind::Wrench, size: 15 }
                     }
                     button {
-                        class: "btn btn-icon",
-                        style: "width: 32px; height: 32px;",
+                        class: "btn btn-icon w-32 h-32",
                         title: translate(locale, "header.settings_tooltip"),
                         onclick: move |_| on_open_settings.call(()),
                         LucideIcon { kind: IconKind::Settings, size: 15 }
@@ -708,12 +695,11 @@ pub fn Sidebar(
 
                 if *tools_open.read() {
                     div {
-                        style: "position: fixed; inset: 0; z-index: 1199;",
+                        class: "fixed inset-0 z-1199",
                         onclick: move |_| tools_open.set(false),
                     }
                     div {
-                        class: "tools-menu",
-                        style: "top: auto; bottom: 44px; left: 0; right: 0; min-width: 220px;",
+                        class: "tools-menu top-auto bottom-44 left-0 right-0 min-w-220",
                         button {
                             class: "tools-menu-item",
                             onclick: move |_| {

@@ -85,39 +85,39 @@ pub fn AuthorsView(
     let cur_visible = (*visible_count.read()).min(total_matched);
 
     rsx! {
-        div { style: "padding: 4px 4px 32px; display: flex; flex-direction: column; gap: 16px;",
+        div { class: "pane-stack",
             // BrowseHeader (BookOrbit style)
             div { class: "library-header",
                 div { class: "browse-title-row",
                     div { class: "library-title-group",
                         div { class: "browse-eyebrow", {translate(locale, "nav.browse")} }
-                        div { style: "display: flex; align-items: center; gap: 10px;",
+                        div { class: "row gap-10",
                             span {
-                                style: "width: 30px; height: 30px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                                class: "icon-badge",
                                 LucideIcon { kind: IconKind::Users, size: 16 }
                             }
                             h2 { "{translate(locale, \"browse.authors_title\")}" }
-                            span { class: "library-count", style: "margin-top: 0;", "{total_matched}" }
+                            span { class: "library-count mt-0", "{total_matched}" }
                         }
                     }
                 }
 
                 div { class: "browse-command-bar",
                     div {
-                        style: "flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 32px; border-radius: 7px; background: var(--bg-primary);",
-                        span { style: "color: var(--text-muted); display: flex; align-items: center;",
+                        class: "search-field",
+                        span { class: "row muted",
                             LucideIcon { kind: IconKind::Search, size: 14 }
                         }
                         input {
                             r#type: "text",
                             value: "{local_q}",
                             placeholder: translate(locale, "action.search"),
-                            style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px;",
+                            class: "search-field-input",
                             oninput: move |e| local_q.set(e.value()),
                         }
                         if !local_q.read().is_empty() {
                             button {
-                                style: "background: none; border: none; color: var(--text-muted); cursor: pointer;",
+                                class: "bg-none border-0 muted pointer",
                                 onclick: move |_| local_q.set(String::new()),
                                 "✕"
                             }
@@ -125,7 +125,7 @@ pub fn AuthorsView(
                     }
 
                     select {
-                        style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-subtle); outline: none; cursor: pointer;",
+                        class: "h-30 fs-sm rounded-md bg-base text-primary border-subtle outline-none pointer py-0 px-10",
                         value: if *sort_by_count.read() { "count" } else { "name" },
                         onchange: move |e| sort_by_count.set(e.value() == "count"),
                         option { value: "name", {translate(locale, "browse.sort_name")} }
@@ -134,9 +134,9 @@ pub fn AuthorsView(
                 }
             }
 
-            div { style: "display: flex; gap: 14px; align-items: flex-start;",
-                div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px;",
-                    div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px;",
+            div { class: "flex gap-14 items-start",
+                div { class: "stack flex-1 min-w-0 gap-14",
+                    div { class: "grid cols-fill-220 gap-14",
                         for author_item in list[..cur_visible].iter() {
                             {
                                 let author_q = author_item.name.clone();
@@ -145,22 +145,22 @@ pub fn AuthorsView(
                                 rsx! {
                                     div {
                                         key: "auth-{author_item.name}",
-                                        style: "display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; transition: transform 0.15s, border-color 0.15s;",
+                                        class: "row gap-12 rounded-xl bg-card border-subtle pointer transition-card py-12 px-14",
                                         onclick: move |_| {
                                             search_query.set(format!("author:\"{author_q}\""));
                                             view_mode.set(ViewMode::Grid);
                                         },
                                         div {
-                                            style: "width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--accent-glow); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; flex-shrink: 0;",
+                                            class: "row w-46 h-46 rounded-full overflow-hidden bg-accent-glow border-subtle justify-center shrink-0",
                                             if let Some(src) = cover {
-                                                img { src: "{src}", style: "width: 100%; height: 100%; object-fit: cover;" }
+                                                img { src: "{src}", class: "cover-fill" }
                                             } else {
-                                                span { style: "font-size: 16px; font-weight: 700; color: var(--accent-primary);", "{author_item.name.chars().next().unwrap_or('A')}" }
+                                                span { class: "fs-lg font-bold text-accent", "{author_item.name.chars().next().unwrap_or('A')}" }
                                             }
                                         }
-                                        div { style: "min-width: 0; flex: 1;",
-                                            div { style: "font-size: 13.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{author_item.name}" }
-                                            div { style: "font-size: 11.5px; color: var(--text-muted);", {translate_fmt(locale, "status.books_count", &[("count", &count.to_string())])} }
+                                        div { class: "min-w-0 flex-1",
+                                            div { class: "fs-md-plus font-semibold text-primary nowrap overflow-hidden text-ellipsis", "{author_item.name}" }
+                                            div { class: "fs-xs-plus muted", {translate_fmt(locale, "status.books_count", &[("count", &count.to_string())])} }
                                         }
                                     }
                                 }
@@ -168,10 +168,9 @@ pub fn AuthorsView(
                         }
                     }
                     if cur_visible < total_matched {
-                        div { style: "display: flex; justify-content: center; padding: 16px 0;",
+                        div { class: "flex justify-center py-16 px-0",
                             button {
-                                class: "btn btn-secondary",
-                                style: "font-size: 12px; padding: 6px 16px; border-radius: 8px;",
+                                class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
                                 onclick: move |_| {
                                     let cur = *visible_count.peek();
                                     visible_count.set((cur + 60).min(total_matched));
@@ -274,39 +273,39 @@ pub fn SeriesView(
     let cur_visible = (*visible_count.read()).min(total_matched);
 
     rsx! {
-        div { style: "padding: 4px 4px 32px; display: flex; flex-direction: column; gap: 16px;",
+        div { class: "pane-stack",
             div { class: "library-header",
                 div { class: "browse-title-row",
                     div { class: "library-title-group",
                         div { class: "browse-eyebrow", {translate(locale, "nav.browse")} }
-                        div { style: "display: flex; align-items: center; gap: 10px;",
+                        div { class: "row gap-10",
                             span {
-                                style: "width: 30px; height: 30px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                                class: "icon-badge",
                                 LucideIcon { kind: IconKind::Layers, size: 16 }
                             }
                             h2 { "{translate(locale, \"browse.series_title\")}" }
-                            span { class: "library-count", style: "margin-top: 0;", "{total_matched}" }
+                            span { class: "library-count mt-0", "{total_matched}" }
                         }
                     }
                 }
 
                 div { class: "browse-command-bar",
                     div {
-                        style: "flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 32px; border-radius: 7px; background: var(--bg-primary);",
-                        span { style: "color: var(--text-muted); display: flex; align-items: center;",
+                        class: "search-field",
+                        span { class: "row muted",
                             LucideIcon { kind: IconKind::Search, size: 14 }
                         }
                         input {
                             r#type: "text",
                             value: "{local_q}",
                             placeholder: translate(locale, "action.search"),
-                            style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px;",
+                            class: "search-field-input",
                             oninput: move |e| local_q.set(e.value()),
                         }
                     }
 
                     select {
-                        style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-subtle); outline: none; cursor: pointer;",
+                        class: "h-30 fs-sm rounded-md bg-base text-primary border-subtle outline-none pointer py-0 px-10",
                         value: if *sort_by_count.read() { "count" } else { "name" },
                         onchange: move |e| sort_by_count.set(e.value() == "count"),
                         option { value: "name", {translate(locale, "browse.sort_name")} }
@@ -316,13 +315,13 @@ pub fn SeriesView(
             }
 
             if total_matched == 0 {
-                div { style: "padding: 40px; text-align: center; color: var(--text-muted);",
+                div { class: "text-center muted p-40",
                     "{translate(locale, \"browse.series_empty\")}"
                 }
             } else {
-                div { style: "display: flex; gap: 14px; align-items: flex-start;",
-                    div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px;",
-                        div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px;",
+                div { class: "flex gap-14 items-start",
+                    div { class: "stack flex-1 min-w-0 gap-14",
+                        div { class: "grid cols-fill-260 gap-14",
                             for series_item in series_list[..cur_visible].iter() {
                                 {
                                     let s_clone = series_item.name.clone();
@@ -337,32 +336,32 @@ pub fn SeriesView(
                                     rsx! {
                                         div {
                                             key: "ser-{series_item.name}",
-                                            style: "display: flex; gap: 14px; padding: 14px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); cursor: pointer; align-items: center;",
+                                            class: "row gap-14 rounded-xl bg-card border-subtle pointer p-14",
                                             onclick: move |_| {
                                                 selected_series.set(Some(s_clone.clone()));
                                                 view_mode.set(ViewMode::Grid);
                                             },
                                             // BookOrbit-style 3-cover stacked fan
-                                            div { style: "position: relative; width: 68px; height: 80px; flex-shrink: 0; display: flex; align-items: center;",
+                                            div { class: "row relative w-68 h-80 shrink-0",
                                                 if covers.is_empty() {
                                                     div {
-                                                        style: "width: 54px; height: 78px; border-radius: 6px; background: var(--accent-glow); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; color: var(--accent-primary);",
+                                                        class: "row w-54 h-78 rounded-md bg-accent-glow border-subtle justify-center text-accent",
                                                         LucideIcon { kind: IconKind::Layers, size: 20 }
                                                     }
                                                 } else {
                                                     for (idx, src) in covers.iter().enumerate() {
                                                         img {
                                                             src: "{src}",
-                                                            style: "position: absolute; left: {idx * 8}px; z-index: {10 - idx}; width: 52px; height: 76px; border-radius: 6px; object-fit: cover; border: 1px solid var(--border-subtle); box-shadow: 0 4px 10px rgba(0,0,0,0.3);",
+                                                            class: "absolute w-52 h-76 rounded-md object-cover border-subtle shadow-4-10-30", style: "left: {idx * 8}px; z-index: {10 - idx};",
                                                         }
                                                     }
                                                 }
                                             }
-                                            div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;",
-                                                div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{series_item.name}" }
-                                                div { style: "font-size: 11.5px; color: var(--text-muted);", {translate_fmt(locale, "browse.series_counts", &[("count", &count.to_string()), ("finished", &finished_count.to_string())])} }
-                                                div { style: "height: 5px; background: var(--border-subtle); border-radius: 4px; overflow: hidden;",
-                                                    div { style: "width: {pct}%; height: 100%; background: var(--accent-primary);" }
+                                            div { class: "stack flex-1 min-w-0 gap-6",
+                                                div { class: "fs-base font-bold text-primary nowrap overflow-hidden text-ellipsis", "{series_item.name}" }
+                                                div { class: "fs-xs-plus muted", {translate_fmt(locale, "browse.series_counts", &[("count", &count.to_string()), ("finished", &finished_count.to_string())])} }
+                                                div { class: "h-5 bg-subtle rounded-sm overflow-hidden",
+                                                    div { class: "h-full bg-accent", style: "width: {pct}%;" }
                                                 }
                                             }
                                         }
@@ -371,10 +370,9 @@ pub fn SeriesView(
                             }
                         }
                         if cur_visible < total_matched {
-                            div { style: "display: flex; justify-content: center; padding: 16px 0;",
+                            div { class: "flex justify-center py-16 px-0",
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 12px; padding: 6px 16px; border-radius: 8px;",
+                                    class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
                                     onclick: move |_| {
                                         let cur = *visible_count.peek();
                                         visible_count.set((cur + 60).min(total_matched));
@@ -419,33 +417,33 @@ pub fn ReadingHistoryView(
     history.sort_by(|a, b| b.last_read_at.cmp(&a.last_read_at));
 
     rsx! {
-        div { style: "padding: 4px 4px 32px; display: flex; flex-direction: column; gap: 16px;",
+        div { class: "pane-stack",
             div { class: "library-header",
                 div { class: "browse-title-row",
                     div { class: "library-title-group",
                         div { class: "browse-eyebrow", {translate(locale, "nav.reading_zone")} }
-                        div { style: "display: flex; align-items: center; gap: 10px;",
+                        div { class: "row gap-10",
                             span {
-                                style: "width: 30px; height: 30px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                                class: "icon-badge",
                                 LucideIcon { kind: IconKind::History, size: 16 }
                             }
                             h2 { "{translate(locale, \"browse.history_title\")}" }
-                            span { class: "library-count", style: "margin-top: 0;", "{history.len()}" }
+                            span { class: "library-count mt-0", "{history.len()}" }
                         }
                     }
                 }
 
                 div { class: "browse-command-bar",
                     div {
-                        style: "flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 32px; border-radius: 7px; background: var(--bg-primary);",
-                        span { style: "color: var(--text-muted); display: flex; align-items: center;",
+                        class: "search-field",
+                        span { class: "row muted",
                             LucideIcon { kind: IconKind::Search, size: 14 }
                         }
                         input {
                             r#type: "text",
                             value: "{local_q}",
                             placeholder: translate(locale, "action.search"),
-                            style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px;",
+                            class: "search-field-input",
                             oninput: move |e| local_q.set(e.value()),
                         }
                     }
@@ -453,11 +451,11 @@ pub fn ReadingHistoryView(
             }
 
             if history.is_empty() {
-                div { style: "padding: 40px; text-align: center; color: var(--text-muted);",
+                div { class: "text-center muted p-40",
                     "{translate(locale, \"browse.history_empty\")}"
                 }
             } else {
-                div { style: "display: flex; flex-direction: column; gap: 10px;",
+                div { class: "stack gap-10",
                     for b in history {
                         {
                             let b_sel = b.clone();
@@ -468,28 +466,27 @@ pub fn ReadingHistoryView(
                             rsx! {
                                 div {
                                     key: "hist-{b.id}",
-                                    style: "display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle);",
+                                    class: "row justify-between gap-12 rounded-xl bg-card border-subtle py-12 px-16",
                                     div {
-                                        style: "display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer;",
+                                        class: "row gap-12 flex-1 min-w-0 pointer",
                                         onclick: move |_| on_select.call(b_sel.clone()),
                                         div {
-                                            style: "width: 36px; height: 52px; border-radius: 6px; overflow: hidden; background: var(--bg-surface); border: 1px solid var(--border-subtle); flex-shrink: 0; display: flex; align-items: center; justify-content: center;",
+                                            class: "row w-36 h-52 rounded-md overflow-hidden bg-surface border-subtle shrink-0 justify-center",
                                             if let Some(src) = cover_src {
-                                                img { src: "{src}", style: "width: 100%; height: 100%; object-fit: cover;" }
+                                                img { src: "{src}", class: "cover-fill" }
                                             } else {
                                                 LucideIcon { kind: IconKind::BookOpen, size: 15 }
                                             }
                                         }
-                                        div { style: "min-width: 0; flex: 1;",
-                                            div { style: "font-size: 13.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{b.title}" }
-                                            div { style: "font-size: 11.5px; color: var(--text-muted);", "{b.author} • {date_str}" }
+                                        div { class: "min-w-0 flex-1",
+                                            div { class: "fs-md-plus font-semibold text-primary nowrap overflow-hidden text-ellipsis", "{b.title}" }
+                                            div { class: "fs-xs-plus muted", "{b.author} • {date_str}" }
                                         }
                                     }
-                                    div { style: "display: flex; align-items: center; gap: 12px;",
-                                        span { style: "font-size: 12px; font-weight: 700; color: var(--accent-primary);", "{pct}%" }
+                                    div { class: "row gap-12",
+                                        span { class: "fs-sm font-bold text-accent", "{pct}%" }
                                         button {
-                                            class: "btn btn-primary",
-                                            style: "font-size: 11.5px; padding: 5px 12px;",
+                                            class: "btn btn-primary fs-xs-plus py-5 px-12",
                                             onclick: move |_| on_read.call(b_read.clone()),
                                             "{translate(locale, \"home.resume_btn\")}"
                                         }
@@ -549,37 +546,37 @@ pub fn AnnotationsView(
         .collect();
 
     rsx! {
-        div { style: "padding: 4px 4px 32px; display: flex; flex-direction: column; gap: 16px;",
+        div { class: "pane-stack",
             div { class: "library-header",
                 div { class: "browse-title-row",
                     div { class: "library-title-group",
                         div { class: "browse-eyebrow", {translate(locale, "nav.reading_zone")} }
-                        div { style: "display: flex; align-items: center; gap: 10px;",
+                        div { class: "row gap-10",
                             span {
-                                style: "width: 30px; height: 30px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); color: #facc15; display: inline-flex; align-items: center; justify-content: center;",
+                                class: "w-30 h-30 rounded-lg bg-yellow-16 text-star inline-flex items-center justify-center",
                                 LucideIcon { kind: IconKind::Highlighter, size: 16 }
                             }
                             h2 { {translate(locale, "browse.annotations_title")} }
-                            span { class: "library-count", style: "margin-top: 0;", "{filtered.len()}" }
+                            span { class: "library-count mt-0", "{filtered.len()}" }
                         }
                     }
                 }
 
                 div { class: "browse-command-bar",
                     div {
-                        style: "flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 32px; border-radius: 7px; background: var(--bg-primary);",
-                        span { style: "color: var(--text-muted); display: flex; align-items: center;",
+                        class: "search-field",
+                        span { class: "row muted",
                             LucideIcon { kind: IconKind::Search, size: 14 }
                         }
                         input {
                             r#type: "text",
                             value: "{query}",
                             placeholder: translate(locale, "browse.annotations_filter_ph"),
-                            style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px;",
+                            class: "search-field-input",
                             oninput: move |e| query.set(e.value()),
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 4px;",
+                    div { class: "row gap-4",
                         for (label, val) in [
                             (translate(locale, "browse.color_all"), None),
                             (translate(locale, "browse.color_yellow"), Some("yellow")),
@@ -591,10 +588,10 @@ pub fn AnnotationsView(
                                 let is_on = cur_color.as_deref() == val;
                                 rsx! {
                                     button {
-                                        style: if is_on {
-                                            "padding: 4px 9px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: none; font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                        class: if is_on {
+                                            "rounded-md bg-accent text-on-accent border-0 fs-xs-plus font-semibold pointer py-4 px-9"
                                         } else {
-                                            "padding: 4px 9px; border-radius: 6px; background: var(--bg-primary); color: var(--text-muted); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                            "rounded-md bg-base muted border-subtle fs-xs-plus pointer py-4 px-9"
                                         },
                                         onclick: move |_| color_filter.set(val.map(str::to_string)),
                                         "{label}"
@@ -607,11 +604,11 @@ pub fn AnnotationsView(
             }
 
             if filtered.is_empty() {
-                div { style: "padding: 48px; text-align: center; color: var(--text-muted); background: var(--bg-card); border-radius: 12px; border: 1px dashed var(--border-subtle);",
+                div { class: "text-center muted bg-card rounded-xl border-dashed-subtle p-48",
                     {translate(locale, "browse.annotations_empty")}
                 }
             } else {
-                div { style: "display: flex; flex-direction: column; gap: 10px;",
+                div { class: "stack gap-10",
                     for h in filtered {
                         {
                             let book_opt = book_map.get(&h.book_id).cloned();
@@ -621,10 +618,10 @@ pub fn AnnotationsView(
                             rsx! {
                                 div {
                                     key: "ann-{h.id}",
-                                    style: "padding: 14px 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 8px;",
-                                    div { style: "display: flex; justify-content: space-between; align-items: center; gap: 8px;",
+                                    class: "stack rounded-xl bg-card border-subtle gap-8 py-14 px-16",
+                                    div { class: "row justify-between gap-8",
                                         div {
-                                            style: "font-size: 12.5px; font-weight: 600; color: var(--accent-primary); cursor: pointer;",
+                                            class: "fs-sm-plus font-semibold text-accent pointer",
                                             onclick: {
                                                 let b = book_opt.clone();
                                                 move |_| {
@@ -635,12 +632,11 @@ pub fn AnnotationsView(
                                             },
                                             "{book_title} — {book_author}"
                                         }
-                                        div { style: "display: flex; align-items: center; gap: 8px;",
-                                            span { style: "font-size: 11px; color: var(--text-muted);", "{h.chapter_title}" }
+                                        div { class: "row gap-8",
+                                            span { class: "fs-xs muted", "{h.chapter_title}" }
                                             if let Some(book) = book_opt.clone() {
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 3px 8px; font-size: 11px;",
+                                                    class: "btn btn-secondary fs-xs py-3 px-8",
                                                     onclick: move |_| on_read.call(book.clone()),
                                                     {translate(locale, "browse.open")}
                                                 }
@@ -648,12 +644,12 @@ pub fn AnnotationsView(
                                         }
                                     }
                                     blockquote {
-                                        style: "margin: 0; padding: 8px 12px; border-radius: 6px; background: {bg}; font-size: 13px; line-height: 1.5; color: var(--text-primary);",
+                                        class: "rounded-md fs-md leading-1-5 text-primary py-8 px-12 m-0", style: "background: {bg};",
                                         "{h.selected_text}"
                                     }
                                     if let Some(ref note) = h.note {
                                         if !note.trim().is_empty() {
-                                            div { style: "font-size: 12px; color: var(--text-secondary); padding-left: 8px; border-left: 2px solid var(--border-active);",
+                                            div { class: "fs-sm text-secondary border-l-2-active pl-8",
                                                 {translate_fmt(locale, "browse.note", &[("note", note)])}
                                             }
                                         }

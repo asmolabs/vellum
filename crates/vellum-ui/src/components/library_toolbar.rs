@@ -65,21 +65,21 @@ pub fn LibraryToolbar(
             div { class: "browse-title-row",
                 div { class: "library-title-group",
                     div { class: "browse-eyebrow", {translate(locale, "nav.libraries")} }
-                    div { style: "display: flex; align-items: center; gap: 10px; flex-wrap: wrap;",
+                    div { class: "row gap-10 flex-wrap",
                         span {
-                            style: "width: 30px; height: 30px; border-radius: 8px; background: rgba(99, 102, 241, 0.16); color: #818cf8; display: inline-flex; align-items: center; justify-content: center;",
+                            class: "w-30 h-30 rounded-lg bg-indigo-16 text-indigo-fg inline-flex items-center justify-center",
                             LucideIcon { kind: title_icon, size: 16 }
                         }
                         h2 { "{heading}" }
-                        span { class: "library-count", style: "margin-top: 0; margin-left: 2px;",
+                        span { class: "library-count mt-0 ml-2",
                             {translate_fmt(locale, "toolbar.books_displayed", &[("count", &count_str)])}
                         }
                         if let Some(ref s) = *selected_series.read() {
                             div {
-                                style: "display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: rgba(167, 139, 250, 0.2); border: 1px solid rgba(167, 139, 250, 0.4); font-size: 12px; color: #c4b5fd;",
+                                class: "row gap-6 rounded-md bg-violet-20 border-violet-40 fs-sm text-violet-fg-soft py-2 px-8",
                                 span { "📚 {s}" }
                                 button {
-                                    style: "background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px;",
+                                    class: "bg-none border-0 text-inherit pointer py-0 px-2",
                                     onclick: move |_| selected_series.set(None),
                                     "✕"
                                 }
@@ -87,10 +87,10 @@ pub fn LibraryToolbar(
                         }
                         if let Some(ref t) = *selected_tag.read() {
                             div {
-                                style: "display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: rgba(99, 102, 241, 0.2); border: 1px solid rgba(99, 102, 241, 0.4); font-size: 12px; color: #a5b4fc;",
+                                class: "row gap-6 rounded-md bg-indigo-20 border-indigo-40 fs-sm text-indigo-fg-soft py-2 px-8",
                                 span { "🏷️ {t}" }
                                 button {
-                                    style: "background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px;",
+                                    class: "bg-none border-0 text-inherit pointer py-0 px-2",
                                     onclick: move |_| selected_tag.set(None),
                                     "✕"
                                 }
@@ -101,35 +101,35 @@ pub fn LibraryToolbar(
             }
 
             // Row 2 : Command Bar (BookOrbit BrowseSearchField + BrowseSortControl + BrowseFilterControl + Shuffle + BrowseViewControls)
-            div { class: "browse-command-bar", style: "position: relative;",
+            div { class: "browse-command-bar relative",
                 // Search field (flex-1, BookOrbit BrowseSearchField style)
                 div {
-                    style: "flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 32px; border-radius: 7px; background: rgba(255,255,255,0.03);",
-                    span { style: "color: var(--text-muted); display: flex; align-items: center;",
+                    class: "row flex-1 min-w-180 gap-8 h-32 rounded-md bg-white-3 py-0 px-8",
+                    span { class: "row muted",
                         LucideIcon { kind: IconKind::Search, size: 14 }
                     }
                     input {
                         r#type: "text",
                         value: "{cur_query}",
                         placeholder: translate(locale, "action.search"),
-                        style: "flex: 1; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 13px; min-width: 0;",
+                        class: "flex-1 bg-transparent border-0 outline-none text-primary fs-md min-w-0",
                         oninput: move |evt| search_query.set(evt.value()),
                     }
                     if !cur_query.is_empty() {
                         button {
                             title: translate(locale, "header.clear_search"),
-                            style: "background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 2px 4px;",
+                            class: "bg-none border-0 muted pointer fs-sm py-2 px-4",
                             onclick: move |_| search_query.set(String::new()),
                             "✕"
                         }
                     }
                 }
 
-                span { style: "width: 1px; height: 20px; background: var(--border-subtle);" }
+                span { class: "vsep" }
 
                 // Sort control
                 select {
-                    style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); outline: none; cursor: pointer;",
+                    class: "h-30 fs-sm rounded-md bg-surface text-primary border-subtle outline-none pointer py-0 px-10",
                     value: match *current_sort.read() {
                         SortOption::RecentAdded => "recent",
                         SortOption::TitleAsc => "title_asc",
@@ -156,12 +156,12 @@ pub fn LibraryToolbar(
                 }
 
                 // Filter control (BookOrbit BrowseFilterControl + BookFilterBuilder)
-                div { style: "position: relative;",
+                div { class: "relative",
                     button {
-                        style: if active_filter_count > 0 || *filter_open.read() {
-                            "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: rgba(99, 102, 241, 0.2); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.45); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600;"
+                        class: if active_filter_count > 0 || *filter_open.read() {
+                            "h-30 fs-sm rounded-md bg-indigo-20 text-indigo-fg-light border-indigo-45 inline-flex items-center gap-6 pointer font-semibold py-0 px-10"
                         } else {
-                            "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: rgba(255,255,255,0.04); color: var(--text-secondary); border: 1px solid var(--border-subtle); display: inline-flex; align-items: center; gap: 6px; cursor: pointer;"
+                            "h-30 fs-sm rounded-md bg-white-4 text-secondary border-subtle inline-flex items-center gap-6 pointer py-0 px-10"
                         },
                         onclick: move |_| {
                             let next = !*filter_open.read();
@@ -171,7 +171,7 @@ pub fn LibraryToolbar(
                         span { {translate(locale, "toolbar.filters")} }
                         if active_filter_count > 0 {
                             span {
-                                style: "min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #6366f1; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;",
+                                class: "min-w-17 h-17 rounded-pill bg-indigo text-white fs-2xs font-bold inline-flex items-center justify-center py-0 px-4",
                                 "{active_filter_count}"
                             }
                         }
@@ -179,17 +179,17 @@ pub fn LibraryToolbar(
 
                     if *filter_open.read() {
                         div {
-                            style: "position: fixed; inset: 0; z-index: 110;",
+                            class: "backdrop-110",
                             onclick: move |_| filter_open.set(false),
                         }
                         div {
-                            style: "position: absolute; top: 38px; right: 0; width: 280px; background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 12px; padding: 14px; box-shadow: 0 18px 48px rgba(0,0,0,0.65); z-index: 120; display: flex; flex-direction: column; gap: 12px;",
+                            class: "stack absolute top-38 right-0 w-280 bg-surface border-active rounded-xl shadow-18-48-65 z-120 gap-12 p-14",
                             // Statut
                             div {
-                                div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
+                                div { class: "fs-xs font-bold uppercase tracking-wider muted mb-4",
                                     {translate(locale, "nav.reading_zone")}
                                 }
-                                div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 5px;",
+                                div { class: "grid cols-2 gap-5",
                                     for f in [
                                         FilterStatus::All,
                                         FilterStatus::Reading,
@@ -197,10 +197,10 @@ pub fn LibraryToolbar(
                                         FilterStatus::ToRead,
                                     ] {
                                         button {
-                                            style: if cur_filter == f {
-                                                "text-align: left; padding: 6px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 12px; font-weight: 600; cursor: pointer;"
+                                            class: if cur_filter == f {
+                                                "text-left rounded-md bg-accent text-on-accent border-accent fs-sm font-semibold pointer py-6 px-8"
                                             } else {
-                                                "text-align: left; padding: 6px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 12px; cursor: pointer;"
+                                                "text-left rounded-md bg-base text-secondary border-subtle fs-sm pointer py-6 px-8"
                                             },
                                             onclick: move |_| current_filter.set(f),
                                             {translate(locale, f.i18n_key())}
@@ -211,10 +211,10 @@ pub fn LibraryToolbar(
 
                             // Format
                             div {
-                                div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
+                                div { class: "fs-xs font-bold uppercase tracking-wider muted mb-4",
                                     {translate(locale, "toolbar.filter_format")}
                                 }
-                                div { style: "display: flex; flex-wrap: wrap; gap: 5px;",
+                                div { class: "flex flex-wrap gap-5",
                                     for (label, val) in [
                                         (translate(locale, "toolbar.filter_all_formats"), None),
                                         ("EPUB", Some("epub")),
@@ -226,10 +226,10 @@ pub fn LibraryToolbar(
                                             let is_on = cur_fmt.as_deref() == val;
                                             rsx! {
                                                 button {
-                                                    style: if is_on {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                                    class: if is_on {
+                                                        "rounded-md bg-accent text-on-accent border-accent fs-xs-plus font-semibold pointer py-5 px-8"
                                                     } else {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                                        "rounded-md bg-base text-secondary border-subtle fs-xs-plus pointer py-5 px-8"
                                                     },
                                                     onclick: move |_| format_filter.set(val.map(str::to_string)),
                                                     "{label}"
@@ -242,10 +242,10 @@ pub fn LibraryToolbar(
 
                             // Note minimale
                             div {
-                                div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
+                                div { class: "fs-xs font-bold uppercase tracking-wider muted mb-4",
                                     {translate(locale, "toolbar.filter_min_rating")}
                                 }
-                                div { style: "display: flex; gap: 5px;",
+                                div { class: "flex gap-5",
                                     for (label, val) in [
                                         (translate(locale, "toolbar.filter_all_ratings"), None),
                                         ("3+ ★", Some(3_i32)),
@@ -256,10 +256,10 @@ pub fn LibraryToolbar(
                                             let is_on = cur_rating == val;
                                             rsx! {
                                                 button {
-                                                    style: if is_on {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--warning); color: #111827; border: 1px solid var(--warning); font-size: 11.5px; font-weight: 700; cursor: pointer;"
+                                                    class: if is_on {
+                                                        "rounded-md bg-warning text-on-warning border-warning fs-xs-plus font-bold pointer py-5 px-8"
                                                     } else {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                                        "rounded-md bg-base text-secondary border-subtle fs-xs-plus pointer py-5 px-8"
                                                     },
                                                     onclick: move |_| min_rating.set(val),
                                                     "{label}"
@@ -271,9 +271,9 @@ pub fn LibraryToolbar(
                             }
 
                             if active_filter_count > 0 {
-                                div { style: "border-top: 1px solid var(--border-subtle); padding-top: 8px;",
+                                div { class: "border-t-subtle pt-8",
                                     button {
-                                        style: "width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-subtle); font-size: 12px; font-weight: 600; cursor: pointer;",
+                                        class: "w-full rounded-md bg-base text-primary border-subtle fs-sm font-semibold pointer py-6 px-8",
                                         onclick: move |_| {
                                             current_filter.set(FilterStatus::All);
                                             selected_series.set(None);
@@ -293,7 +293,7 @@ pub fn LibraryToolbar(
                 // Shuffle (BookShuffleButton) & Series Collapse toggle
                 button {
                     title: translate(locale, "toolbar.shuffle"),
-                    style: "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(255,255,255,0.04); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;",
+                    class: "w-30 h-30 inline-flex items-center justify-center rounded-md bg-white-4 text-secondary border-subtle pointer",
                     onclick: move |_| on_shuffle.call(()),
                     LucideIcon { kind: IconKind::Shuffle, size: 14 }
                 }
@@ -301,28 +301,27 @@ pub fn LibraryToolbar(
                 if cur_view == ViewMode::Grid {
                     button {
                         title: translate(locale, "toolbar.collapse_series"),
-                        style: if is_collapsed {
-                            "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(99, 102, 241, 0.25); color: #c7d2fe; border: 1px solid rgba(99, 102, 241, 0.45); cursor: pointer;"
+                        class: if is_collapsed {
+                            "w-30 h-30 inline-flex items-center justify-center rounded-md bg-indigo-25 text-indigo-fg-light border-indigo-45 pointer"
                         } else {
-                            "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(255,255,255,0.04); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;"
+                            "w-30 h-30 inline-flex items-center justify-center rounded-md bg-white-4 text-secondary border-subtle pointer"
                         },
                         onclick: move |_| collapse_series.set(!is_collapsed),
                         LucideIcon { kind: IconKind::Layers, size: 14 }
                     }
                 }
 
-                span { style: "width: 1px; height: 20px; background: var(--border-subtle);" }
+                span { class: "vsep" }
 
                 // Right controls: Selection + View Mode icons (BookOrbit BrowseViewControls)
-                div { style: "display: flex; align-items: center; gap: 8px;",
+                div { class: "row gap-8",
                     if !filtered_ids.is_empty() {
                         {
                             let all_selected = filtered_ids.iter().all(|id| selected_ids.read().contains(id));
                             let current_ids = filtered_ids.clone();
                             rsx! {
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "height: 30px; padding: 0 10px; font-size: 12px; border-radius: 7px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                                    class: "btn btn-secondary row h-30 fs-sm rounded-md gap-6 pointer py-0 px-10",
                                     onclick: move |_| {
                                         let mut set = selected_ids.read().clone();
                                         if all_selected {
@@ -342,7 +341,7 @@ pub fn LibraryToolbar(
                         }
                     }
 
-                    div { style: "display: flex; align-items: center; background: rgba(255,255,255,0.04); border-radius: 8px; padding: 2px; border: 1px solid var(--border-subtle);",
+                    div { class: "row bg-white-4 rounded-lg border-subtle p-2",
                         for (mode, icon_kind, label_key) in [
                             (ViewMode::Grid, IconKind::Grid, "toolbar.view_grid"),
                             (ViewMode::Table, IconKind::List, "toolbar.view_table"),
@@ -350,10 +349,10 @@ pub fn LibraryToolbar(
                         ] {
                             button {
                                 title: translate(locale, label_key),
-                                style: if cur_view == mode {
-                                    "width: 28px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--accent-primary); color: #fff; border: none; cursor: pointer;"
+                                class: if cur_view == mode {
+                                    "w-28 h-26 inline-flex items-center justify-center rounded-md bg-accent text-on-accent border-0 pointer"
                                 } else {
-                                    "width: 28px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: transparent; color: var(--text-muted); border: none; cursor: pointer;"
+                                    "w-28 h-26 inline-flex items-center justify-center rounded-md bg-transparent muted border-0 pointer"
                                 },
                                 onclick: move |_| view_mode.set(mode),
                                 LucideIcon { kind: icon_kind, size: 14 }
@@ -362,13 +361,13 @@ pub fn LibraryToolbar(
                     }
 
                     // Display controls popover (BookOrbit ViewHeaderDisplayControls)
-                    div { style: "position: relative;",
+                    div { class: "relative",
                         button {
                             title: translate(locale, "toolbar.display_options"),
-                            style: if *display_open.read() {
-                                "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--accent-primary); color: #fff; border: none; cursor: pointer;"
+                            class: if *display_open.read() {
+                                "w-30 h-30 inline-flex items-center justify-center rounded-md bg-accent text-on-accent border-0 pointer"
                             } else {
-                                "width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;"
+                                "w-30 h-30 inline-flex items-center justify-center rounded-md bg-base text-secondary border-subtle pointer"
                             },
                             onclick: move |_| {
                                 let next = !*display_open.read();
@@ -379,27 +378,27 @@ pub fn LibraryToolbar(
 
                         if *display_open.read() {
                             div {
-                                style: "position: fixed; inset: 0; z-index: 110;",
+                                class: "backdrop-110",
                                 onclick: move |_| display_open.set(false),
                             }
                             div {
-                                style: "position: absolute; top: 38px; right: 0; width: 230px; background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 12px; padding: 12px; box-shadow: 0 18px 48px rgba(0,0,0,0.65); z-index: 120; display: flex; flex-direction: column; gap: 10px;",
+                                class: "stack absolute top-38 right-0 w-230 bg-surface border-active rounded-xl shadow-18-48-65 z-120 gap-10 p-12",
                                 if cur_view == ViewMode::Grid {
                                     div {
-                                        div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 5px;",
+                                        div { class: "fs-xs font-bold uppercase tracking-wider muted mb-5",
                                             {translate(locale, "toolbar.cover_size")}
                                         }
-                                        div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;",
+                                        div { class: "grid cols-3 gap-5",
                                             for (label, sz) in [
                                                 (translate(locale, "toolbar.cover_compact"), 120_u32),
                                                 (translate(locale, "toolbar.cover_normal"), 154_u32),
                                                 (translate(locale, "toolbar.cover_large"), 195_u32),
                                             ] {
                                                 button {
-                                                    style: if *grid_card_size.read() == sz {
-                                                        "padding: 5px 6px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                                    class: if *grid_card_size.read() == sz {
+                                                        "rounded-md bg-accent text-on-accent border-accent fs-xs-plus font-semibold pointer py-5 px-6"
                                                     } else {
-                                                        "padding: 5px 6px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                                        "rounded-md bg-base text-secondary border-subtle fs-xs-plus pointer py-5 px-6"
                                                     },
                                                     onclick: move |_| grid_card_size.set(sz),
                                                     "{label}"
@@ -408,8 +407,8 @@ pub fn LibraryToolbar(
                                         }
                                     }
 
-                                    div { style: "border-top: 1px solid var(--border-subtle); padding-top: 8px; display: flex; align-items: center; justify-content: space-between;",
-                                        span { style: "font-size: 12px; color: var(--text-primary); font-weight: 500;", {translate(locale, "toolbar.show_labels")} }
+                                    div { class: "row border-t-subtle justify-between pt-8",
+                                        span { class: "fs-sm text-primary font-medium", {translate(locale, "toolbar.show_labels")} }
                                         input {
                                             r#type: "checkbox",
                                             checked: *grid_show_labels.read(),
@@ -419,15 +418,15 @@ pub fn LibraryToolbar(
                                 }
 
                                 div {
-                                    style: if cur_view == ViewMode::Grid {
-                                        "border-top: 1px solid var(--border-subtle); padding-top: 8px;"
+                                    class: if cur_view == ViewMode::Grid {
+                                        "border-t-subtle pt-8"
                                     } else {
                                         ""
                                     },
-                                    div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 5px;",
+                                    div { class: "fs-xs font-bold uppercase tracking-wider muted mb-5",
                                         {translate(locale, "toolbar.font_size")}
                                     }
-                                    div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;",
+                                    div { class: "grid cols-3 gap-5",
                                         for (id, label_key) in [
                                             ("small", "settings.font_small"),
                                             ("normal", "settings.font_normal"),
@@ -438,10 +437,10 @@ pub fn LibraryToolbar(
                                                 let label = translate(locale, label_key);
                                                 rsx! {
                                                     button {
-                                                        style: if is_active {
-                                                            "padding: 5px 6px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
+                                                        class: if is_active {
+                                                            "rounded-md bg-accent text-on-accent border-accent fs-xs-plus font-semibold pointer py-5 px-6"
                                                         } else {
-                                                            "padding: 5px 6px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
+                                                            "rounded-md bg-base text-secondary border-subtle fs-xs-plus pointer py-5 px-6"
                                                         },
                                                         onclick: move |_| on_change_font_size.call(id.to_string()),
                                                         "{label}"

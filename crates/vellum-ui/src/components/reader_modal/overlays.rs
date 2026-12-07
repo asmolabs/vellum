@@ -20,21 +20,21 @@ pub(super) fn ReaderSelectionOverlays(
             {
                 let txt = text.clone();
                 let color_choices = [
-                    ("yellow", "#facc15", translate(locale, "reader.color_yellow")),
-                    ("green", "#4ade80", translate(locale, "reader.color_green")),
-                    ("blue", "#60a5fa", translate(locale, "reader.color_blue")),
-                    ("pink", "#f472b6", translate(locale, "reader.color_pink")),
+                    ("yellow", "var(--hl-yellow)", translate(locale, "reader.color_yellow")),
+                    ("green", "var(--hl-green)", translate(locale, "reader.color_green")),
+                    ("blue", "var(--hl-blue)", translate(locale, "reader.color_blue")),
+                    ("pink", "var(--hl-pink)", translate(locale, "reader.color_pink")),
                 ];
                 rsx! {
                     div { class: "reader-selection-bar",
-                        span { style: "font-size: 11px; color: var(--text-muted); margin-right: 4px;", {translate(locale, "reader.highlight_prefix")} }
-                        for (color_name, hex, label) in color_choices {
+                        span { class: "fs-xs muted mr-4", {translate(locale, "reader.highlight_prefix")} }
+                        for (color_name, swatch, label) in color_choices {
                             {
                                 let t = txt.clone();
                                 rsx! {
                                     div {
                                         class: "color-dot",
-                                        style: "background-color: {hex};",
+                                        style: "background-color: {swatch};",
                                         title: "{label}",
                                         onclick: move |_| {
                                             let mut mut_sess = session.write();
@@ -48,19 +48,17 @@ pub(super) fn ReaderSelectionOverlays(
                             }
                         }
 
-                        div { style: "width: 1px; height: 18px; background: rgba(255,255,255,0.15); margin: 0 4px;" }
+                        div { class: "w-1 h-18 bg-white-15 my-0 mx-4" }
 
                         button {
-                            class: "btn btn-icon",
-                            style: "font-size: 11px; padding: 4px 8px; border-radius: 12px;",
+                            class: "btn btn-icon fs-xs rounded-xl py-4 px-8",
                             title: translate(locale, "reader.add_note_title"),
                             onclick: move |_| note_mode.set(true),
                             {translate(locale, "reader.add_note_btn")}
                         }
 
                         button {
-                            class: "btn btn-icon",
-                            style: "font-size: 11px; padding: 4px 8px; border-radius: 12px; color: #a855f7;",
+                            class: "btn btn-icon fs-xs rounded-xl text-purple py-4 px-8",
                             title: translate(locale, "reader.ai_define_title"),
                             onclick: {
                                 let t = txt.clone();
@@ -98,8 +96,7 @@ pub(super) fn ReaderSelectionOverlays(
                         }
 
                         button {
-                            class: "btn btn-icon",
-                            style: "padding: 2px 6px; font-size: 11px; margin-left: 4px;",
+                            class: "btn btn-icon fs-xs py-2 px-6 ml-4",
                             onclick: move |_| selected_text.set(None),
                             "✕"
                         }
@@ -119,8 +116,8 @@ pub(super) fn ReaderSelectionOverlays(
                             div {
                                 class: "reader-ai-card",
                                 onclick: move |e| e.stop_propagation(),
-                                h3 { style: "font-size: 16px; font-weight: 600;", {translate(locale, "reader.note_modal_title")} }
-                                blockquote { style: "font-size: 12px; color: var(--text-secondary); border-left: 2px solid var(--accent-primary); padding-left: 10px; margin: 4px 0;",
+                                h3 { class: "fs-lg font-semibold", {translate(locale, "reader.note_modal_title")} }
+                                blockquote { class: "fs-sm text-secondary border-l-2-accent pl-10 my-4 mx-0",
                                     "{text_val}"
                                 }
                                 textarea {
@@ -130,7 +127,7 @@ pub(super) fn ReaderSelectionOverlays(
                                     value: "{note_input}",
                                     oninput: move |e| note_input.set(e.value()),
                                 }
-                                div { style: "display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;",
+                                div { class: "flex justify-end gap-8 mt-10",
                                     button {
                                         class: "btn btn-secondary",
                                         onclick: move |_| note_mode.set(false),
@@ -169,10 +166,10 @@ pub(super) fn ReaderSelectionOverlays(
                 div {
                     class: "reader-ai-card",
                     onclick: move |e| e.stop_propagation(),
-                    div { style: "display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 12px;",
-                        div { style: "display: flex; align-items: center; gap: 8px;",
-                            span { style: "font-size: 20px;", "✨" }
-                            span { style: "font-weight: 600; font-size: 15px;", {translate(locale, "reader.ai_modal_title")} }
+                    div { class: "row justify-between border-b-subtle pb-12",
+                        div { class: "row gap-8",
+                            span { class: "fs-2xl", "✨" }
+                            span { class: "font-semibold fs-base-plus", {translate(locale, "reader.ai_modal_title")} }
                         }
                         button {
                             class: "btn btn-icon",
@@ -181,21 +178,21 @@ pub(super) fn ReaderSelectionOverlays(
                         }
                     }
 
-                    div { style: "font-size: 13px; font-weight: 600; color: var(--accent-primary); background: rgba(99,102,241,0.08); padding: 8px 12px; border-radius: 6px;",
+                    div { class: "fs-md font-semibold text-accent bg-indigo-8 rounded-md py-8 px-12",
                         "« {ai_query} »"
                     }
 
-                    div { style: "min-height: 90px; max-height: 300px; overflow-y: auto; font-size: 13px; line-height: 1.6; color: var(--text-primary);",
+                    div { class: "min-h-90 max-h-300 overflow-y-auto fs-md leading-1-6 text-primary",
                         if *ai_loading.read() {
-                            div { style: "display: flex; align-items: center; gap: 10px; color: var(--text-muted); padding: 20px 0;",
-                                span { style: "animation: pulse 1s infinite;", {translate(locale, "reader.ai_loading")} }
+                            div { class: "row gap-10 muted py-20 px-0",
+                                span { class: "anim-pulse", {translate(locale, "reader.ai_loading")} }
                             }
                         } else if let Some(ref res) = *ai_result.read() {
-                            div { style: "white-space: pre-wrap;", "{res}" }
+                            div { class: "pre-wrap", "{res}" }
                         }
                     }
 
-                    div { style: "display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 12px;",
+                    div { class: "flex justify-end gap-8 border-t-subtle pt-12",
                         button {
                             class: "btn btn-secondary",
                             onclick: move |_| ai_modal_open.set(false),

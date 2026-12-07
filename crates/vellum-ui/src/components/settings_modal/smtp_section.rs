@@ -21,24 +21,23 @@ pub(super) fn SmtpSettingsSection(
     let mut smtp_from = use_signal(|| smtp_config.from_address.clone());
     let mut smtp_kindle = use_signal(|| smtp_config.kindle_email.clone());
 
-    let (smtp_badge_text, smtp_badge_style) = if *smtp_enabled.read()
-        && !smtp_kindle.read().is_empty()
-    {
-        (
-            translate(locale, "settings.status_configured"),
-            "background: rgba(16, 185, 129, 0.2); color: #34d399; border-color: rgba(16, 185, 129, 0.4);",
-        )
-    } else if *smtp_enabled.read() {
-        (
-            translate(locale, "settings.status_incomplete"),
-            "background: rgba(245, 158, 11, 0.2); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4);",
-        )
-    } else {
-        (
-            translate(locale, "settings.status_disabled"),
-            "background: rgba(148, 163, 184, 0.2); color: #94a3b8; border-color: rgba(148, 163, 184, 0.3);",
-        )
-    };
+    let (smtp_badge_text, smtp_badge_class) =
+        if *smtp_enabled.read() && !smtp_kindle.read().is_empty() {
+            (
+                translate(locale, "settings.status_configured"),
+                "bg-success-20 text-success-fg border-c-success-40",
+            )
+        } else if *smtp_enabled.read() {
+            (
+                translate(locale, "settings.status_incomplete"),
+                "bg-warning-20 text-warning-fg border-c-warning-40",
+            )
+        } else {
+            (
+                translate(locale, "settings.status_disabled"),
+                "bg-slate-20 text-slate-fg border-c-slate-30",
+            )
+        };
 
     let build_current_smtp = move || {
         let p: u16 = smtp_port.read().trim().parse().unwrap_or(587);
@@ -54,35 +53,34 @@ pub(super) fn SmtpSettingsSection(
     };
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 12px; padding: 16px; background: rgba(245, 158, 11, 0.04); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 12px;",
-            div { style: "display: flex; justify-content: space-between; align-items: center;",
-                div { style: "display: flex; align-items: center; gap: 8px;",
-                    span { style: "font-size: 16px;", "✉️" }
-                    span { style: "font-weight: 700; font-size: 14px; color: #fcd34d;", {translate(locale, "settings.smtp_title")} }
+        div { class: "stack gap-12 bg-warning-4 border-warning-20 rounded-xl p-16",
+            div { class: "row justify-between",
+                div { class: "row gap-8",
+                    span { class: "fs-lg", "✉️" }
+                    span { class: "font-bold fs-base text-warning-fg-soft", {translate(locale, "settings.smtp_title")} }
                 }
                 span {
-                    class: "format-pill",
-                    style: "{smtp_badge_style}",
+                    class: "format-pill {smtp_badge_class}",
                     "{smtp_badge_text}"
                 }
             }
 
-            p { style: "font-size: 12px; color: var(--text-secondary); line-height: 1.5;",
+            p { class: "fs-sm text-secondary leading-1-5",
                 {translate(locale, "settings.smtp_desc")}
             }
 
-            label { style: "display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 12px;",
+            label { class: "row gap-10 pointer fs-sm",
                 input {
                     r#type: "checkbox",
                     checked: *smtp_enabled.read(),
                     onchange: move |e| smtp_enabled.set(e.value() == "true"),
                 }
-                span { style: "font-weight: 600;", {translate(locale, "settings.smtp_enable")} }
+                span { class: "font-semibold", {translate(locale, "settings.smtp_enable")} }
             }
 
             if *smtp_enabled.read() {
-                div { style: "display: flex; flex-direction: column; gap: 10px; margin-top: 4px;",
-                    div { style: "display: grid; grid-template-columns: 2fr 1fr; gap: 10px;",
+                div { class: "stack gap-10 mt-4",
+                    div { class: "grid cols-2-1 gap-10",
                         div { class: "drawer-form-group",
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_host")} }
                             input {
@@ -103,7 +101,7 @@ pub(super) fn SmtpSettingsSection(
                         }
                     }
 
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 10px;",
+                    div { class: "grid cols-2 gap-10",
                         div { class: "drawer-form-group",
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_user")} }
                             input {
@@ -125,7 +123,7 @@ pub(super) fn SmtpSettingsSection(
                         }
                     }
 
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 10px;",
+                    div { class: "grid cols-2 gap-10",
                         div { class: "drawer-form-group",
                             label { class: "drawer-form-label", {translate(locale, "settings.smtp_from")} }
                             input {
@@ -148,19 +146,18 @@ pub(super) fn SmtpSettingsSection(
 
                     if let Some((ok, msg)) = smtp_test_message.as_ref() {
                         div {
-                            style: if *ok {
-                                "font-size: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #6ee7b7;"
+                            class: if *ok {
+                                "fs-sm rounded-md bg-success-15 border-success-30 text-success-fg-soft py-8 px-12"
                             } else {
-                                "font-size: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #fca5a5;"
+                                "fs-sm rounded-md bg-danger-15 border-danger-30 text-danger-fg-soft py-8 px-12"
                             },
                             "{msg}"
                         }
                     }
 
-                    div { style: "display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px;",
+                    div { class: "flex justify-end gap-8 mt-6",
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px; padding: 6px 12px;",
+                            class: "btn btn-secondary fs-sm py-6 px-12",
                             disabled: is_testing_smtp,
                             onclick: {
                                 let build = build_current_smtp;
@@ -169,8 +166,7 @@ pub(super) fn SmtpSettingsSection(
                             {if is_testing_smtp { translate(locale, "settings.smtp_testing") } else { translate(locale, "settings.smtp_test_btn") }}
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "font-size: 12px; padding: 6px 14px;",
+                            class: "btn btn-primary fs-sm py-6 px-14",
                             onclick: {
                                 let build = build_current_smtp;
                                 move |_| on_save_smtp.call(build())

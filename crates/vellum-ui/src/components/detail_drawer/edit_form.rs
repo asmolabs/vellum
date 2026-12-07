@@ -29,7 +29,7 @@ pub fn MetadataEditForm(
     on_save: EventHandler<SaveMetadataRequest>,
 ) -> Element {
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 14px; padding: 4px 0;",
+        div { class: "stack gap-14 py-4 px-0",
             div { class: "drawer-form-group",
                 label { class: "drawer-form-label", {translate(locale, "drawer.form_title")} }
                 input {
@@ -48,7 +48,7 @@ pub fn MetadataEditForm(
                 }
             }
 
-            div { style: "display: grid; grid-template-columns: 2fr 1fr; gap: 10px;",
+            div { class: "grid cols-2-1 gap-10",
                 div { class: "drawer-form-group",
                     label { class: "drawer-form-label", {translate(locale, "drawer.form_series")} }
                     input {
@@ -79,7 +79,7 @@ pub fn MetadataEditForm(
                 }
             }
 
-            div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 10px;",
+            div { class: "grid cols-2 gap-10",
                 div { class: "drawer-form-group",
                     label { class: "drawer-form-label", {translate(locale, "drawer.form_isbn")} }
                     input {
@@ -120,7 +120,7 @@ pub fn MetadataEditForm(
                 }
             }
 
-            div { style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;",
+            div { class: "flex justify-end gap-10 mt-10",
                 button {
                     class: "btn btn-secondary",
                     onclick: move |_| on_cancel.call(()),
