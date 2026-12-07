@@ -2,7 +2,9 @@ use nusb::transfer::{Buffer, Bulk, Direction, In, Out};
 use nusb::{Device, Endpoint, Interface, MaybeFuture};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::LazyLock;
 use std::time::Duration;
 use vellum_domain::{Book, DeviceBookInfo, NamingTemplate, VellumError, VellumResult};
 
@@ -39,7 +41,55 @@ const FMT_UNDEFINED: u16 = 0x3000; // Generic file
 
 const ROOT_PARENT: u32 = 0xFFFF_FFFF;
 
-static MTP_SESSION: LazyLock<Mutex<Option<MtpSession>>> = LazyLock::new(|| Mutex::new(None));
+/// Work sent to the MTP worker thread, which alone owns the USB session.
+type MtpJob = Box<dyn FnOnce(&mut Option<MtpSession>) + Send>;
+
+/// The MTP session lives on one dedicated thread: operations are queued to it instead of
+/// holding a global lock for the whole length of a transfer, so detection and the UI never
+/// wait on a running transfer.
+struct MtpWorker {
+    jobs: mpsc::Sender<MtpJob>,
+    /// True while a session is open (a Kindle is attached and claimed by Vellum).
+    session_open: AtomicBool,
+}
+
+static MTP_WORKER: LazyLock<MtpWorker> = LazyLock::new(|| {
+    let (jobs, queue) = mpsc::channel::<MtpJob>();
+    let spawned = std::thread::Builder::new()
+        .name("vellum-mtp".to_string())
+        .spawn(move || {
+            let mut session: Option<MtpSession> = None;
+            for job in queue {
+                job(&mut session);
+                MTP_WORKER
+                    .session_open
+                    .store(session.is_some(), Ordering::SeqCst);
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::error!("Thread MTP non démarré : {e}");
+    }
+    MtpWorker {
+        jobs,
+        session_open: AtomicBool::new(false),
+    }
+});
+
+/// Runs `job` on the MTP worker thread and waits for its result.
+fn run_on_worker<T: Send + 'static>(
+    job: impl FnOnce(&mut Option<MtpSession>) -> VellumResult<T> + Send + 'static,
+) -> VellumResult<T> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    MTP_WORKER
+        .jobs
+        .send(Box::new(move |session| {
+            let _ = reply_tx.send(job(session));
+        }))
+        .map_err(|_| VellumError::Plugin("Thread MTP arrêté".to_string()))?;
+    reply_rx
+        .recv()
+        .map_err(|_| VellumError::Plugin("Thread MTP interrompu".to_string()))?
+}
 
 pub fn is_mtp_mount(mount: &Path) -> bool {
     mount == Path::new(MTP_SENTINEL)
@@ -47,11 +97,9 @@ pub fn is_mtp_mount(mount: &Path) -> bool {
 
 /// Non-intrusive USB check for an Amazon Kindle device (does not claim or open MTP).
 pub fn is_kindle_usb_connected() -> bool {
-    // Never block on the session lock: it is held for the whole duration of MTP transfers.
-    match MTP_SESSION.try_lock() {
-        Ok(guard) if guard.is_some() => return true,
-        Err(std::sync::TryLockError::WouldBlock) => return true,
-        _ => {}
+    // Lock-free: never waits for a transfer running on the MTP thread
+    if MTP_WORKER.session_open.load(Ordering::SeqCst) {
+        return true;
     }
     let Ok(devs) = nusb::list_devices().wait() else {
         return false;
@@ -71,13 +119,12 @@ pub fn is_kindle_usb_connected() -> bool {
 
 /// Closes the persistent MTP session cleanly (e.g. when user clicks Eject).
 pub fn eject_mtp_session() -> VellumResult<()> {
-    let mut guard = MTP_SESSION
-        .lock()
-        .map_err(|_| VellumError::Plugin("Verrou MTP corrompu".to_string()))?;
-    if let Some(mut sess) = guard.take() {
-        let _ = sess.close_session();
-    }
-    Ok(())
+    run_on_worker(|session| {
+        if let Some(mut sess) = session.take() {
+            sess.close_session()?;
+        }
+        Ok(())
+    })
 }
 
 struct MtpSession {
@@ -565,24 +612,26 @@ impl MtpSession {
     }
 }
 
-fn with_session<T>(f: impl FnOnce(&mut MtpSession) -> VellumResult<T>) -> VellumResult<T> {
-    let mut guard = MTP_SESSION
-        .lock()
-        .map_err(|_| VellumError::Plugin("Verrou MTP corrompu".to_string()))?;
-    if guard.is_none() {
-        *guard = Some(MtpSession::open()?);
-    }
-    let Some(sess) = guard.as_mut() else {
-        return Err(VellumError::NotFound(
-            "Session MTP Kindle indisponible.".to_string(),
-        ));
-    };
-    let res = f(sess);
-    if res.is_err() {
-        // Drop broken session so next operation can cleanly reconnect
-        *guard = None;
-    }
-    res
+/// Runs `f` with the (lazily opened) MTP session on the worker thread.
+fn with_session<T: Send + 'static>(
+    f: impl FnOnce(&mut MtpSession) -> VellumResult<T> + Send + 'static,
+) -> VellumResult<T> {
+    run_on_worker(move |session| {
+        if session.is_none() {
+            *session = Some(MtpSession::open()?);
+        }
+        let Some(sess) = session.as_mut() else {
+            return Err(VellumError::NotFound(
+                "Session MTP Kindle indisponible.".to_string(),
+            ));
+        };
+        let res = f(sess);
+        if res.is_err() {
+            // Drop broken session so next operation can cleanly reconnect
+            *session = None;
+        }
+        res
+    })
 }
 
 pub fn list_mtp_books() -> VellumResult<Vec<DeviceBookInfo>> {
@@ -630,31 +679,35 @@ pub fn export_mtp_book(
 
     let cover_bytes = cover_path.and_then(super::kindle::encode_kindle_thumbnail_jpeg);
     let thumb_filename = super::kindle::kindle_thumbnail_filename(source_file, &book.id);
+    let target_dir_name = target_dir_name.to_string();
 
-    with_session(|sess| {
+    with_session(move |sess| {
         let folder_handle = sess.ensure_folder_path(&folder_parts)?;
         let file_handle = sess.replace_file(folder_handle, &target_filename, &bytes)?;
-        let rel_path = PathBuf::from(target_dir_name).join(&relative_dest);
+        let rel_path = PathBuf::from(&target_dir_name).join(&relative_dest);
         sess.file_handle_cache.insert(rel_path, file_handle);
 
         if let Some(ref cov) = cover_bytes {
             let thumb_parts = vec!["system".to_string(), "thumbnails".to_string()];
             if let Ok(thumb_folder) = sess.ensure_folder_path(&thumb_parts) {
-                let _ = sess.replace_file(thumb_folder, &thumb_filename, cov);
+                if let Err(e) = sess.replace_file(thumb_folder, &thumb_filename, cov) {
+                    tracing::warn!("Miniature Kindle MTP non envoyée : {e}");
+                }
             }
         }
 
         Ok(PathBuf::from(MTP_SENTINEL)
-            .join(target_dir_name)
+            .join(&target_dir_name)
             .join(relative_dest))
     })
 }
 
 pub fn delete_mtp_book(relative_path: &Path) -> VellumResult<()> {
-    with_session(|sess| {
+    let relative_path = relative_path.to_path_buf();
+    with_session(move |sess| {
         let handle = sess
             .file_handle_cache
-            .get(relative_path)
+            .get(&relative_path)
             .copied()
             .ok_or_else(|| {
                 VellumError::NotFound(format!(
@@ -664,7 +717,7 @@ pub fn delete_mtp_book(relative_path: &Path) -> VellumResult<()> {
             })?;
         let (code, _) = sess.exec_simple(OP_DELETE_OBJECT, &[handle, 0])?;
         if code == RESP_OK {
-            sess.file_handle_cache.remove(relative_path);
+            sess.file_handle_cache.remove(&relative_path);
             Ok(())
         } else {
             Err(VellumError::Plugin(format!(
