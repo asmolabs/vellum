@@ -1017,3 +1017,30 @@ async fn test_reading_status_and_rating_rules() {
     );
     assert!(book_service.set_rating(&book.id, Some(9)).is_err());
 }
+
+#[tokio::test]
+async fn test_renaming_a_book_stored_at_library_root_does_not_move_the_library() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+    let library = book_service.library_path().to_path_buf();
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(library.join("loose.epub"), b"epub").unwrap();
+    std::fs::write(library.join("other.epub"), b"other").unwrap();
+
+    let mut book = vellum_domain::Book::new("Ancien titre", "Auteur");
+    book.add_format(vellum_domain::BookFormat::new(
+        "epub",
+        "loose.epub".to_string(),
+        "loose.epub".to_string(),
+        4,
+    ));
+    let book = book_service.book_repo().save(&book).unwrap();
+
+    let mut renamed = book.clone();
+    renamed.title = "Nouveau titre".to_string();
+    let saved = book_service.update_book(&renamed).unwrap();
+
+    assert_eq!(saved.formats[0].filepath, "loose.epub");
+    assert!(library.join("loose.epub").exists());
+    assert!(library.join("other.epub").exists());
+}

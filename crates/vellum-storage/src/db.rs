@@ -183,7 +183,8 @@ impl Database {
             .unwrap_or(false);
 
         if !has_isbn {
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN isbn TEXT;", []);
+            conn.execute("ALTER TABLE books ADD COLUMN isbn TEXT;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
         }
 
         // Automatic migration for existing databases without 'series' columns
@@ -197,8 +198,10 @@ impl Database {
             .unwrap_or(false);
 
         if !has_series {
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", []);
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN series_index REAL;", []);
+            conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            conn.execute("ALTER TABLE books ADD COLUMN series_index REAL;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
         }
 
         // Full-Text Search (FTS5) virtual table with automatic sync triggers

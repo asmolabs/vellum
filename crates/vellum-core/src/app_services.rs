@@ -401,7 +401,13 @@ pub fn scan_and_index_library(book_service: &BookService) {
                                                 book.cover_path = cover_path;
                                                 for t in meta.tags {
                                                     let tag = vellum_domain::Tag::new(t);
-                                                    let _ = book_service.tag_repo().save(&tag);
+                                                    if let Err(e) =
+                                                        book_service.tag_repo().save(&tag)
+                                                    {
+                                                        tracing::warn!(
+                                                            "Indexation : tag non enregistré : {e}"
+                                                        );
+                                                    }
                                                     book.add_tag(tag);
                                                 }
                                                 let fmt = vellum_domain::BookFormat::new(
@@ -415,7 +421,13 @@ pub fn scan_and_index_library(book_service: &BookService) {
                                                     file_size,
                                                 );
                                                 book.add_format(fmt);
-                                                let _ = book_service.book_repo().save(&book);
+                                                if let Err(e) = book_service.book_repo().save(&book)
+                                                {
+                                                    tracing::warn!(
+                                                        "Indexation : {} non enregistré : {e}",
+                                                        file_p.display()
+                                                    );
+                                                }
                                                 break;
                                             }
                                         }

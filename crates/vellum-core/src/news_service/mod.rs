@@ -264,9 +264,12 @@ impl NewsService {
                 if let Ok(Some(json)) = self.param_repo.get_value("smtp_config") {
                     if let Ok(smtp_cfg) = serde_json::from_str::<vellum_domain::SmtpConfig>(&json) {
                         if smtp_cfg.enabled && !smtp_cfg.kindle_email.is_empty() {
-                            let _ = mail_svc
+                            if let Err(e) = mail_svc
                                 .send_to_kindle(&saved_book, &smtp_cfg, Some("epub"))
-                                .await;
+                                .await
+                            {
+                                tracing::warn!("Envoi automatique vers Kindle impossible : {e}");
+                            }
                         }
                     }
                 }

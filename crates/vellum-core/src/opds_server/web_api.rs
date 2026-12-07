@@ -407,6 +407,9 @@ pub(super) async fn api_book_chapter_handler(
     }
 }
 
+/// Maximum number of Web Companion reading profiles (`X-Vellum-User`).
+const MAX_WEB_PROFILES: usize = 32;
+
 pub(super) async fn api_book_progress_handler(
     State(service): State<Arc<BookService>>,
     headers: HeaderMap,
@@ -430,7 +433,6 @@ pub(super) async fn api_book_progress_handler(
                 is_finished: finished,
             };
             if let Ok(json_str) = serde_json::to_string(&rec) {
-                let _ = service.param_repo().set_value(&key, &json_str);
                 let mut known: Vec<String> = service
                     .param_repo()
                     .get_value("vellum_users")
@@ -438,10 +440,20 @@ pub(super) async fn api_book_progress_handler(
                     .flatten()
                     .and_then(|s| serde_json::from_str(&s).ok())
                     .unwrap_or_default();
+                // Profiles are free-form: cap them so a client cannot fill the params table
+                if !known.contains(&u) && known.len() >= MAX_WEB_PROFILES {
+                    return StatusCode::TOO_MANY_REQUESTS.into_response();
+                }
+                if let Err(e) = service.param_repo().set_value(&key, &json_str) {
+                    tracing::warn!("Progression web non enregistrée ({key}): {e}");
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
                 if !known.contains(&u) {
                     known.push(u);
                     if let Ok(k_json) = serde_json::to_string(&known) {
-                        let _ = service.param_repo().set_value("vellum_users", &k_json);
+                        if let Err(e) = service.param_repo().set_value("vellum_users", &k_json) {
+                            tracing::warn!("Liste des profils web non enregistrée: {e}");
+                        }
                     }
                 }
                 return Json(serde_json::json!({ "status": "ok" })).into_response();

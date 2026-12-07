@@ -284,7 +284,7 @@ impl BookService {
             new_book.add_tag(t.clone());
         }
         let tag_tr = vellum_domain::Tag::new(format!("Traduction {}", req.target_lang));
-        let _ = self.tag_repo.save(&tag_tr);
+        self.tag_repo.save(&tag_tr)?;
         new_book.add_tag(tag_tr);
 
         let file_size = fs::metadata(&dest_abs).map(|m| m.len()).unwrap_or(0);

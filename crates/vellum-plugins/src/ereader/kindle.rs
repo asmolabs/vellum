@@ -258,7 +258,12 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
 
                     let thumb_name = kindle_thumbnail_filename(source_file, &book.id);
                     let thumb_dest = thumbs_dir.join(thumb_name);
-                    let _ = std::fs::write(thumb_dest, jpeg_bytes);
+                    if let Err(e) = std::fs::write(&thumb_dest, jpeg_bytes) {
+                        tracing::warn!(
+                            "Miniature Kindle non écrite ({}): {e}",
+                            thumb_dest.display()
+                        );
+                    }
                 }
             }
         }

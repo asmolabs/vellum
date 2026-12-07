@@ -190,7 +190,7 @@ impl BookService {
             let trimmed = tag_name.trim();
             if !trimmed.is_empty() {
                 let tag = Tag::new(trimmed);
-                let _ = self.tag_repo.save(&tag);
+                self.tag_repo.save(&tag)?;
                 book.add_tag(tag);
             }
         }
@@ -212,7 +212,7 @@ impl BookService {
                 .unwrap_or_default();
             let out = crate::import_rules::apply_import_rules(&mut book, &fname, &rules);
             for t in &book.tags {
-                let _ = self.tag_repo.save(t);
+                self.tag_repo.save(t)?;
             }
             out
         } else {
@@ -230,7 +230,9 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
         let _ = self.ensure_book_thumbnail(&saved);
         if rule_outcome.should_polish {
-            let _ = self.polish_book(&saved.id, crate::PolishOptions::default());
+            if let Err(e) = self.polish_book(&saved.id, crate::PolishOptions::default()) {
+                warn!("Polish automatique impossible pour '{}': {e}", saved.title);
+            }
         }
 
         self.record_sync_action(vellum_domain::SyncAction::BookCreated {
@@ -255,7 +257,13 @@ impl BookService {
 
         let mut book = updated.clone();
 
-        if (author_changed || title_changed) && !book.formats.is_empty() {
+        // Only books stored as `Author/Book/file` own their folder: moving the parent of a file
+        // stored at the library root (or one level down) would move the whole library or author.
+        let owns_book_folder = book.formats.first().is_some_and(|f| {
+            let rel = Path::new(&f.filepath);
+            vellum_domain::is_safe_relative_path(rel) && rel.components().count() >= 3
+        });
+        if (author_changed || title_changed) && owns_book_folder {
             let first_fmt = &book.formats[0];
             let old_first_file = self.library_path.join(&first_fmt.filepath);
             if let Some(old_book_dir) = old_first_file.parent() {
@@ -267,10 +275,20 @@ impl BookService {
                     let new_book_dir_abs = self.library_path.join(&new_book_dir_rel);
 
                     if let Some(parent) = new_book_dir_abs.parent() {
-                        let _ = fs::create_dir_all(parent);
+                        if let Err(e) = fs::create_dir_all(parent) {
+                            warn!("Impossible de créer {}: {e}", parent.display());
+                        }
                     }
 
-                    if fs::rename(old_book_dir, &new_book_dir_abs).is_ok() {
+                    let moved = fs::rename(old_book_dir, &new_book_dir_abs);
+                    if let Err(ref e) = moved {
+                        warn!(
+                            "Dossier du livre non renommé ({} -> {}): {e}",
+                            old_book_dir.display(),
+                            new_book_dir_abs.display()
+                        );
+                    }
+                    if moved.is_ok() {
                         for fmt in &mut book.formats {
                             let ext = Path::new(&fmt.filename)
                                 .extension()
@@ -280,13 +298,15 @@ impl BookService {
                             let old_file_path = new_book_dir_abs.join(&fmt.filename);
                             let new_file_path = new_book_dir_abs.join(&new_filename);
 
-                            if old_file_path.exists() {
-                                let _ = fs::rename(&old_file_path, &new_file_path);
+                            // Record the new name only if the file was really renamed
+                            match fs::rename(&old_file_path, &new_file_path) {
+                                Ok(()) => fmt.filename = new_filename,
+                                Err(e) => {
+                                    warn!("Fichier non renommé ({}): {e}", old_file_path.display())
+                                }
                             }
-
-                            fmt.filename = new_filename.clone();
                             fmt.filepath = new_book_dir_rel
-                                .join(new_filename)
+                                .join(&fmt.filename)
                                 .to_string_lossy()
                                 .to_string();
                         }

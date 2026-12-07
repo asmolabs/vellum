@@ -150,7 +150,7 @@ impl BookService {
                 .iter()
                 .any(|t| t.name.eq_ignore_ascii_case(&tag.name))
             {
-                let _ = self.tag_repo.save(tag);
+                self.tag_repo.save(tag)?;
                 target.add_tag(tag.clone());
             }
         }
@@ -209,7 +209,9 @@ impl BookService {
             if let Some(ref scover) = source.cover_path {
                 let src_cover_file = self.library_path.join(scover);
                 if src_cover_file.exists() {
-                    let _ = self.update_book_cover(&target.id, &src_cover_file);
+                    if let Err(e) = self.update_book_cover(&target.id, &src_cover_file) {
+                        tracing::warn!("Fusion : couverture source non reprise : {e}");
+                    }
                     if let Ok(Some(refreshed)) = self.book_repo.find_by_id(&target.id) {
                         target = refreshed;
                     }
@@ -229,7 +231,9 @@ impl BookService {
         let saved = self.update_book(&target)?;
 
         // 4. Supprimer l'ancienne fiche source avec ses fichiers restants
-        let _ = self.delete_book(source_book_id, true);
+        if let Err(e) = self.delete_book(source_book_id, true) {
+            tracing::warn!("Fusion : fiche source {source_book_id} non supprimée : {e}");
+        }
 
         Ok(saved)
     }

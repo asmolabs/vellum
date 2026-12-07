@@ -52,7 +52,7 @@ impl BookService {
                     let clean = t.trim();
                     if !clean.is_empty() {
                         let tag = Tag::new(clean);
-                        let _ = self.tag_repo.save(&tag);
+                        self.tag_repo.save(&tag)?;
                         book.add_tag(tag);
                     }
                 }
@@ -173,7 +173,7 @@ impl BookService {
             let clean = t_name.trim();
             if !clean.is_empty() {
                 let tag = Tag::new(clean);
-                let _ = self.tag_repo.save(&tag);
+                self.tag_repo.save(&tag)?;
                 book.add_tag(tag);
             }
         }
@@ -268,7 +268,7 @@ impl BookService {
                 if let Some(t_str) = tv.as_str().map(str::trim).filter(|s| !s.is_empty()) {
                     if !book.tags.iter().any(|t| t.name.eq_ignore_ascii_case(t_str)) {
                         let tag = Tag::new(t_str);
-                        let _ = self.tag_repo.save(&tag);
+                        self.tag_repo.save(&tag)?;
                         book.add_tag(tag);
                     }
                 }

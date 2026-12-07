@@ -283,7 +283,9 @@ impl SyncService {
                 if let Some(ref cover_rel) = book.cover_path {
                     let local_cover = self.library_path.join(cover_rel);
                     if local_cover.exists() && !backend.file_exists(cover_rel)? {
-                        let _ = backend.upload_file(&local_cover, cover_rel);
+                        if let Err(e) = backend.upload_file(&local_cover, cover_rel) {
+                            warn!("Sync: couverture {cover_rel} non envoyée: {e}");
+                        }
                     }
                 }
             }
@@ -339,9 +341,12 @@ impl SyncService {
                 report.pulled_events += 1;
             }
 
-            let _ = self
+            if let Err(e) = self
                 .sync_repo
-                .mark_delta_applied(&delta_name, &remote_delta.client_id);
+                .mark_delta_applied(&delta_name, &remote_delta.client_id)
+            {
+                warn!("Sync: delta {delta_name} appliqué mais non marqué (il sera rejoué): {e}");
+            }
         }
         Ok(())
     }
@@ -374,7 +379,9 @@ impl SyncService {
                 }
                 if self.book_repo.find_by_id(&book.id)?.is_none() {
                     for tag in &tags {
-                        let _ = self.tag_repo.save(tag);
+                        if let Err(e) = self.tag_repo.save(tag) {
+                            warn!("Sync: tag non enregistré: {e}");
+                        }
                     }
 
                     if auto_download {
@@ -393,14 +400,18 @@ impl SyncService {
                         if let Some(ref cover_rel) = book.cover_path {
                             let target_cover = self.library_path.join(cover_rel);
                             if !target_cover.exists() {
-                                let _ = backend.download_file(cover_rel, &target_cover);
+                                if let Err(e) = backend.download_file(cover_rel, &target_cover) {
+                                    warn!("Sync: couverture {cover_rel} non téléchargée: {e}");
+                                }
                             }
                         }
                     }
 
                     book.formats = formats;
                     book.tags = tags;
-                    let _ = self.book_repo.save(&book);
+                    if let Err(e) = self.book_repo.save(&book) {
+                        warn!("Sync: livre '{}' non enregistré: {e}", book.title);
+                    }
                     info!(
                         "Sync: Nouveau livre intégré depuis un autre client: '{}' par {}",
                         book.title, book.author
@@ -422,15 +433,24 @@ impl SyncService {
 
                     local_book.tags.clear();
                     for tag in tags {
-                        let _ = self.tag_repo.save(&tag);
+                        if let Err(e) = self.tag_repo.save(&tag) {
+                            warn!("Sync: tag non enregistré: {e}");
+                        }
                         local_book.add_tag(tag);
                     }
-                    let _ = self.book_repo.save(&local_book);
+                    if let Err(e) = self.book_repo.save(&local_book) {
+                        warn!(
+                            "Sync: mise à jour de '{}' non enregistrée: {e}",
+                            local_book.title
+                        );
+                    }
                 }
             }
 
             SyncAction::BookDeleted { book_id } => {
-                let _ = self.book_repo.delete(&book_id);
+                if let Err(e) = self.book_repo.delete(&book_id) {
+                    warn!("Sync: suppression du livre {book_id} non appliquée: {e}");
+                }
                 info!(
                     "Sync: Suppression du livre {} répercutée localement",
                     book_id
@@ -457,7 +477,12 @@ impl SyncService {
                         local_book.total_chapters = total_chapters;
                         local_book.last_read_at = Some(last_read_at);
                         local_book.is_finished = is_finished;
-                        let _ = self.book_repo.save(&local_book);
+                        if let Err(e) = self.book_repo.save(&local_book) {
+                            warn!(
+                                "Sync: mise à jour de '{}' non enregistrée: {e}",
+                                local_book.title
+                            );
+                        }
                         debug!(
                             "Sync: Progression mise à jour pour '{}' -> {:.1}%",
                             local_book.title, progress_percent
