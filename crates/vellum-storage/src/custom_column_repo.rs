@@ -38,7 +38,7 @@ impl CustomColumnRepository {
     }
 
     pub fn list_definitions(&self) -> VellumResult<Vec<CustomColumnDefinition>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, key, label, column_type, created_at
@@ -69,7 +69,7 @@ impl CustomColumnRepository {
     }
 
     pub fn find_by_key(&self, key: &str) -> VellumResult<Option<CustomColumnDefinition>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         conn.query_row(
             "SELECT id, key, label, column_type, created_at
              FROM custom_columns
@@ -124,7 +124,7 @@ impl CustomColumnRepository {
 
     /// Retourne les valeurs personnalisées d'un livre, indexées par clé de colonne (`column.key`).
     pub fn get_values_for_book(&self, book_id: &str) -> VellumResult<BTreeMap<String, String>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT c.key, v.value

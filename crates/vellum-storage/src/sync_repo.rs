@@ -40,7 +40,7 @@ impl SyncRepository {
     }
 
     pub fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, client_id, timestamp, payload
@@ -78,7 +78,7 @@ impl SyncRepository {
     }
 
     pub fn count_unsynced_events(&self) -> VellumResult<usize> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL",
@@ -107,7 +107,7 @@ impl SyncRepository {
     }
 
     pub fn is_delta_applied(&self, filename: &str) -> VellumResult<bool> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM applied_deltas WHERE filename = ?1",
@@ -131,7 +131,7 @@ impl SyncRepository {
     }
 
     pub fn get_applied_deltas(&self) -> VellumResult<Vec<String>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare("SELECT filename FROM applied_deltas")
             .map_err(|e| VellumError::Database(e.to_string()))?;

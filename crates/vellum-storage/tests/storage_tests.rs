@@ -292,3 +292,25 @@ fn test_save_batch_and_load_batch() {
     }
     assert_eq!(book_repo.count().unwrap(), 25);
 }
+
+#[test]
+fn test_reader_pool_sees_writes_and_reads_while_writer_is_busy() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = Database::open(dir.path().join("pool.db")).unwrap();
+    let repo = BookRepository::new(db.clone());
+
+    let book = vellum_domain::Book::new("Fondation", "Isaac Asimov");
+    repo.save(&book).unwrap();
+    // Read-your-writes through a read-only pooled connection
+    assert_eq!(
+        repo.find_by_id(&book.id).unwrap().unwrap().title,
+        "Fondation"
+    );
+
+    // While the writer connection is held, reads still go through the pool
+    let writer = db.lock().unwrap();
+    let reader_repo = repo.clone();
+    let handle = std::thread::spawn(move || reader_repo.count().unwrap());
+    assert_eq!(handle.join().unwrap(), 1);
+    drop(writer);
+}

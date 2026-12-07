@@ -24,7 +24,7 @@ impl TagRepository {
     }
 
     pub fn find_by_id(&self, name: &str) -> VellumResult<Option<Tag>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         conn.query_row(
             "SELECT name FROM tags WHERE name = ?1",
             params![name],
@@ -35,7 +35,7 @@ impl TagRepository {
     }
 
     pub fn find_tags_with_book_counts(&self) -> VellumResult<BTreeMap<String, usize>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT bt.tag_name, COUNT(bt.book_id) AS cnt

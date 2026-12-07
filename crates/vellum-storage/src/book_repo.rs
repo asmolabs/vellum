@@ -245,7 +245,7 @@ impl BookRepository {
     }
 
     pub fn find_by_id(&self, id: &str) -> VellumResult<Option<Book>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         Self::load_book_by_id(&conn, id)
     }
 
@@ -258,7 +258,7 @@ impl BookRepository {
         search: Option<&str>,
         tag_name: Option<&str>,
     ) -> VellumResult<Vec<Book>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let search_pattern = search
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -314,7 +314,7 @@ impl BookRepository {
             .filter(|t| !t.is_empty())
             .map(String::from);
 
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT DISTINCT f.book_id
@@ -336,7 +336,7 @@ impl BookRepository {
     }
 
     pub fn count(&self) -> VellumResult<usize> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM books", [], |row| row.get(0))
             .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -367,7 +367,7 @@ impl BookRepository {
     }
 
     pub fn list_all_series(&self) -> VellumResult<Vec<(String, usize)>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT series, COUNT(*) as cnt
@@ -660,7 +660,7 @@ impl BookRepository {
         let Some(fts_expr) = to_fts_match_expr(query) else {
             return Ok(Vec::new());
         };
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         let mut stmt = conn
             .prepare(
                 "SELECT book_id, chapter_index, chapter_title,

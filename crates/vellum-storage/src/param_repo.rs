@@ -17,7 +17,7 @@ impl ParamRepository {
         plugin_id: &str,
         key: &str,
     ) -> VellumResult<Option<Param>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         conn.query_row(
             "SELECT id, plugin_id, key, value, COALESCE(updated_at, '')
              FROM params WHERE plugin_id = ?1 AND key = ?2",
@@ -59,7 +59,7 @@ impl ParamRepository {
     }
 
     pub fn get_value(&self, key: &str) -> VellumResult<Option<String>> {
-        let conn = self.db.lock()?;
+        let conn = self.db.read()?;
         conn.query_row(
             "SELECT value FROM params WHERE key = ?1 ORDER BY rowid DESC LIMIT 1",
             params![key],

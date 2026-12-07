@@ -1,12 +1,21 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tracing::info;
 use vellum_domain::{VellumError, VellumResult};
 
+/// Number of read-only connections: WAL lets them read while the writer writes,
+/// so the UI, the OPDS server and background jobs no longer queue behind one lock.
+const READER_POOL_SIZE: usize = 4;
+
 #[derive(Clone)]
 pub struct Database {
+    /// Single writer connection (SQLite allows one writer at a time).
     conn: Arc<Mutex<Connection>>,
+    /// Read-only connections (empty for in-memory databases, which cannot be shared).
+    readers: Arc<Vec<Mutex<Connection>>>,
+    next_reader: Arc<AtomicUsize>,
     path: PathBuf,
 }
 
@@ -34,11 +43,32 @@ impl Database {
         )
         .map_err(|e| VellumError::Database(e.to_string()))?;
 
-        let db = Self {
+        let mut db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            readers: Arc::new(Vec::new()),
+            next_reader: Arc::new(AtomicUsize::new(0)),
             path,
         };
+        // Schema and migrations first, then open readers on the up-to-date database
         db.init_schema()?;
+        let mut readers = Vec::with_capacity(READER_POOL_SIZE);
+        for _ in 0..READER_POOL_SIZE {
+            let reader = Connection::open_with_flags(
+                &db.path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(|e| VellumError::Database(e.to_string()))?;
+            reader
+                .execute_batch(
+                    "PRAGMA busy_timeout = 5000;
+                     PRAGMA cache_size = -16000;
+                     PRAGMA mmap_size = 268435456;
+                     PRAGMA temp_store = MEMORY;",
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            readers.push(Mutex::new(reader));
+        }
+        db.readers = Arc::new(readers);
         Ok(db)
     }
 
@@ -49,6 +79,8 @@ impl Database {
             .map_err(|e| VellumError::Database(e.to_string()))?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            readers: Arc::new(Vec::new()),
+            next_reader: Arc::new(AtomicUsize::new(0)),
             path: PathBuf::from(":memory:"),
         };
         db.init_schema()?;
@@ -59,8 +91,27 @@ impl Database {
         &self.path
     }
 
+    /// Writer connection: use it for every statement that modifies the database.
     pub fn lock(&self) -> VellumResult<MutexGuard<'_, Connection>> {
         self.conn
+            .lock()
+            .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}")))
+    }
+
+    /// A read-only connection from the pool (the writer for in-memory databases).
+    /// Takes the first idle reader, otherwise waits on one in round-robin order.
+    pub fn read(&self) -> VellumResult<MutexGuard<'_, Connection>> {
+        if self.readers.is_empty() {
+            return self.lock();
+        }
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed);
+        let n = self.readers.len();
+        for i in 0..n {
+            if let Ok(guard) = self.readers[(start + i) % n].try_lock() {
+                return Ok(guard);
+            }
+        }
+        self.readers[start % n]
             .lock()
             .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}")))
     }
