@@ -67,7 +67,7 @@ pub fn SeriesSuggestionModal(
         let bs = book_service.clone();
         let bid = cur.book_id.clone();
         move || {
-            if let Ok(Some(book)) = bs.book_repo().find_by_id(&bid) {
+            if let Ok(Some(book)) = bs.get_book_by_id(&bid) {
                 if let Ok(Some(next)) = bs.suggest_series_for_book(&book) {
                     selected_choice_idx.set(0);
                     series_input.set(next.suggested_series.clone());

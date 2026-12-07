@@ -8,6 +8,7 @@ mod formats_progress;
 mod lifecycle;
 mod metadata;
 mod series_suggestion;
+mod settings;
 pub mod thumbnails;
 
 pub use bracket_series::{
@@ -21,6 +22,7 @@ pub use series_suggestion::{
     extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
     SeriesSuggestionSource, TitleSeriesRule,
 };
+pub use settings::AppSetting;
 pub use thumbnails::{
     ensure_thumbnail_for_cover, generate_webp_thumbnail, thumbnail_path_for_book,
 };

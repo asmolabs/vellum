@@ -149,31 +149,22 @@ fn App() -> Element {
     let ui_locale = use_signal(|| book_service.get_ui_locale());
     let mut ui_theme = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("ui_theme")
-            .ok()
-            .flatten()
+            .setting(vellum_core::AppSetting::UiTheme)
             .unwrap_or_else(|| "midnight".to_string())
     });
     let mut ui_font_size = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("ui_font_size")
-            .ok()
-            .flatten()
+            .setting(vellum_core::AppSetting::UiFontSize)
             .unwrap_or_else(|| "normal".to_string())
     });
 
-    let books = use_signal(|| book_service.book_repo().find_all().unwrap_or_default());
+    let books = use_signal(|| book_service.all_books().unwrap_or_default());
     let mut virtual_libraries = use_signal(|| virtual_library_service.list().unwrap_or_default());
     let mut active_virtual_library_id = use_signal(|| None::<String>);
     let custom_columns = use_signal(|| custom_column_service.list_columns().unwrap_or_default());
     let watch_folder_path = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("watch_folder_path")
-            .ok()
-            .flatten()
+            .setting(vellum_core::AppSetting::WatchFolderPath)
             .unwrap_or_default()
     });
 
@@ -515,7 +506,7 @@ fn App() -> Element {
         let bs = book_service.clone();
         move |sz: String| {
             crate::platform::warn_on_err(
-                bs.param_repo().set_value("ui_font_size", &sz),
+                bs.set_setting(vellum_core::AppSetting::UiFontSize, &sz),
                 "Enregistrement de ui_font_size impossible",
             );
             ui_font_size.set(sz);
@@ -594,7 +585,7 @@ fn App() -> Element {
                 on_change_theme: {
                     let bs = book_service.clone();
                     move |t: String| {
-                        crate::platform::warn_on_err(bs.param_repo().set_value("ui_theme", &t), "Enregistrement de ui_theme impossible");
+                        crate::platform::warn_on_err(bs.set_setting(vellum_core::AppSetting::UiTheme, &t), "Enregistrement de ui_theme impossible");
                         ui_theme.set(t);
                     }
                 },

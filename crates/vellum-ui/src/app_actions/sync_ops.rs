@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
-use vellum_core::{translate, translate_fmt, FolderSyncBackend, SecretStore, SyncService};
+use vellum_core::{translate, translate_fmt, FolderSyncBackend, SyncService};
 use vellum_domain::{Book, CloudSyncMode, DeviceKind, SmtpConfig};
 
 use super::{show_toast, AppActionContext};
@@ -30,26 +30,10 @@ fn persist_sync_config(
     mut sync_config: Signal<vellum_domain::CloudSyncConfig>,
 ) {
     let cfg = ss.config();
-    let secrets = SecretStore::default();
-    match cfg.google_client_secret.as_deref() {
-        Some(secret) if !secret.trim().is_empty() => {
-            let _ = secrets.set_secret("gdrive_client_secret", secret);
-        }
-        _ => {
-            crate::platform::warn_on_err(
-                secrets.delete_secret("gdrive_client_secret"),
-                "Suppression du secret impossible",
-            );
-        }
-    }
-    let mut persisted_cfg = cfg.clone();
-    persisted_cfg.google_client_secret = None;
-    if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-        crate::platform::warn_on_err(
-            bs.param_repo().set_value("cloud_sync_config", &cfg_json),
-            "Enregistrement de cloud_sync_config impossible",
-        );
-    }
+    crate::platform::warn_on_err(
+        bs.save_cloud_sync_config(&cfg),
+        "Enregistrement de la configuration de synchronisation impossible",
+    );
     sync_config.set(cfg);
 }
 
@@ -156,7 +140,7 @@ pub(super) fn build_sync_handlers(
 
     let on_sync_now = EventHandler::new({
         let ss = ctx.sync_service.clone();
-        let pr = ctx.book_service.param_repo().clone();
+        let pr = ctx.book_service.clone();
         move |()| {
             if *ctx.is_syncing.read() {
                 return;
@@ -171,12 +155,10 @@ pub(super) fn build_sync_handlers(
                 let res = tokio::task::spawn_blocking(move || {
                     let r = ss_cloned.sync_now();
                     let cfg = ss_cloned.config();
-                    if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        crate::platform::warn_on_err(
-                            pr_cloned.set_value("cloud_sync_config", &cfg_json),
-                            "Enregistrement de cloud_sync_config impossible",
-                        );
-                    }
+                    crate::platform::warn_on_err(
+                        pr_cloned.save_cloud_sync_config(&cfg),
+                        "Enregistrement de la configuration de synchronisation impossible",
+                    );
                     (r, cfg)
                 })
                 .await;
@@ -302,7 +284,7 @@ pub(super) fn build_sync_handlers(
 
     let on_connect_gdrive = EventHandler::new({
         let ss = ctx.sync_service.clone();
-        let pr = ctx.book_service.param_repo().clone();
+        let pr = ctx.book_service.clone();
         move |()| {
             let locale = *ctx.ui_locale.read();
             ctx.sync_message.set(Some(
@@ -314,12 +296,10 @@ pub(super) fn build_sync_handlers(
                 let res = tokio::task::spawn_blocking(move || {
                     let r = ss_cloned.connect_google_drive();
                     let cfg = ss_cloned.config();
-                    if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        crate::platform::warn_on_err(
-                            pr_cloned.set_value("cloud_sync_config", &cfg_json),
-                            "Enregistrement de cloud_sync_config impossible",
-                        );
-                    }
+                    crate::platform::warn_on_err(
+                        pr_cloned.save_cloud_sync_config(&cfg),
+                        "Enregistrement de la configuration de synchronisation impossible",
+                    );
                     (r, cfg)
                 })
                 .await;
@@ -369,26 +349,13 @@ pub(super) fn build_sync_handlers(
     });
 
     let on_save_smtp = EventHandler::new({
-        let pr = ctx.book_service.param_repo().clone();
+        let bs = ctx.book_service.clone();
         move |cfg: SmtpConfig| {
             ctx.smtp_config.set(cfg.clone());
-            let secrets = SecretStore::default();
-            if cfg.password.trim().is_empty() {
-                crate::platform::warn_on_err(
-                    secrets.delete_secret("smtp_password"),
-                    "Suppression du secret impossible",
-                );
-            } else {
-                let _ = secrets.set_secret("smtp_password", &cfg.password);
-            }
-            let mut persisted_cfg = cfg;
-            persisted_cfg.password.clear();
-            if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-                crate::platform::warn_on_err(
-                    pr.set_value("smtp_config", &cfg_json),
-                    "Enregistrement de smtp_config impossible",
-                );
-            }
+            crate::platform::warn_on_err(
+                bs.save_smtp_config(&cfg),
+                "Enregistrement de la configuration SMTP impossible",
+            );
         }
     });
 

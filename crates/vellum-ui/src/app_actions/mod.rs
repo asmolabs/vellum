@@ -112,7 +112,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         let generation = refresh_generation.clone();
         let my_generation = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         spawn(async move {
-            let loaded = tokio::task::spawn_blocking(move || bs.book_repo().find_all()).await;
+            let loaded = tokio::task::spawn_blocking(move || bs.all_books()).await;
             match loaded {
                 Ok(Ok(all)) => {
                     if generation.load(std::sync::atomic::Ordering::SeqCst) == my_generation {

@@ -46,11 +46,11 @@ pub use app_services::{
     scan_and_index_library, AppServices,
 };
 pub use book_service::{
-    extract_series_from_title, parse_bracket_series, validate_title_series_pattern, BookService,
-    BracketSeriesCandidate, BracketSeriesScanReport, BulkConvertReport, BulkDeleteReport,
-    BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo, ReadingStatus,
-    RegexTargetField, SeriesChoice, SeriesSuggestion, SeriesSuggestionSource, TitleSeriesRule,
-    TranslateBookRequest, UpdateMetadataRequest,
+    extract_series_from_title, parse_bracket_series, validate_title_series_pattern, AppSetting,
+    BookService, BracketSeriesCandidate, BracketSeriesScanReport, BulkConvertReport,
+    BulkDeleteReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo,
+    ReadingStatus, RegexTargetField, SeriesChoice, SeriesSuggestion, SeriesSuggestionSource,
+    TitleSeriesRule, TranslateBookRequest, UpdateMetadataRequest,
 };
 pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};
