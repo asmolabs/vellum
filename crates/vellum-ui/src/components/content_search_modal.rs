@@ -44,10 +44,9 @@ pub fn ContentSearchModal(
                             true,
                         )));
                     }
-                    Ok(Err(e)) => status_msg.set(Some((
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                        false,
-                    ))),
+                    Ok(Err(e)) => {
+                        status_msg.set(Some((vellum_core::localized_error(locale, &e), false)))
+                    }
                     Err(e) => status_msg.set(Some((
                         translate_fmt(locale, "common.async_error", &[("error", &e.to_string())]),
                         false,
@@ -98,7 +97,11 @@ pub fn ContentSearchModal(
                         )));
                     }
                     Err(e) => status_msg.set(Some((
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                        translate_fmt(
+                            locale,
+                            "common.task_interrupted",
+                            &[("error", &e.to_string())],
+                        ),
                         false,
                     ))),
                 }

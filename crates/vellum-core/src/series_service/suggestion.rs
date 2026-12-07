@@ -467,7 +467,7 @@ impl SeriesService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let prev_series = book.series.clone();
         let prev_series_index = book.series_index;

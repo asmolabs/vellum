@@ -538,11 +538,7 @@ pub(crate) fn render_app_overlays(
                             Err(e) => {
                                 crate::app_actions::show_toast(
                                     st.toast_msg,
-                                    translate_fmt(
-                                        loc,
-                                        "common.error",
-                                        &[("error", &e.to_string())],
-                                    ),
+                                    vellum_core::localized_error(loc, &e),
                                     false,
                                 );
                             }

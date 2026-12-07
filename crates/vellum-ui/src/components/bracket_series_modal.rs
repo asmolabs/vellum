@@ -43,11 +43,7 @@ pub fn BracketSeriesModal(
                         scan_report.set(Some(rep));
                     }
                     Ok(Err(e)) => {
-                        error_msg.set(Some(translate_fmt(
-                            locale,
-                            "common.error",
-                            &[("error", &e.to_string())],
-                        )));
+                        error_msg.set(Some(vellum_core::localized_error(locale, &e)));
                     }
                     Err(e) => {
                         error_msg.set(Some(translate_fmt(
@@ -95,11 +91,7 @@ pub fn BracketSeriesModal(
                         on_updated.call(());
                     }
                     Ok(Err(e)) => {
-                        error_msg.set(Some(translate_fmt(
-                            locale,
-                            "common.error",
-                            &[("error", &e.to_string())],
-                        )));
+                        error_msg.set(Some(vellum_core::localized_error(locale, &e)));
                     }
                     Err(e) => {
                         error_msg.set(Some(translate_fmt(
@@ -132,11 +124,7 @@ pub fn BracketSeriesModal(
                         on_updated.call(());
                     }
                     Ok(Err(e)) => {
-                        error_msg.set(Some(translate_fmt(
-                            locale,
-                            "common.error",
-                            &[("error", &e.to_string())],
-                        )));
+                        error_msg.set(Some(vellum_core::localized_error(locale, &e)));
                     }
                     Err(e) => {
                         error_msg.set(Some(translate_fmt(

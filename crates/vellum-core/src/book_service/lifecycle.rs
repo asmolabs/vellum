@@ -248,7 +248,7 @@ impl BookService {
         let existing = self
             .book_repo
             .find_by_id(&updated.id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", updated.id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(updated.id.to_string()))?;
 
         let old_author = existing.author.clone();
         let old_title = existing.title.clone();
@@ -422,7 +422,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let book_dir_rel = book
             .formats

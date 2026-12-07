@@ -56,10 +56,7 @@ pub fn NewsRecipesModal(
                         on_imported.call(());
                     }
                     Err(e) => {
-                        notif.set(Some((
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                            false,
-                        )));
+                        notif.set(Some((vellum_core::localized_error(locale, &e), false)));
                     }
                 }
             });

@@ -244,7 +244,7 @@ pub(super) fn build_library_handlers(
                 }
                 Err(e) => show_toast(
                     ctx.toast_msg,
-                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                    vellum_core::localized_error(locale, &e),
                     false,
                 ),
             }
@@ -329,7 +329,7 @@ pub(super) fn build_library_handlers(
                     Err(e) => {
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                         return;
@@ -399,7 +399,7 @@ pub(super) fn build_library_handlers(
                 Ok(_) => on_refresh.call(()),
                 Err(e) => show_toast(
                     ctx.toast_msg,
-                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                    vellum_core::localized_error(locale, &e),
                     false,
                 ),
             }
@@ -436,7 +436,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Conversion error to {target_fmt}: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -491,7 +491,7 @@ pub(super) fn build_library_handlers(
                     tracing::error!("Metadata update error: {e}");
                     show_toast(
                         ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                        vellum_core::localized_error(locale, &e),
                         false,
                     );
                 }
@@ -526,7 +526,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Metadata enrich error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -570,7 +570,7 @@ pub(super) fn build_library_handlers(
                     tracing::error!("Cover update error: {e}");
                     show_toast(
                         ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                        vellum_core::localized_error(locale, &e),
                         false,
                     );
                 }
@@ -618,7 +618,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Translation error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -676,7 +676,7 @@ pub(super) fn build_library_handlers(
                             tracing::error!("File export error: {e}");
                             show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             );
                         }
@@ -740,7 +740,7 @@ pub(super) fn build_library_handlers(
                             }
                             Ok(Err(e)) => show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             ),
                             Err(e) => show_toast(
@@ -791,7 +791,7 @@ pub(super) fn build_library_handlers(
                             }
                             Ok(Err(e)) => show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             ),
                             Err(e) => show_toast(
@@ -894,7 +894,7 @@ pub(super) fn build_library_handlers(
                         }
                         Ok(Err(e)) => show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         ),
                         Err(e) => show_toast(

@@ -336,9 +336,10 @@ impl BookService {
         book_id: &str,
         dest: Option<&Path>,
     ) -> VellumResult<String> {
-        let book = self.book_repo.find_by_id(book_id)?.ok_or_else(|| {
-            vellum_domain::VellumError::NotFound(format!("Livre introuvable: {book_id}"))
-        })?;
+        let book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| vellum_domain::VellumError::BookNotFound(book_id.to_string()))?;
         let vellum_dir = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".vellum");
@@ -352,9 +353,10 @@ impl BookService {
 
     /// Indexe le texte brut de tous les chapitres d'un livre dans `book_content_fts`.
     pub fn index_book_content(&self, book_id: &str) -> VellumResult<usize> {
-        let book = self.book_repo.find_by_id(book_id)?.ok_or_else(|| {
-            vellum_domain::VellumError::NotFound(format!("Livre introuvable: {book_id}"))
-        })?;
+        let book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| vellum_domain::VellumError::BookNotFound(book_id.to_string()))?;
         let fmt = book
             .formats
             .iter()

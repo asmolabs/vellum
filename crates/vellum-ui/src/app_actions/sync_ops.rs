@@ -73,17 +73,17 @@ pub(super) fn build_sync_handlers(
                     ),
                     Ok(Err(e)) => {
                         tracing::error!("Device export error ({kind:?}): {e}");
-                        show_toast(
-                            toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                            false,
-                        );
+                        show_toast(toast_msg, vellum_core::localized_error(locale, &e), false);
                     }
                     Err(e) => {
                         tracing::error!("Device export join error ({kind:?}): {e}");
                         show_toast(
                             toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            translate_fmt(
+                                locale,
+                                "common.task_interrupted",
+                                &[("error", &e.to_string())],
+                            ),
                             false,
                         );
                     }
@@ -405,7 +405,7 @@ pub(super) fn build_sync_handlers(
                         tracing::error!("Kindle send error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }

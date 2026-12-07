@@ -82,9 +82,9 @@ impl DeviceService {
 
     /// Returns the configured `namingTemplate` for a device kind.
     pub fn get_device_naming_template(&self, kind: DeviceKind) -> VellumResult<String> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Aucun plugin trouvé pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
         let cfg = self.plugin_service.get_plugin_config(plugin.id())?;
         Ok(cfg
             .get("namingTemplate")
@@ -95,9 +95,9 @@ impl DeviceService {
 
     /// Saves a custom `namingTemplate` for a device kind.
     pub fn set_device_naming_template(&self, kind: DeviceKind, template: &str) -> VellumResult<()> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Aucun plugin trouvé pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
         let mut cfg = self.plugin_service.get_plugin_config(plugin.id())?;
         cfg.insert(
             "namingTemplate".to_string(),
@@ -112,13 +112,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<DeviceBookInfo>> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Aucun plugin trouvé pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         plugin.list_books(&mount)
     }
@@ -142,18 +142,18 @@ impl DeviceService {
         custom_mount: Option<&Path>,
         target_format: Option<&str>,
     ) -> VellumResult<PathBuf> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let book = self
             .book_repo()
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let mut config = self
             .plugin_service
@@ -283,13 +283,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<Book>> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let device_books = plugin.list_books(&mount)?;
         let mut imported = Vec::new();
@@ -349,13 +349,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<(Vec<DeviceReadingProgress>, usize)> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let states = plugin.get_reading_progress(&mount)?;
         let all_books = self.book_repo().find_all()?;
@@ -452,13 +452,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<DeviceAnnotation>> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         plugin.get_annotations(&mount)
     }
@@ -473,13 +473,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<DeviceComparison> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let device_books = plugin.list_books(&mount)?;
         let all_books = self.book_repo().find_all()?;
@@ -656,13 +656,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<Book>> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let mut imported = Vec::new();
         for rel in relative_paths {
@@ -692,13 +692,13 @@ impl DeviceService {
         kind: DeviceKind,
         custom_mount: Option<&Path>,
     ) -> VellumResult<usize> {
-        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-        })?;
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
 
-        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-        })?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
 
         let mut deleted = 0usize;
         for rel in relative_paths {
@@ -720,12 +720,12 @@ impl DeviceService {
         let mount = if let Some(custom) = custom_mount.filter(|p| p.exists()) {
             custom.to_path_buf()
         } else {
-            let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-                VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
-            })?;
-            plugin.detect_device(None).ok_or_else(|| {
-                VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
-            })?
+            let plugin = self
+                .get_plugin_for_kind(kind)
+                .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            plugin
+                .detect_device(None)
+                .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?
         };
 
         if mount == Path::new("mtp://kindle") {

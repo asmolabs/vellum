@@ -55,10 +55,7 @@ pub fn LibraryAuditModal(
                         on_upd.call(());
                     }
                     Ok(Err(e)) => {
-                        notif.set(Some((
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                            false,
-                        )));
+                        notif.set(Some((vellum_core::localized_error(locale, &e), false)));
                     }
                     Err(e) => {
                         notif.set(Some((
@@ -102,10 +99,7 @@ pub fn LibraryAuditModal(
                         on_upd.call(());
                     }
                     Ok(Err(e)) => {
-                        notif.set(Some((
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                            false,
-                        )));
+                        notif.set(Some((vellum_core::localized_error(locale, &e), false)));
                     }
                     Err(e) => {
                         notif.set(Some((
@@ -136,10 +130,7 @@ pub fn LibraryAuditModal(
                 )));
             }
             Err(e) => {
-                notif.set(Some((
-                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                    false,
-                )));
+                notif.set(Some((vellum_core::localized_error(locale, &e), false)));
             }
         }
     };

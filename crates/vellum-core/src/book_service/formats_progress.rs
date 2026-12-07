@@ -27,7 +27,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
         let now = Some(Utc::now().to_rfc3339());
         match status {
             ReadingStatus::ToRead => {
@@ -70,7 +70,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
         book.rating = rating;
         self.update_book(&book)
     }
@@ -79,7 +79,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if !new_format_file.exists() {
             return Err(VellumError::NotFound(format!(
@@ -154,7 +154,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if let Some(pos) = book
             .formats
@@ -191,7 +191,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         book.current_chapter_index = chapter;
         book.total_chapters = total;

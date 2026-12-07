@@ -106,7 +106,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let target_ext = target_format.trim().to_lowercase();
         if book
@@ -200,7 +200,7 @@ impl BookService {
         let book = self
             .book_repo
             .find_by_id(req.book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", req.book_id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(req.book_id.to_string()))?;
 
         let mut _temp_guard = None;
         let epub_path = if let Some(fmt) = book
@@ -345,7 +345,7 @@ impl BookService {
         let book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let format_entry = if let Some(pref) = preferred_format {
             book.formats

@@ -62,7 +62,7 @@ pub use device_service::{
     ConnectedDevice, DeviceComparison, DeviceService, MissingBooksStats, TransferFilter,
 };
 pub use epub_editor::{EpubEditor, PolishOptions, PolishReport};
-pub use i18n::{catalog_for, translate, translate_fmt, Locale};
+pub use i18n::{catalog_for, localized_error, translate, translate_fmt, Locale};
 pub use import_rules::{apply_import_rules, ImportRule, ImportRuleOutcome, ImportRuleTarget};
 pub use library_audit::{audit_library, compute_similarity, normalize_string};
 pub use litestream_service::LitestreamService;

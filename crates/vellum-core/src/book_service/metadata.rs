@@ -113,7 +113,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(req.book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", req.book_id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(req.book_id.to_string()))?;
 
         if !req.title.trim().is_empty() {
             book.title = req.title.trim().to_string();
@@ -193,7 +193,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         // Query enrichers with the bare title, without the automatic `[Series-NN]` prefix
         let bare_title = match book.series.as_deref() {
@@ -320,7 +320,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if !new_cover_path.exists() {
             return Err(VellumError::NotFound(format!(

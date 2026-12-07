@@ -50,11 +50,7 @@ pub fn BulkRegexModal(
                             on_updated.call(());
                         }
                     }
-                    Ok(Err(e)) => error_msg.set(Some(translate_fmt(
-                        locale,
-                        "common.error",
-                        &[("error", &e.to_string())],
-                    ))),
+                    Ok(Err(e)) => error_msg.set(Some(vellum_core::localized_error(locale, &e))),
                     Err(e) => error_msg.set(Some(translate_fmt(
                         locale,
                         "common.async_error",
