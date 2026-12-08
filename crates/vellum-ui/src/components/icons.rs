@@ -63,7 +63,7 @@ pub fn LucideIcon(kind: IconKind, #[props(default = 16)] size: u32) -> Element {
             stroke_width: "2",
             stroke_linecap: "round",
             stroke_linejoin: "round",
-            style: "flex-shrink: 0; display: inline-block; vertical-align: middle;",
+            class: "shrink-0 inline-block align-middle",
             match kind {
                 IconKind::Home => rsx! {
                     path { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" }

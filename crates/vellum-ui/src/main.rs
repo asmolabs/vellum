@@ -33,12 +33,41 @@ use styles::APP_CSS;
 
 use vellum_domain::Book;
 
+struct SafeStderrWriter;
+
+impl std::io::Write for SafeStderrWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stderr().flush();
+        Ok(())
+    }
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|info| {
-        eprintln!("💥 PANIC OCCURRED: {info}");
-        eprintln!("{:?}", std::backtrace::Backtrace::force_capture());
+        use std::io::Write;
+        let msg = format!(
+            "💥 PANIC OCCURRED: {info}\n{:?}\n",
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = std::io::stderr().write_all(msg.as_bytes());
+        if let Some(home) = dirs::home_dir() {
+            let log_path = home.join(".vellum").join("vellum-panic.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path)
+            {
+                let _ = f.write_all(msg.as_bytes());
+            }
+        }
     }));
-    tracing_subscriber::fmt::init();
+    let _ = tracing_subscriber::fmt()
+        .with_writer(|| SafeStderrWriter)
+        .try_init();
 
     #[cfg(feature = "desktop")]
     {
@@ -56,7 +85,9 @@ fn main() {
         #[cfg(target_os = "linux")]
         let window = window.with_decorations(false);
 
-        let cfg = Config::new().with_menu(None).with_window(window);
+        let cfg = Config::new().with_window(window);
+        #[cfg(not(target_os = "macos"))]
+        let cfg = cfg.with_menu(None);
 
         dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
     }
@@ -70,10 +101,11 @@ fn main() {
 #[component]
 fn App() -> Element {
     let services = use_hook(init_services);
+    cover_cache::set_library_dir(services.book_service.library_path());
     let book_service = services.book_service.clone();
     let sync_service = services.sync_service.clone();
     let litestream = services.litestream_service.clone();
-    let opds_port = services.opds_port;
+    let opds_access = services.opds_access();
     let opds_running = services.opds_running;
     let device_service = services.device_service.clone();
     let virtual_library_service = services.virtual_library_service.clone();
@@ -86,19 +118,29 @@ fn App() -> Element {
         move || {
             let ds_cloned = ds.clone();
             spawn(async move {
+                // A timed-out detection keeps running on the blocking pool: wait for it to finish
+                // instead of piling up a new blocking thread on every tick.
+                let mut pending: Option<tokio::task::JoinHandle<Vec<ConnectedDevice>>> = None;
                 loop {
-                    let ds_tick = ds_cloned.clone();
-                    let res = tokio::time::timeout(
-                        std::time::Duration::from_millis(5000),
-                        tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices()),
-                    )
-                    .await;
-                    if let Ok(Ok(devs)) = res {
-                        if *connected_devices.peek() != devs {
-                            connected_devices.set(devs);
+                    let mut handle = match pending.take() {
+                        Some(h) => h,
+                        None => {
+                            let ds_tick = ds_cloned.clone();
+                            tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices())
                         }
+                    };
+                    match tokio::time::timeout(std::time::Duration::from_millis(2000), &mut handle)
+                        .await
+                    {
+                        Ok(Ok(devs)) => {
+                            if *connected_devices.peek() != devs {
+                                connected_devices.set(devs);
+                            }
+                        }
+                        Ok(Err(_)) => {}
+                        Err(_) => pending = Some(handle),
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
                 }
             });
         }
@@ -139,34 +181,28 @@ fn App() -> Element {
     let opds_enabled = use_signal(|| opds_running);
     let is_syncing = use_signal(|| false);
     let sync_message = use_signal(|| None::<String>);
-    let ui_locale = use_signal(|| book_service.get_ui_locale());
+    let ui_locale = use_signal(|| book_service.settings().get_ui_locale());
     let mut ui_theme = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("ui_theme")
-            .ok()
-            .flatten()
+            .settings()
+            .setting(vellum_core::AppSetting::UiTheme)
             .unwrap_or_else(|| "midnight".to_string())
     });
     let mut ui_font_size = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("ui_font_size")
-            .ok()
-            .flatten()
+            .settings()
+            .setting(vellum_core::AppSetting::UiFontSize)
             .unwrap_or_else(|| "normal".to_string())
     });
 
-    let books = use_signal(|| book_service.book_repo().find_all().unwrap_or_default());
+    let books = use_signal(|| book_service.all_books().unwrap_or_default());
     let mut virtual_libraries = use_signal(|| virtual_library_service.list().unwrap_or_default());
     let mut active_virtual_library_id = use_signal(|| None::<String>);
     let custom_columns = use_signal(|| custom_column_service.list_columns().unwrap_or_default());
     let watch_folder_path = use_signal(|| {
         book_service
-            .param_repo()
-            .get_value("watch_folder_path")
-            .ok()
-            .flatten()
+            .settings()
+            .setting(vellum_core::AppSetting::WatchFolderPath)
             .unwrap_or_default()
     });
 
@@ -190,6 +226,7 @@ fn App() -> Element {
     let mut selected_book = use_signal(|| None::<Book>);
     let focused_book_id = use_signal(|| None::<String>);
     let mut visible_grid_count = use_signal(|| 120_usize);
+    let grid_metrics = use_signal(|| None::<library_logic::GridMetrics>);
     let active_reader = use_signal(|| None::<ReaderSession>);
     let mut settings_open = use_signal(|| false);
     let mut palette_open = use_signal(|| false);
@@ -208,12 +245,14 @@ fn App() -> Element {
     let mut bulk_regex_open = use_signal(|| false);
     let mut bracket_series_open = use_signal(|| false);
     let mut bracket_titles_open = use_signal(|| false);
-    let mut device_manager_open = use_signal(|| false);
+    let device_manager_open = use_signal(|| false);
     let mut import_rules_open = use_signal(|| false);
+    let pending_series_suggestion = use_signal(|| None::<vellum_core::SeriesSuggestion>);
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
     let toast_msg = use_signal(|| None::<(String, bool)>);
     let pending_duplicate_imports = use_signal(Vec::<state::PendingDuplicateImport>::new);
+    let mut pending_confirm = use_signal(|| None::<components::ConfirmRequest>);
 
     let news_service = services.news_service.clone();
     let mail_service = services.mail_service.clone();
@@ -373,7 +412,7 @@ fn App() -> Element {
         sync_service: sync_service.clone(),
         device_service: device_service.clone(),
         mail_service: mail_service.clone(),
-        opds_port,
+        opds: opds_access.clone(),
         books,
         selected_book,
         active_reader,
@@ -403,10 +442,12 @@ fn App() -> Element {
         bracket_titles_open,
         device_manager_open,
         import_rules_open,
+        pending_series_suggestion,
         calibre_import_path,
         ui_locale,
         toast_msg,
         pending_duplicate_imports,
+        pending_confirm,
     });
 
     let kb_ctx = app_effects::KeyboardNavContext {
@@ -438,12 +479,17 @@ fn App() -> Element {
         stats_open,
         translating_book,
         epub_editing_book,
+        pending_series_suggestion,
+        pending_confirm,
+        calibre_import_path,
         on_read: actions.on_read,
     };
 
     let total_filtered_books = filtered_books.read().len();
     app_effects::use_infinite_scroll_observer(visible_grid_count, total_filtered_books);
+    app_effects::use_grid_metrics(grid_metrics);
     app_effects::use_keyboard_shortcuts(kb_ctx.clone());
+    app_effects::use_accessibility_enhancements();
 
     let cur_locale = *ui_locale.read();
     let litestream_status_str =
@@ -460,6 +506,7 @@ fn App() -> Element {
         ui_locale,
         toast_msg,
         pending_duplicate_imports,
+        pending_series_suggestion,
         actions.overlay_handlers.on_refresh,
     );
 
@@ -470,7 +517,7 @@ fn App() -> Element {
         news_service: news_service.clone(),
         custom_column_service: custom_column_service.clone(),
         sync_service: sync_service.clone(),
-        opds_port,
+        opds: opds_access.clone(),
         opds_running,
         litestream_status_str,
         plugin_descriptors,
@@ -511,6 +558,7 @@ fn App() -> Element {
         bracket_titles_open,
         device_manager_open,
         import_rules_open,
+        pending_series_suggestion,
         calibre_import_path,
         toast_msg,
         pending_duplicate_imports,
@@ -519,7 +567,11 @@ fn App() -> Element {
     let on_change_font_size = use_callback({
         let bs = book_service.clone();
         move |sz: String| {
-            let _ = bs.param_repo().set_value("ui_font_size", &sz);
+            crate::platform::warn_on_err(
+                bs.settings()
+                    .set_setting(vellum_core::AppSetting::UiFontSize, &sz),
+                "Enregistrement de ui_font_size impossible",
+            );
             ui_font_size.set(sz);
         }
     });
@@ -548,9 +600,9 @@ fn App() -> Element {
             if *is_dragging_files.read() {
                 div { class: "drop-zone-overlay",
                     div { class: "drop-zone-box",
-                        div { style: "font-size: 36px; margin-bottom: 10px;", "📥" }
-                        h3 { style: "margin: 0 0 6px 0; font-size: 18px;", {translate(*ui_locale.read(), "toolbar.drop_title")} }
-                        p { style: "margin: 0; font-size: 13px; color: var(--text-secondary);", "EPUB, PDF, CBZ, CBR, MOBI, AZW3, TXT, MP3, M4B" }
+                        div { class: "fs-6xl mb-10", "📥" }
+                        h3 { class: "fs-xl mx-0 mt-0 mb-6", {translate(*ui_locale.read(), "toolbar.drop_title")} }
+                        p { class: "fs-md text-secondary m-0", "EPUB, PDF, CBZ, CBR, MOBI, AZW3, TXT, MP3, M4B" }
                     }
                 }
             }
@@ -596,7 +648,7 @@ fn App() -> Element {
                 on_change_theme: {
                     let bs = book_service.clone();
                     move |t: String| {
-                        let _ = bs.param_repo().set_value("ui_theme", &t);
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::UiTheme, &t), "Enregistrement de ui_theme impossible");
                         ui_theme.set(t);
                     }
                 },
@@ -613,7 +665,7 @@ fn App() -> Element {
                 on_open_bracket_series: move |_| bracket_series_open.set(true),
                 on_open_bracket_titles: move |_| bracket_titles_open.set(true),
                 on_detect_languages: actions.on_detect_languages,
-                on_open_device_manager: move |_| device_manager_open.set(true),
+                on_open_device_manager: move |_| view_mode.set(ViewMode::DeviceManager),
                 on_open_news: move |_| news_recipes_open.set(true),
                 on_open_web_companion: actions.on_open_web_companion,
                 on_sync_device: actions.on_sync_device,
@@ -654,7 +706,7 @@ fn App() -> Element {
                     div {
                         class: "win-ctrl-bar",
                         div {
-                            style: "flex: 1; height: 100%;",
+                            class: "flex-1 h-full",
                             onmousedown: move |_| {
                                 #[cfg(feature = "desktop")]
                                 dioxus::desktop::window().drag();
@@ -664,10 +716,10 @@ fn App() -> Element {
                                 dioxus::desktop::window().toggle_maximized();
                             },
                         }
-                        div { style: "display: flex; align-items: center; gap: 2px;",
+                        div { class: "row gap-2",
                             button {
                                 class: "win-ctrl-btn",
-                                title: "Réduire",
+                                title: translate(*ui_locale.read(), "window.minimize"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().set_minimized(true);
@@ -676,7 +728,7 @@ fn App() -> Element {
                             }
                             button {
                                 class: "win-ctrl-btn",
-                                title: "Agrandir / Restaurer",
+                                title: translate(*ui_locale.read(), "window.maximize"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().toggle_maximized();
@@ -685,7 +737,7 @@ fn App() -> Element {
                             }
                             button {
                                 class: "win-ctrl-btn win-ctrl-btn-close",
-                                title: "Fermer",
+                                title: translate(*ui_locale.read(), "action.close"),
                                 onclick: move |_| {
                                     #[cfg(feature = "desktop")]
                                     dioxus::desktop::window().close();
@@ -749,26 +801,23 @@ fn App() -> Element {
 
                     if books.read().is_empty() {
                         div {
-                            style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 24px; max-width: 560px; margin: 0 auto; text-align: center;",
-                            span { style: "font-size: 46px;", "📚" }
-                            h2 { style: "font-size: 20px; font-weight: 700; margin: 0;", {translate(*ui_locale.read(), "onboarding.welcome")} }
-                            p { style: "font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;", {translate(*ui_locale.read(), "onboarding.subtitle")} }
-                            div { style: "display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px;",
+                            class: "stack flex-1 items-center justify-center gap-14 max-w-560 text-center py-40 px-24 my-0 mx-auto",
+                            span { class: "fs-8xl", "📚" }
+                            h2 { class: "fs-2xl font-bold m-0", {translate(*ui_locale.read(), "onboarding.welcome")} }
+                            p { class: "fs-md text-secondary leading-1-5 m-0", {translate(*ui_locale.read(), "onboarding.subtitle")} }
+                            div { class: "stack gap-8 w-full mt-8",
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-primary justify-start py-10 px-16",
                                     onclick: move |_| actions.on_import.call(()),
                                     {translate(*ui_locale.read(), "onboarding.step_import")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-secondary justify-start py-10 px-16",
                                     onclick: move |_| actions.on_import_calibre.call(()),
                                     {translate(*ui_locale.read(), "onboarding.step_calibre")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "justify-content: flex-start; padding: 10px 16px;",
+                                    class: "btn btn-secondary justify-start py-10 px-16",
                                     onclick: move |_| settings_open.set(true),
                                     {translate(*ui_locale.read(), "onboarding.step_gdrive")}
                                 }
@@ -816,26 +865,35 @@ fn App() -> Element {
                     } else if *view_mode.read() == ViewMode::Annotations {
                         AnnotationsView {
                             books: books.read().clone(),
+                            locale: *ui_locale.read(),
                             data_dir: book_service.library_path().join(".vellum"),
                             on_select: move |selected| selected_book.set(Some(selected)),
                             on_read: actions.on_read,
                         }
+                    } else if *view_mode.read() == ViewMode::DeviceManager {
+                        components::DeviceManagerModal {
+                            locale: *ui_locale.read(),
+                            device_service: device_service.clone(),
+                            connected_devices,
+                            embedded: true,
+                            on_close: move |_| view_mode.set(ViewMode::Home),
+                            on_updated: move |_| actions.overlay_handlers.on_refresh.call(()),
+                        }
                     } else if filtered_books.read().is_empty() {
                         div {
-                            style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--text-muted); padding: 60px 0;",
-                            span { style: "font-size: 40px;", "📚" }
-                            p { style: "font-size: 15px; font-weight: 500;", {translate(*ui_locale.read(), "toolbar.empty_title")} }
-                            p { style: "font-size: 13px;", {translate(*ui_locale.read(), "toolbar.empty_subtitle")} }
+                            class: "stack flex-1 items-center justify-center gap-12 muted py-60 px-0",
+                            span { class: "fs-7xl", "📚" }
+                            p { class: "fs-base-plus font-medium", {translate(*ui_locale.read(), "toolbar.empty_title")} }
+                            p { class: "fs-md", {translate(*ui_locale.read(), "toolbar.empty_subtitle")} }
                             button {
-                                class: "btn btn-primary",
-                                style: "margin-top: 8px;",
+                                class: "btn btn-primary mt-8",
                                 onclick: move |_| actions.on_import.call(()),
                                 {translate(*ui_locale.read(), "toolbar.add_book")}
                             }
                         }
                     } else if matches!(*view_mode.read(), ViewMode::Table | ViewMode::TableCarousel) {
-                        div { style: "display: flex; gap: 12px; flex: 1; min-height: 0; align-items: flex-start;",
-                            div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%;",
+                        div { class: "flex gap-12 flex-1 min-h-0 items-start",
+                            div { class: "stack flex-1 min-w-0 h-full",
                                 BooksTable {
                                     locale: *ui_locale.read(),
                                     books: filtered_books.read().clone(),
@@ -853,6 +911,7 @@ fn App() -> Element {
                             if !available_letters.read().is_empty() {
                                 JumpRail {
                                     available_letters: available_letters.read().clone(),
+                                    locale: *ui_locale.read(),
                                     active_letter: letter_filter,
                                 }
                             }
@@ -864,13 +923,28 @@ fn App() -> Element {
                             let all_filtered = filtered_books.read();
                             let total_filtered = all_filtered.len();
                             let cur_visible = (*visible_grid_count.read()).min(total_filtered);
+                            // Large libraries: render only the rows in view (measured in the page),
+                            // with top/bottom padding standing for the rows that are not rendered.
+                            let virtual_window = (!*collapse_series.read()
+                                && total_filtered > library_logic::GRID_VIRTUALIZE_THRESHOLD)
+                                .then(|| *grid_metrics.read())
+                                .flatten()
+                                .map(|m| library_logic::grid_window_from_metrics(total_filtered, &m));
+                            let (range_start, range_end, pad_top, pad_bottom) = match virtual_window {
+                                Some(w) => (w.start_idx, w.end_idx, w.top_spacer_px, w.bottom_spacer_px),
+                                None => (0, cur_visible, 0.0, 0.0),
+                            };
                             rsx! {
-                                div { style: "display: flex; gap: 14px; align-items: flex-start;",
-                                    div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column;",
+                                div { class: "flex gap-14 items-start",
+                                    div { class: "stack flex-1 min-w-0",
                                         div {
                                             id: "vellum-books-grid",
                                             class: "books-grid",
-                                            style: "grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr));",
+                                            style: if virtual_window.is_some() {
+                                                format!("grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr)); padding-top: {pad_top}px; padding-bottom: {pad_bottom}px;")
+                                            } else {
+                                                format!("grid-template-columns: repeat(auto-fill, minmax({card_sz}px, 1fr));")
+                                            },
                                             if *collapse_series.read() {
                                                 for (b, stack) in library_logic::collapse_books_by_series(&all_filtered[..cur_visible]) {
                                                     {
@@ -905,6 +979,7 @@ fn App() -> Element {
                                                         rsx! {
                                                             BookCard {
                                                                 key: "col-{b.id}",
+                                                                locale: *ui_locale.read(),
                                                                 book: b.clone(),
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
@@ -928,7 +1003,7 @@ fn App() -> Element {
                                                     }
                                                 }
                                             } else {
-                                                for b in all_filtered[..cur_visible].iter() {
+                                                for b in all_filtered[range_start..range_end].iter() {
                                                     {
                                                         let id = b.id.clone();
                                                         let is_selected = selected_ids.read().contains(&id);
@@ -938,6 +1013,7 @@ fn App() -> Element {
                                                         rsx! {
                                                             BookCard {
                                                                 key: "{b.id}",
+                                                                locale: *ui_locale.read(),
                                                                 book: b.clone(),
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
@@ -953,13 +1029,12 @@ fn App() -> Element {
                                                 }
                                             }
                                         }
-                                        if cur_visible < total_filtered {
+                                        if virtual_window.is_none() && cur_visible < total_filtered {
                                             div {
                                                 id: "vellum-grid-sentinel",
-                                                style: "display: flex; justify-content: center; align-items: center; padding: 24px 0;",
+                                                class: "row justify-center py-24 px-0",
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "font-size: 12px; padding: 6px 16px; border-radius: 8px;",
+                                                    class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
                                                     onclick: move |_| {
                                                         let cur = *visible_grid_count.peek();
                                                         visible_grid_count.set((cur + 120).min(total_filtered));
@@ -972,6 +1047,7 @@ fn App() -> Element {
                                     if !available_letters.read().is_empty() {
                                         JumpRail {
                                             available_letters: available_letters.read().clone(),
+                                            locale: *ui_locale.read(),
                                             active_letter: letter_filter,
                                         }
                                     }
@@ -1041,6 +1117,7 @@ fn App() -> Element {
             if let Some(qv_book) = quick_view_book.read().as_ref() {
                 BookQuickView {
                     book: qv_book.clone(),
+                    locale: *ui_locale.read(),
                     on_close: move |_| quick_view_book.set(None),
                     on_read: move |b: Book| {
                         if MediaType::Audiobooks.matches_book(&b) && !MediaType::Books.matches_book(&b) {
@@ -1054,10 +1131,19 @@ fn App() -> Element {
                 }
             }
 
+            if let Some(request) = pending_confirm.read().clone() {
+                components::ConfirmDialog {
+                    locale: *ui_locale.read(),
+                    request,
+                    on_close: move |_| pending_confirm.set(None),
+                }
+            }
+
             if *upload_open.read() {
                 UploadModal {
                     book_service: book_service.clone(),
-                    opds_port,
+                    locale: *ui_locale.read(),
+                    opds: opds_access.clone(),
                     on_close: move |_| upload_open.set(false),
                     on_pick_files: actions.on_import,
                     on_pick_folder: actions.on_import_folder,
@@ -1070,10 +1156,10 @@ fn App() -> Element {
                     class: "modal-overlay",
                     onclick: move |_| shortcuts_open.set(false),
                     div {
-                        style: "width: min(440px, 92vw); background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 14px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 12px;",
+                        class: "stack w-min-440-92vw bg-surface border-active rounded-2xl shadow-24-64-60 gap-12 p-20",
                         onclick: move |e| e.stop_propagation(),
-                        div { style: "display: flex; align-items: center; justify-content: space-between;",
-                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", "Raccourcis clavier (Calibre + BookOrbit)" }
+                        div { class: "row justify-between",
+                            h3 { class: "fs-lg font-bold text-primary m-0", {translate(*ui_locale.read(), "shortcuts.title")} }
                             button {
                                 class: "btn btn-icon",
                                 onclick: move |_| shortcuts_open.set(false),
@@ -1081,20 +1167,20 @@ fn App() -> Element {
                             }
                         }
                         for (key_label, desc) in [
-                            ("⌘K / Ctrl+K", "Palette de commandes & recherche"),
-                            ("Espace", "Aperçu rapide (QuickView)"),
-                            ("E", "Ouvrir la fiche détail / métadonnées"),
-                            ("I", "Importer / Télécharger des médias"),
-                            ("Entrée", "Ouvrir le lecteur"),
-                            ("Flèches", "Naviguer entre les livres"),
-                            ("?", "Afficher / masquer cette aide"),
-                            ("Échap", "Fermer la fenêtre active"),
-                        ] {
+                            ("shortcuts.key_palette", "shortcuts.palette"),
+                            ("shortcuts.key_space", "shortcuts.quick_view"),
+                            ("shortcuts.key_details", "shortcuts.details"),
+                            ("shortcuts.key_import", "shortcuts.import"),
+                            ("shortcuts.key_enter", "shortcuts.open_reader"),
+                            ("shortcuts.key_arrows", "shortcuts.navigate"),
+                            ("shortcuts.key_help", "shortcuts.toggle_help"),
+                            ("shortcuts.key_escape", "shortcuts.close_window"),
+                        ].map(|(k, d)| (translate(*ui_locale.read(), k), translate(*ui_locale.read(), d))) {
                             div {
-                                style: "display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12.5px;",
-                                span { style: "color: var(--text-secondary);", "{desc}" }
+                                class: "row justify-between rounded-lg bg-base border-subtle fs-sm-plus py-6 px-10",
+                                span { class: "text-secondary", "{desc}" }
                                 kbd {
-                                    style: "font-family: monospace; font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--accent-primary); font-weight: 700;",
+                                    class: "font-mono fs-xs rounded-md bg-surface border-subtle text-accent font-bold py-2 px-7",
                                     "{key_label}"
                                 }
                             }
@@ -1106,6 +1192,7 @@ fn App() -> Element {
             if let Some(ab_book) = audio_player_book.read().as_ref() {
                 AudioMiniPlayer {
                     book: ab_book.clone(),
+                    locale: *ui_locale.read(),
                     on_close: move |_| audio_player_book.set(None),
                     on_open_reader: actions.on_read,
                 }

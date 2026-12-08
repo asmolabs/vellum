@@ -2,8 +2,9 @@ use image::GenericImageView;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookConverterPlugin, PluginDescriptor, PluginType, TestResult, VellumError, VellumPlugin,
     VellumResult,
@@ -90,7 +91,7 @@ impl BookConverterPlugin for CbzToPdfConverterPlugin {
         for name in image_names {
             if let Ok(mut entry) = zip.by_name(&name) {
                 let mut raw = Vec::new();
-                if entry.read_to_end(&mut raw).is_ok() {
+                if entry.read_to_end_limited(&mut raw).is_ok() {
                     if let Ok(img) = image::load_from_memory(&raw) {
                         let (w, h) = img.dimensions();
                         let mut jpeg_buf = std::io::Cursor::new(Vec::new());

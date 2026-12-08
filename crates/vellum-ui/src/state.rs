@@ -21,6 +21,7 @@ pub enum ViewMode {
     Series,
     History,
     Annotations,
+    DeviceManager,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,14 +161,17 @@ impl ReaderSession {
         let vellum_dir = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".vellum");
-        let _ = self.prefs.save_to_dir(&vellum_dir);
+        crate::platform::warn_on_err(self.prefs.save_to_dir(&vellum_dir), "Sauvegarde impossible");
     }
 
     pub fn save_user_data(&self) {
         let vellum_dir = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".vellum");
-        let _ = self.user_data.save_to_dir(&vellum_dir, &self.book.id);
+        crate::platform::warn_on_err(
+            self.user_data.save_to_dir(&vellum_dir, &self.book.id),
+            "Sauvegarde impossible",
+        );
     }
 
     pub fn jump_to_page(&mut self, target: usize) {

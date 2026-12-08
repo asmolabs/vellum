@@ -66,7 +66,7 @@ impl CustomColumnRepository {
     pub fn list_definitions(&self) -> VellumResult<Vec<CustomColumnDefinition>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare(
                         "SELECT id, key, label, column_type, created_at
@@ -149,7 +149,7 @@ impl CustomColumnRepository {
     pub fn find_by_key(&self, key: &str) -> VellumResult<Option<CustomColumnDefinition>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT id, key, label, column_type, created_at
                      FROM custom_columns
@@ -316,7 +316,7 @@ impl CustomColumnRepository {
     pub fn get_values_for_book(&self, book_id: &str) -> VellumResult<BTreeMap<String, String>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare(
                         "SELECT c.key, v.value

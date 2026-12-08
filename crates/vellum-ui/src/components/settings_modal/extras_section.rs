@@ -21,23 +21,21 @@ pub(super) fn LibraryToolsSection(
 
     rsx! {
         // Watch Folder (Auto-Add)
-        div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-            div { style: "font-weight: 600; font-size: 13px;", {translate(locale, "settings.watch_title")} }
-            p { style: "font-size: 12px; color: var(--text-secondary);",
+        div { class: "stack gap-8 bg-white-3 border-subtle rounded-card p-14",
+            div { class: "font-semibold fs-md", {translate(locale, "settings.watch_title")} }
+            p { class: "fs-sm text-secondary",
                 {translate(locale, "settings.watch_desc")}
             }
-            div { style: "display: flex; gap: 8px;",
+            div { class: "flex gap-8",
                 input {
-                    class: "search-input",
-                    style: "flex: 1; font-size: 12px;",
+                    class: "search-input flex-1 fs-sm",
                     r#type: "text",
                     placeholder: translate(locale, "settings.watch_placeholder"),
                     value: "{watch_dir_input}",
                     oninput: move |e| watch_dir_input.set(e.value()),
                 }
                 button {
-                    class: "btn btn-primary",
-                    style: "font-size: 12px;",
+                    class: "btn btn-primary fs-sm",
                     onclick: move |_| {
                         let dir = watch_dir_input.read().trim().to_string();
                         if !dir.is_empty() {
@@ -50,25 +48,25 @@ pub(super) fn LibraryToolsSection(
         }
 
         // Colonnes personnalisées
-        div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
+        div { class: "stack gap-8 bg-white-3 border-subtle rounded-card p-14",
             div {
-                style: "font-weight: 600; font-size: 13px;",
+                class: "font-semibold fs-md",
                 {
                     let count_str = custom_columns.len().to_string();
                     translate_fmt(locale, "settings.custom_cols_title", &[("count", &count_str)])
                 }
             }
             if !custom_columns.is_empty() {
-                div { style: "display: flex; flex-direction: column; gap: 4px;",
+                div { class: "stack gap-4",
                     for col in custom_columns.iter() {
                         {
                             let col_id = col.id.clone();
                             rsx! {
                                 div {
-                                    style: "display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: rgba(0,0,0,0.2); border-radius: 6px; font-size: 12px;",
+                                    class: "row justify-between bg-black-20 rounded-md fs-sm py-6 px-10",
                                     span { "{col.label} ({col.key}) • {col.column_type.as_str()}" }
                                     button {
-                                        style: "background: none; border: none; color: #f87171; cursor: pointer; font-weight: 700;",
+                                        class: "bg-none border-0 text-danger-fg pointer font-bold",
                                         onclick: move |_| on_delete_custom_column.call(col_id.clone()),
                                         "×"
                                     }
@@ -78,26 +76,23 @@ pub(super) fn LibraryToolsSection(
                     }
                 }
             }
-            div { style: "display: flex; gap: 6px; flex-wrap: wrap;",
+            div { class: "flex gap-6 flex-wrap",
                 input {
-                    class: "search-input",
-                    style: "flex: 1; min-width: 110px; font-size: 12px;",
+                    class: "search-input flex-1 min-w-110 fs-sm",
                     r#type: "text",
                     placeholder: translate(locale, "settings.custom_col_key_ph"),
                     value: "{new_col_key}",
                     oninput: move |e| new_col_key.set(e.value()),
                 }
                 input {
-                    class: "search-input",
-                    style: "flex: 1; min-width: 130px; font-size: 12px;",
+                    class: "search-input flex-1 min-w-130 fs-sm",
                     r#type: "text",
                     placeholder: translate(locale, "settings.custom_col_label_ph"),
                     value: "{new_col_label}",
                     oninput: move |e| new_col_label.set(e.value()),
                 }
                 select {
-                    class: "sort-select",
-                    style: "font-size: 12px;",
+                    class: "sort-select fs-sm",
                     onchange: move |e| {
                         if let Some(t) = CustomColumnType::parse(&e.value()) {
                             new_col_type.set(t);
@@ -110,8 +105,7 @@ pub(super) fn LibraryToolsSection(
                     option { value: "rating", {translate(locale, "settings.type_rating")} }
                 }
                 button {
-                    class: "btn btn-primary",
-                    style: "font-size: 12px;",
+                    class: "btn btn-primary fs-sm",
                     onclick: move |_| {
                         let k = new_col_key.read().trim().to_string();
                         let l = new_col_label.read().trim().to_string();
@@ -128,27 +122,24 @@ pub(super) fn LibraryToolsSection(
         }
 
         // Export du catalogue
-        div { style: "display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px;",
-            div { style: "font-weight: 600; font-size: 13px;", {translate(locale, "settings.export_title")} }
-            p { style: "font-size: 12px; color: var(--text-secondary);",
+        div { class: "stack gap-8 bg-white-3 border-subtle rounded-card p-14",
+            div { class: "font-semibold fs-md", {translate(locale, "settings.export_title")} }
+            p { class: "fs-sm text-secondary",
                 {translate(locale, "settings.export_desc")}
             }
-            div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
+            div { class: "flex gap-8 flex-wrap",
                 button {
-                    class: "btn btn-secondary",
-                    style: "font-size: 12px;",
+                    class: "btn btn-secondary fs-sm",
                     onclick: move |_| on_export_catalog.call(CatalogFormat::Csv),
                     {translate(locale, "settings.export_csv")}
                 }
                 button {
-                    class: "btn btn-secondary",
-                    style: "font-size: 12px;",
+                    class: "btn btn-secondary fs-sm",
                     onclick: move |_| on_export_catalog.call(CatalogFormat::Json),
                     {translate(locale, "settings.export_json")}
                 }
                 button {
-                    class: "btn btn-secondary",
-                    style: "font-size: 12px;",
+                    class: "btn btn-secondary fs-sm",
                     onclick: move |_| on_export_catalog.call(CatalogFormat::Bibtex),
                     {translate(locale, "settings.export_bibtex")}
                 }

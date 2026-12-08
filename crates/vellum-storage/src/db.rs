@@ -1,9 +1,14 @@
 use mysql::prelude::Queryable as _;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tracing::info;
 use vellum_domain::{VellumError, VellumResult};
+
+/// Number of read-only connections: WAL lets them read while the writer writes,
+/// so the UI, the OPDS server and background jobs no longer queue behind one lock.
+const READER_POOL_SIZE: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbKind {
@@ -22,6 +27,9 @@ pub(crate) enum DbBackend {
 #[derive(Clone)]
 pub struct Database {
     backend: DbBackend,
+    /// Read-only SQLite connections (empty for in-memory and non-SQLite databases).
+    readers: Arc<Vec<Mutex<Connection>>>,
+    next_reader: Arc<AtomicUsize>,
     path: PathBuf,
 }
 
@@ -36,6 +44,8 @@ impl Database {
                 .map_err(|e| VellumError::Database(format!("PostgreSQL connection error: {e}")))?;
             let db = Self {
                 backend: DbBackend::Postgres(Arc::new(Mutex::new(client))),
+                readers: Arc::new(Vec::new()),
+                next_reader: Arc::new(AtomicUsize::new(0)),
                 path: PathBuf::from(trimmed),
             };
             db.init_schema_postgres()?;
@@ -55,6 +65,8 @@ impl Database {
                 .map_err(|e| VellumError::Database(format!("MySQL pool error: {e}")))?;
             let db = Self {
                 backend: DbBackend::Mysql(pool),
+                readers: Arc::new(Vec::new()),
+                next_reader: Arc::new(AtomicUsize::new(0)),
                 path: PathBuf::from(trimmed),
             };
             db.init_schema_mysql()?;
@@ -91,11 +103,32 @@ impl Database {
         )
         .map_err(|e| VellumError::Database(e.to_string()))?;
 
-        let db = Self {
+        let mut db = Self {
             backend: DbBackend::Sqlite(Arc::new(Mutex::new(conn))),
+            readers: Arc::new(Vec::new()),
+            next_reader: Arc::new(AtomicUsize::new(0)),
             path,
         };
+        // Schema and migrations first, then open readers on the up-to-date database
         db.init_schema()?;
+        let mut readers = Vec::with_capacity(READER_POOL_SIZE);
+        for _ in 0..READER_POOL_SIZE {
+            let reader = Connection::open_with_flags(
+                &db.path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(|e| VellumError::Database(e.to_string()))?;
+            reader
+                .execute_batch(
+                    "PRAGMA busy_timeout = 5000;
+                     PRAGMA cache_size = -16000;
+                     PRAGMA mmap_size = 268435456;
+                     PRAGMA temp_store = MEMORY;",
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            readers.push(Mutex::new(reader));
+        }
+        db.readers = Arc::new(readers);
         Ok(db)
     }
 
@@ -106,6 +139,8 @@ impl Database {
             .map_err(|e| VellumError::Database(e.to_string()))?;
         let db = Self {
             backend: DbBackend::Sqlite(Arc::new(Mutex::new(conn))),
+            readers: Arc::new(Vec::new()),
+            next_reader: Arc::new(AtomicUsize::new(0)),
             path: PathBuf::from(":memory:"),
         };
         db.init_schema()?;
@@ -128,6 +163,7 @@ impl Database {
         &self.path
     }
 
+    /// Writer connection: use it for every statement that modifies the database.
     pub fn lock(&self) -> VellumResult<MutexGuard<'_, Connection>> {
         match &self.backend {
             DbBackend::Sqlite(conn) => conn
@@ -381,6 +417,24 @@ impl Database {
         Ok(())
     }
 
+    /// A read-only connection from the pool (the writer for in-memory databases).
+    /// Takes the first idle reader, otherwise waits on one in round-robin order.
+    pub fn read(&self) -> VellumResult<MutexGuard<'_, Connection>> {
+        if self.readers.is_empty() {
+            return self.lock();
+        }
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed);
+        let n = self.readers.len();
+        for i in 0..n {
+            if let Ok(guard) = self.readers[(start + i) % n].try_lock() {
+                return Ok(guard);
+            }
+        }
+        self.readers[start % n]
+            .lock()
+            .map_err(|e| VellumError::Database(format!("Mutex lock poisoned: {e}")))
+    }
+
     fn init_schema(&self) -> VellumResult<()> {
         let conn = self.lock()?;
         conn.execute_batch(
@@ -481,7 +535,11 @@ impl Database {
             CREATE INDEX IF NOT EXISTS idx_books_added_at ON books(added_at DESC);
             CREATE INDEX IF NOT EXISTS idx_books_series ON books(series);
             CREATE INDEX IF NOT EXISTS idx_books_author ON books(author);
-            CREATE INDEX IF NOT EXISTS idx_params_key ON params(key);",
+            CREATE INDEX IF NOT EXISTS idx_params_key ON params(key);
+            -- Pending sync events are fetched by (synced_at IS NULL) ORDER BY timestamp
+            CREATE INDEX IF NOT EXISTS idx_sync_events_pending ON sync_events(synced_at, timestamp);
+            -- Deleting a custom column cascades through its values
+            CREATE INDEX IF NOT EXISTS idx_book_custom_values_column ON book_custom_values(column_id);",
         )
         .map_err(|e| VellumError::Database(e.to_string()))?;
 
@@ -495,7 +553,8 @@ impl Database {
             .is_ok_and(|c| c > 0);
 
         if !has_isbn {
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN isbn TEXT;", []);
+            conn.execute("ALTER TABLE books ADD COLUMN isbn TEXT;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
         }
 
         // Automatic migration for existing databases without 'series' columns
@@ -508,8 +567,10 @@ impl Database {
             .is_ok_and(|c| c > 0);
 
         if !has_series {
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", []);
-            let _ = conn.execute("ALTER TABLE books ADD COLUMN series_index REAL;", []);
+            conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            conn.execute("ALTER TABLE books ADD COLUMN series_index REAL;", [])
+                .map_err(|e| VellumError::Database(e.to_string()))?;
         }
 
         // Automatic migration for existing databases without 'language' column

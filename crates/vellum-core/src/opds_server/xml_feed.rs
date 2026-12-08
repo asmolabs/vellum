@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxPath, Query, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
@@ -200,6 +200,7 @@ pub(super) async fn cover_handler(
 pub(super) async fn download_handler(
     State(service): State<Arc<BookService>>,
     AxPath((book_id, fmt_param)): AxPath<(String, String)>,
+    req_headers: HeaderMap,
 ) -> Response {
     let file_info = match super::run_blocking(move || {
         let book = service.get_book_by_id(&book_id).ok().flatten()?;
@@ -223,19 +224,15 @@ pub(super) async fn download_handler(
         Err(status) => return status.into_response(),
     };
 
-    if let Some((path, format, safe_name)) = file_info {
-        if let Ok(bytes) = tokio::fs::read(&path).await {
-            let mut headers = HeaderMap::new();
-            let mime = get_mime_type(&format);
-            if let Ok(val) = HeaderValue::from_str(mime) {
-                headers.insert(CONTENT_TYPE, val);
-            }
-            let disp = format!("attachment; filename=\"{safe_name}\"");
-            if let Ok(val) = HeaderValue::from_str(&disp) {
-                headers.insert(CONTENT_DISPOSITION, val);
-            }
-            return (StatusCode::OK, headers, bytes).into_response();
-        }
-    }
-    StatusCode::NOT_FOUND.into_response()
+    let Some((path, format, safe_name)) = file_info else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let disposition = format!("attachment; filename=\"{safe_name}\"");
+    super::serve_file(
+        &path,
+        Some(get_mime_type(&format)),
+        Some(&disposition),
+        req_headers,
+    )
+    .await
 }

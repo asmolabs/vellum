@@ -76,7 +76,7 @@ impl SyncRepository {
     pub fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
         let raw_rows: Vec<(String, String, String, String)> = match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare(
                         "SELECT id, client_id, timestamp, payload
@@ -140,7 +140,7 @@ impl SyncRepository {
     pub fn count_unsynced_events(&self) -> VellumResult<usize> {
         let count: i64 = match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT COUNT(*) FROM sync_events WHERE synced_at IS NULL",
                     [],
@@ -215,7 +215,7 @@ impl SyncRepository {
     pub fn is_delta_applied(&self, filename: &str) -> VellumResult<bool> {
         let count: i64 = match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT COUNT(*) FROM applied_deltas WHERE filename = ?1",
                     params![filename],
@@ -285,7 +285,7 @@ impl SyncRepository {
     pub fn get_applied_deltas(&self) -> VellumResult<Vec<String>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare("SELECT filename FROM applied_deltas")
                     .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -309,5 +309,29 @@ impl SyncRepository {
                     .map_err(|e| VellumError::Database(e.to_string()))
             }
         }
+    }
+}
+
+impl vellum_domain::SyncStore for SyncRepository {
+    fn record_event(&self, event: &SyncEvent) -> VellumResult<()> {
+        SyncRepository::record_event(self, event)
+    }
+    fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
+        SyncRepository::get_unsynced_events(self)
+    }
+    fn count_unsynced_events(&self) -> VellumResult<usize> {
+        SyncRepository::count_unsynced_events(self)
+    }
+    fn mark_events_synced(&self, ids: &[String], synced_at: &str) -> VellumResult<()> {
+        SyncRepository::mark_events_synced(self, ids, synced_at)
+    }
+    fn is_delta_applied(&self, filename: &str) -> VellumResult<bool> {
+        SyncRepository::is_delta_applied(self, filename)
+    }
+    fn mark_delta_applied(&self, filename: &str, client_id: &str) -> VellumResult<()> {
+        SyncRepository::mark_delta_applied(self, filename, client_id)
+    }
+    fn get_applied_deltas(&self) -> VellumResult<Vec<String>> {
+        SyncRepository::get_applied_deltas(self)
     }
 }

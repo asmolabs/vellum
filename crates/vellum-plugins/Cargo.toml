@@ -15,6 +15,7 @@ zip.workspace = true
 crc32fast.workspace = true
 roxmltree.workspace = true
 regex.workspace = true
+unicode-normalization.workspace = true
 md-5.workspace = true
 image.workspace = true
 reqwest.workspace = true
@@ -23,6 +24,8 @@ dirs.workspace = true
 rusqlite.workspace = true
 chrono.workspace = true
 base64.workspace = true
+tokio.workspace = true
+nusb.workspace = true
 wasmi = "2.0"
 
 

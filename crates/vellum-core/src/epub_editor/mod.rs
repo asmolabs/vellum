@@ -10,8 +10,8 @@ pub use polish::{PolishOptions, PolishReport};
 use regex::Regex;
 use roxmltree::Document;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{VellumError, VellumResult};
 use zip::ZipArchive;
 
@@ -26,7 +26,7 @@ impl EpubEditor {
     fn find_opf_path(zip: &mut ZipArchive<File>) -> VellumResult<String> {
         if let Ok(mut container) = zip.by_name("META-INF/container.xml") {
             let mut xml = String::new();
-            if container.read_to_string(&mut xml).is_ok() {
+            if container.read_to_string_limited(&mut xml).is_ok() {
                 if let Ok(doc) = Document::parse(&xml) {
                     if let Some(rf) = doc.descendants().find(|n| n.has_tag_name("rootfile")) {
                         if let Some(fp) = rf.attribute("full-path") {

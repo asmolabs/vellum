@@ -37,6 +37,8 @@ pub mod reader_store;
 pub mod remote_client;
 pub mod search_query;
 pub mod secret_store;
+pub mod series_service;
+pub mod settings_service;
 pub mod sync_service;
 pub mod virtual_library_service;
 pub mod watch_folder;
@@ -48,19 +50,23 @@ pub use app_services::{
 };
 pub use book_service::{
     detect_book_language, detect_language_from_text, detect_series_language,
-    effective_book_language, format_bracket_title, language_flag, language_flag_and_name,
-    normalize_language_code, parse_bracket_series, BookService, BracketSeriesCandidate,
+    effective_book_language, extract_series_from_title, format_bracket_title, language_flag,
+    language_flag_and_name, normalize_language_code, parse_bracket_series,
+    validate_title_series_pattern, AppSetting, BookService, BracketSeriesCandidate,
     BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport, BulkConvertReport,
-    BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo, LanguageScanReport,
-    RegexTargetField, TranslateBookRequest, UpdateMetadataRequest,
+    BulkDeleteReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo,
+    LanguageScanReport, ReadingStatus, RegexTargetField, SeriesChoice, SeriesSuggestion,
+    SeriesSuggestionSource, TitleSeriesRule, TranslateBookRequest, UpdateMetadataRequest,
 };
 pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};
 pub use conversion_service::ConversionService;
 pub use custom_column_service::CustomColumnService;
-pub use device_service::{ConnectedDevice, DeviceComparison, DeviceService};
+pub use device_service::{
+    ConnectedDevice, DeviceComparison, DeviceService, MissingBooksStats, TransferFilter,
+};
 pub use epub_editor::{EpubEditor, PolishOptions, PolishReport};
-pub use i18n::{catalog_for, translate, translate_fmt, Locale};
+pub use i18n::{catalog_for, localized_error, translate, translate_fmt, Locale};
 pub use import_rules::{apply_import_rules, ImportRule, ImportRuleOutcome, ImportRuleTarget};
 pub use library_audit::{audit_library, compute_similarity, normalize_string};
 pub use litestream_service::LitestreamService;
@@ -69,13 +75,15 @@ pub use metadata_service::MetadataService;
 pub use naming_template::{NamingTemplate, DEFAULT_NAMING_TEMPLATE};
 pub use news_service::NewsService;
 pub use notes_exporter::NotesExporter;
-pub use opds_server::OpdsServer;
+pub use opds_server::{OpdsAccess, OpdsServer};
 pub use plugin_service::PluginService;
 pub use reader_provider::{BookContentProvider, ReaderContent, ReaderSection};
 pub use reader_store::*;
 pub use remote_client::RemoteServerClient;
 pub use search_query::SearchQuery;
 pub use secret_store::SecretStore;
+pub use series_service::SeriesService;
+pub use settings_service::SettingsService;
 pub use sync_service::{
     CloudSyncBackend, FolderSyncBackend, GoogleDriveApiBackend, GoogleDriveTokens, SyncService,
 };

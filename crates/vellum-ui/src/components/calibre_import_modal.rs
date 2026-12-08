@@ -91,25 +91,23 @@ pub fn CalibreImportModal(
 
     rsx! {
         div {
-            class: "drawer-backdrop",
-            style: "align-items: center; justify-content: center;",
+            class: "drawer-backdrop items-center justify-center",
             onclick: move |_| {
                 if !*is_running.read() {
                     on_close.call(());
                 }
             },
             div {
-                class: "modal-card",
-                style: "width: 520px; max-width: 94vw; padding: 24px; display: flex; flex-direction: column; gap: 16px;",
+                class: "modal-card stack w-520 max-w-94vw gap-16 p-24",
                 onclick: move |e| e.stop_propagation(),
 
                 // Header
                 div {
-                    style: "display: flex; align-items: flex-start; justify-content: space-between;",
+                    class: "flex items-start justify-between",
                     div {
-                        h2 { style: "margin: 0; font-size: 18px;", {translate(locale, "calibre.modal_title")} }
+                        h2 { class: "fs-xl m-0", {translate(locale, "calibre.modal_title")} }
                         p {
-                            style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted); word-break: break-all;",
+                            class: "fs-sm muted break-all mx-0 mt-4 mb-0",
                             "{calibre_path.display()}"
                         }
                     }
@@ -124,21 +122,21 @@ pub fn CalibreImportModal(
                 // Options before starting
                 if !*is_running.read() && report.read().is_none() {
                     div {
-                        style: "display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle);",
+                        class: "stack gap-12 rounded-lg bg-white-3 border-subtle p-12",
                         p {
-                            style: "margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.4;",
+                            class: "fs-md text-secondary leading-1-4 m-0",
                             {translate(locale, "calibre.modal_desc")}
                         }
                         label {
-                            style: "display: flex; align-items: flex-start; gap: 10px; cursor: pointer; margin-top: 4px;",
+                            class: "flex items-start gap-10 pointer mt-4",
                             input {
                                 r#type: "checkbox",
                                 checked: *copy_files.read(),
                                 onchange: move |e| copy_files.set(e.value() == "true" || e.value() == "on"),
                             }
                             div {
-                                div { style: "font-size: 13px; font-weight: 500;", {translate(locale, "calibre.copy_files")} }
-                                div { style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;", {translate(locale, "calibre.copy_files_hint")} }
+                                div { class: "fs-md font-medium", {translate(locale, "calibre.copy_files")} }
+                                div { class: "fs-xs muted mt-2", {translate(locale, "calibre.copy_files_hint")} }
                             }
                         }
                     }
@@ -147,9 +145,9 @@ pub fn CalibreImportModal(
                 // Live Progress
                 if *is_running.read() {
                     div {
-                        style: "padding: 14px 16px; border-radius: 8px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(99, 102, 241, 0.25); display: flex; flex-direction: column; gap: 10px;",
+                        class: "stack rounded-lg bg-indigo-8 border-indigo-25 gap-10 py-14 px-16",
                         div {
-                            style: "display: flex; justify-content: space-between; font-size: 13px; font-weight: 600;",
+                            class: "flex justify-between fs-md font-semibold",
                             span {
                                 {
                                     let d = done_val.to_string();
@@ -161,14 +159,14 @@ pub fn CalibreImportModal(
                             span { "{pct:.0}%" }
                         }
                         div {
-                            style: "width: 100%; height: 8px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden;",
+                            class: "w-full h-8 bg-white-8 rounded-pill overflow-hidden",
                             div {
-                                style: "width: {pct}%; height: 100%; background: var(--accent-primary); transition: width 0.15s ease;"
+                                class: "h-full bg-accent transition-width", style: "width: {pct}%;"
                             }
                         }
                         if !current_title.read().is_empty() {
                             div {
-                                style: "font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+                                class: "fs-sm muted nowrap overflow-hidden text-ellipsis",
                                 {translate_fmt(locale, "calibre.current_book", &[("title", &current_title.read())])}
                             }
                         }
@@ -178,17 +176,17 @@ pub fn CalibreImportModal(
                 // Summary Report
                 if let Some(rep) = report.read().as_ref() {
                     div {
-                        style: "padding: 14px 16px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--border-subtle); font-size: 13px; display: flex; flex-direction: column; gap: 8px;",
+                        class: "stack rounded-lg bg-white-4 border-subtle fs-md gap-8 py-14 px-16",
                         div {
-                            style: "font-weight: 600; display: flex; align-items: center; gap: 8px;",
+                            class: "row font-semibold gap-8",
                             if rep.cancelled {
-                                span { style: "color: #f59e0b;", "⚠️ {translate(locale, \"calibre.status_cancelled\")}" }
+                                span { class: "text-warning", "⚠️ {translate(locale, \"calibre.status_cancelled\")}" }
                             } else {
-                                span { style: "color: #10b981;", "✅ {translate(locale, \"calibre.status_done\")}" }
+                                span { class: "text-success", "✅ {translate(locale, \"calibre.status_done\")}" }
                             }
                         }
                         div {
-                            style: "color: var(--text-secondary); line-height: 1.4;",
+                            class: "text-secondary leading-1-4",
                             {
                                 let b = rep.books_imported.to_string();
                                 let f = rep.formats_imported.to_string();
@@ -203,10 +201,10 @@ pub fn CalibreImportModal(
                         }
                         if !rep.errors.is_empty() {
                             div {
-                                style: "margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08);",
-                                div { style: "font-weight: 600; color: #fca5a5; margin-bottom: 4px;", "Erreurs ({rep.errors.len()}) :" }
+                                class: "border-t-white-8 pt-6 mt-4",
+                                div { class: "font-semibold text-danger-fg-soft mb-4", {translate_fmt(locale, "common.errors_count", &[("count", &rep.errors.len().to_string())])} }
                                 for err in rep.errors.iter().take(5) {
-                                    div { style: "font-size: 12px; color: #fca5a5;", "• {err}" }
+                                    div { class: "fs-sm text-danger-fg-soft", "• {err}" }
                                 }
                             }
                         }
@@ -215,7 +213,7 @@ pub fn CalibreImportModal(
 
                 // Actions Footer
                 div {
-                    style: "display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px;",
+                    class: "flex justify-end gap-10 mt-4",
                     if *is_running.read() {
                         button {
                             class: "btn btn-danger",

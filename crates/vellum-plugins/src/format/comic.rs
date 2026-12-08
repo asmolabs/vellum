@@ -2,8 +2,8 @@ use roxmltree::Document;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookFormatPlugin, ExtractedMetadata, PluginDescriptor, PluginType, VellumError, VellumPlugin,
     VellumResult,
@@ -83,7 +83,7 @@ impl BookFormatPlugin for ComicFormatPlugin {
             {
                 if let Ok(mut entry) = zip.by_name(&ci_name) {
                     let mut xml = String::new();
-                    if entry.read_to_string(&mut xml).is_ok() {
+                    if entry.read_to_string_limited(&mut xml).is_ok() {
                         if let Ok(doc) = Document::parse(&xml) {
                             let series = get_elem(&doc, "Series");
                             let number = get_elem(&doc, "Number");
@@ -144,7 +144,7 @@ impl BookFormatPlugin for ComicFormatPlugin {
             if let Some(first_img) = entry_names.first() {
                 if let Ok(mut entry) = zip.by_name(first_img) {
                     let mut buf = Vec::new();
-                    if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                    if entry.read_to_end_limited(&mut buf).is_ok() && !buf.is_empty() {
                         let ext = Path::new(first_img)
                             .extension()
                             .and_then(|e| e.to_str())

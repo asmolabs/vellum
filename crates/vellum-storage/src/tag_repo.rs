@@ -45,7 +45,7 @@ impl TagRepository {
     pub fn find_by_id(&self, name: &str) -> VellumResult<Option<Tag>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT name FROM tags WHERE name = ?1",
                     params![name],
@@ -79,7 +79,7 @@ impl TagRepository {
                    ORDER BY bt.tag_name ASC";
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare(sql)
                     .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -123,5 +123,17 @@ impl TagRepository {
                 Ok(map)
             }
         }
+    }
+}
+
+impl vellum_domain::TagStore for TagRepository {
+    fn save(&self, tag: &Tag) -> VellumResult<Tag> {
+        TagRepository::save(self, tag)
+    }
+    fn find_by_id(&self, name: &str) -> VellumResult<Option<Tag>> {
+        TagRepository::find_by_id(self, name)
+    }
+    fn find_tags_with_book_counts(&self) -> VellumResult<BTreeMap<String, usize>> {
+        TagRepository::find_tags_with_book_counts(self)
     }
 }

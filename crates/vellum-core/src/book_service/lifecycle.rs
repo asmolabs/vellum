@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tracing::warn;
 use uuid::Uuid;
 
 use vellum_domain::{Book, BookFormat, Tag, VellumError, VellumResult};
@@ -187,7 +188,7 @@ impl BookService {
             let trimmed = tag_name.trim();
             if !trimmed.is_empty() {
                 let tag = Tag::new(trimmed);
-                let _ = self.tag_repo.save(&tag);
+                self.tag_repo.save(&tag)?;
                 book.add_tag(tag);
             }
         }
@@ -220,28 +221,32 @@ impl BookService {
                 .unwrap_or_default();
             let out = crate::import_rules::apply_import_rules(&mut book, &fname, &rules);
             for t in &book.tags {
-                let _ = self.tag_repo.save(t);
+                self.tag_repo.save(t)?;
             }
             out
         };
 
+        let saved_title = crate::series_service::apply_series_title_prefix(
+            &book.title,
+            book.series.as_deref(),
+            book.series_index,
+            false,
+        );
+        book.title = saved_title;
+
         let saved = self.book_repo.save(&book)?;
         let _ = self.ensure_book_thumbnail(&saved);
         if rule_outcome.should_polish {
-            let _ = self.polish_book(&saved.id, crate::PolishOptions::default());
+            if let Err(e) = self.polish_book(&saved.id, crate::PolishOptions::default()) {
+                warn!("Polish automatique impossible pour '{}': {e}", saved.title);
+            }
         }
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookCreated {
-                    book: saved.clone(),
-                    formats: saved.formats.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookCreated {
+            book: saved.clone(),
+            formats: saved.formats.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -250,7 +255,7 @@ impl BookService {
         let existing = self
             .book_repo
             .find_by_id(&updated.id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", updated.id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(updated.id.to_string()))?;
 
         let old_author = existing.author.clone();
         let old_title = existing.title.clone();
@@ -259,7 +264,13 @@ impl BookService {
 
         let mut book = updated.clone();
 
-        if (author_changed || title_changed) && !book.formats.is_empty() {
+        // Only books stored as `Author/Book/file` own their folder: moving the parent of a file
+        // stored at the library root (or one level down) would move the whole library or author.
+        let owns_book_folder = book.formats.first().is_some_and(|f| {
+            let rel = Path::new(&f.filepath);
+            vellum_domain::is_safe_relative_path(rel) && rel.components().count() >= 3
+        });
+        if (author_changed || title_changed) && owns_book_folder {
             let first_fmt = &book.formats[0];
             let old_first_file = self.library_path.join(&first_fmt.filepath);
             if let Some(old_book_dir) = old_first_file.parent() {
@@ -271,10 +282,20 @@ impl BookService {
                     let new_book_dir_abs = self.library_path.join(&new_book_dir_rel);
 
                     if let Some(parent) = new_book_dir_abs.parent() {
-                        let _ = fs::create_dir_all(parent);
+                        if let Err(e) = fs::create_dir_all(parent) {
+                            warn!("Impossible de créer {}: {e}", parent.display());
+                        }
                     }
 
-                    if fs::rename(old_book_dir, &new_book_dir_abs).is_ok() {
+                    let moved = fs::rename(old_book_dir, &new_book_dir_abs);
+                    if let Err(ref e) = moved {
+                        warn!(
+                            "Dossier du livre non renommé ({} -> {}): {e}",
+                            old_book_dir.display(),
+                            new_book_dir_abs.display()
+                        );
+                    }
+                    if moved.is_ok() {
                         for fmt in &mut book.formats {
                             let ext = Path::new(&fmt.filename)
                                 .extension()
@@ -284,13 +305,15 @@ impl BookService {
                             let old_file_path = new_book_dir_abs.join(&fmt.filename);
                             let new_file_path = new_book_dir_abs.join(&new_filename);
 
-                            if old_file_path.exists() {
-                                let _ = fs::rename(&old_file_path, &new_file_path);
+                            // Record the new name only if the file was really renamed
+                            match fs::rename(&old_file_path, &new_file_path) {
+                                Ok(()) => fmt.filename = new_filename,
+                                Err(e) => {
+                                    warn!("Fichier non renommé ({}): {e}", old_file_path.display())
+                                }
                             }
-
-                            fmt.filename.clone_from(&new_filename);
                             fmt.filepath = new_book_dir_rel
-                                .join(new_filename)
+                                .join(&fmt.filename)
                                 .to_string_lossy()
                                 .to_string();
                         }
@@ -322,53 +345,65 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
+    }
+
+    /// Removes a book's files. The `Author/Book/` folder is removed as a whole only when the
+    /// format path really has that shape; otherwise only the listed files are deleted, so a
+    /// malformed path can never wipe the library root or anything outside it.
+    fn delete_book_files(&self, book: &Book) {
+        let first_rel = Path::new(&book.formats[0].filepath);
+        let is_book_folder_layout =
+            vellum_domain::is_safe_relative_path(first_rel) && first_rel.components().count() >= 3;
+        let book_dir = is_book_folder_layout
+            .then(|| self.library_path.join(first_rel))
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+
+        if let Some(book_dir) = book_dir.filter(|d| d.is_dir()) {
+            if let Err(e) = fs::remove_dir_all(&book_dir) {
+                warn!("Impossible de supprimer {}: {e}", book_dir.display());
+            }
+            if let Some(author_dir) = book_dir.parent().filter(|d| *d != self.library_path) {
+                if fs::read_dir(author_dir).is_ok_and(|mut entries| entries.next().is_none()) {
+                    let _ = fs::remove_dir(author_dir);
+                }
+            }
+            return;
+        }
+
+        for fmt in &book.formats {
+            let Some(path) = vellum_domain::safe_join(&self.library_path, Path::new(&fmt.filepath))
+            else {
+                warn!("Chemin de format invalide ignoré: {}", fmt.filepath);
+                continue;
+            };
+            if path.is_file() {
+                if let Err(e) = fs::remove_file(&path) {
+                    warn!("Impossible de supprimer {}: {e}", path.display());
+                }
+            }
+        }
     }
 
     pub fn delete_book(&self, book_id: &str, delete_files: bool) -> VellumResult<()> {
         let book_opt = self.book_repo.find_by_id(book_id)?;
         if let Some(book) = book_opt {
             if delete_files && !book.formats.is_empty() {
-                let first_fmt = &book.formats[0];
-                let file_path = self.library_path.join(&first_fmt.filepath);
-                if let Some(book_dir) = file_path.parent() {
-                    if book_dir.exists() {
-                        let _ = fs::remove_dir_all(book_dir);
-                        if let Some(author_dir) = book_dir.parent() {
-                            if let Ok(mut entries) = fs::read_dir(author_dir) {
-                                if entries.next().is_none() {
-                                    let _ = fs::remove_dir(author_dir);
-                                }
-                            }
-                        }
-                    }
-                }
+                self.delete_book_files(&book);
             }
         }
 
         self.book_repo.delete(book_id)?;
         self.invalidate_book_thumbnail(book_id);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookDeleted {
-                    book_id: book_id.to_string(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookDeleted {
+            book_id: book_id.to_string(),
+        });
 
         Ok(())
     }
@@ -394,7 +429,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let book_dir_rel = book
             .formats

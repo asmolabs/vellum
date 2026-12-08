@@ -2,11 +2,13 @@ use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;
 use crate::state::MediaType;
 use dioxus::prelude::*;
+use vellum_core::{translate, translate_fmt, Locale};
 use vellum_domain::Book;
 
 #[component]
 pub fn BookCard(
     book: Book,
+    locale: Locale,
     is_selected: bool,
     selection_mode: bool,
     on_toggle_select: EventHandler<String>,
@@ -35,9 +37,9 @@ pub fn BookCard(
     let is_audiobook_only =
         MediaType::Audiobooks.matches_book(&book) && !MediaType::Books.matches_book(&book);
     let cover_ratio = if is_audiobook_only {
-        "aspect-ratio: 1 / 1;"
+        "aspect-square"
     } else {
-        "aspect-ratio: 2 / 3;"
+        "aspect-cover"
     };
     let cover_src = resolve_cover_src(&book_id, book.cover_path.as_deref(), true);
 
@@ -45,7 +47,7 @@ pub fn BookCard(
         div {
             class: if is_selected { "book-card selected" } else { "book-card" },
             title: "{title} — {author}",
-            style: if is_selected { "border-color: #818cf8; box-shadow: 0 0 12px rgba(129, 140, 248, 0.4); transform: scale(1.02);" } else { "" },
+            class: if is_selected { "border-c-indigo-fg glow-indigo scale-102" } else { "" },
             onclick: {
                 let book = book.clone();
                 let b_id = book.id.clone();
@@ -62,14 +64,14 @@ pub fn BookCard(
                 move |_| on_read.call(book.clone())
             },
 
-            div { class: "cover-container", style: "{cover_ratio}",
+            div { class: "cover-container {cover_ratio}",
                 // Selection Checkbox Button
                 div {
                     class: if is_selected { "card-select-btn selected" } else { "card-select-btn" },
-                    style: if is_selected || selection_mode {
-                        "position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 5; cursor: pointer; background: #6366f1; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.5); font-size: 11px; font-weight: bold; color: #fff;"
+                    class: if is_selected || selection_mode {
+                        "row absolute top-8 left-8 w-22 h-22 rounded-full justify-center z-5 pointer bg-indigo border-2-white shadow-2-6-50 fs-xs font-bold text-white"
                     } else {
-                        "position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 5; cursor: pointer; background: rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.4); opacity: 0; transition: opacity 0.2s;"
+                        "row absolute top-8 left-8 w-22 h-22 rounded-full justify-center z-5 pointer bg-black-50 border-2-white-40 opacity-0 transition-opacity"
                     },
                     onclick: {
                         let b_id = book_id.clone();
@@ -84,17 +86,17 @@ pub fn BookCard(
                 // Series stack badge OR Reading status badge (top-right, BookOrbit style)
                 if let Some((_, count)) = series_stack {
                     div {
-                        style: "position: absolute; top: 8px; right: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(99, 102, 241, 0.92); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 4px; z-index: 5; box-shadow: 0 2px 6px rgba(0,0,0,0.4);",
-                        "{count} tomes"
+                        class: "row absolute top-8 right-8 rounded-pill bg-indigo-92 text-white fs-2xs font-bold gap-4 z-5 shadow-2-6-40 py-2 px-7",
+                        {translate_fmt(locale, "card.volumes_count", &[("count", &count.to_string())])}
                     }
                 } else if is_finished {
                     div {
-                        style: "position: absolute; top: 8px; right: 8px; padding: 2px 6px; border-radius: 999px; background: rgba(16, 185, 129, 0.9); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 3px; z-index: 4; box-shadow: 0 2px 6px rgba(0,0,0,0.35);",
+                        class: "row absolute top-8 right-8 rounded-pill bg-success-90 text-white fs-2xs font-bold gap-3 z-4 shadow-2-6-35 py-2 px-6",
                         "✓"
                     }
                 } else if progress > 0.0 {
                     div {
-                        style: "position: absolute; top: 8px; right: 8px; padding: 2px 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; z-index: 4;",
+                        class: "absolute top-8 right-8 rounded-pill bg-navy-82 border-white-16 text-slate-fg-light fs-2xs font-bold tabular-nums z-4 py-2 px-6",
                         "{progress.round() as u32}%"
                     }
                 }
@@ -115,13 +117,11 @@ pub fn BookCard(
 
                 // Format & Language Badges (bottom-left, BookOrbit style)
                 div {
-                    class: "format-badges",
-                    style: "top: auto; right: auto; bottom: 8px; left: 8px;",
+                    class: "format-badges top-auto right-auto bottom-8 left-8",
                     if let Some((flag, lang_name)) = lang_badge {
                         span {
-                            class: "format-pill",
+                            class: "format-pill fs-sm leading-1 px-5 py-2",
                             title: "{lang_name}",
-                            style: "font-size: 12px; line-height: 1; padding: 2px 5px;",
                             "{flag}"
                         }
                     }
@@ -150,9 +150,8 @@ pub fn BookCard(
                 // Hover quick-view & quick-read buttons (bottom-right, BookOrbit style)
                 if let Some(qv) = on_quick_view {
                     button {
-                        class: "book-card-play",
-                        style: "right: 48px; background: rgba(15, 23, 42, 0.85);",
-                        title: "Aperçu rapide",
+                        class: "book-card-play right-48 bg-navy-85",
+                        title: translate(locale, "card.quick_view"),
                         onclick: {
                             let book = book.clone();
                             move |e: Event<MouseData>| {
@@ -182,7 +181,7 @@ pub fn BookCard(
 
                 if progress > 0.0 {
                     div {
-                        style: "position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: rgba(0, 0, 0, 0.45);",
+                        class: "absolute bottom-0 left-0 right-0 h-3 bg-black-45",
                         div {
                             class: "progress-bar",
                             style: "width: {progress.clamp(0.0, 100.0)}%;",

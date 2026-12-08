@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vellum Web Companion</title>
   <style>
     :root {
@@ -102,6 +102,7 @@
     }
     .chips-row::-webkit-scrollbar { display: none; }
     .chip {
+      font: inherit;
       font-size: 12px;
       padding: 4px 10px;
       border-radius: 14px;
@@ -322,9 +323,9 @@
           <span>Vellum Companion</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="profile-btn" class="badge-count" style="cursor:pointer;" onclick="switchProfile()">👤 default</button>
-          <button type="button" id="sync-btn" class="badge-count" style="cursor:pointer;display:none;" onclick="triggerWebSync()">☁️ Sync</button>
-          <button type="button" id="upload-btn" class="badge-count" style="cursor:pointer;background:var(--primary);color:#fff;border-color:var(--primary);" onclick="document.getElementById('upload-input').click()">📤 Importer</button>
+          <button type="button" id="profile-btn" class="badge-count" style="cursor:pointer;" data-action="switchProfile">👤 default</button>
+          <button type="button" id="sync-btn" class="badge-count" style="cursor:pointer;display:none;" data-action="triggerWebSync">☁️ Sync</button>
+          <button type="button" id="upload-btn" class="badge-count" style="cursor:pointer;background:var(--primary);color:#fff;border-color:var(--primary);" data-action="pickUpload">📤 Importer</button>
           <a href="/api/export?format=csv" class="badge-count" style="text-decoration:none;">CSV</a>
           <a href="/api/export?format=json" class="badge-count" style="text-decoration:none;">JSON</a>
           <a href="/api/export?format=bibtex" class="badge-count" style="text-decoration:none;">BibTeX</a>
@@ -337,10 +338,10 @@
         <input type="text" id="search-box" class="search-input" placeholder="Rechercher par titre, auteur, saga, tag...">
       </div>
       <div class="chips-row" id="status-tabs">
-        <div class="chip active" onclick="setStatusFilter('all', this)">📚 Tous</div>
-        <div class="chip" onclick="setStatusFilter('reading', this)">📖 En cours</div>
-        <div class="chip" onclick="setStatusFilter('finished', this)">✅ Terminés</div>
-        <div class="chip" onclick="setStatusFilter('audio', this)">🎧 Audio</div>
+        <button type="button" class="chip active" data-action="setStatusFilter" data-arg="all">📚 Tous</button>
+        <button type="button" class="chip" data-action="setStatusFilter" data-arg="reading">📖 En cours</button>
+        <button type="button" class="chip" data-action="setStatusFilter" data-arg="finished">✅ Terminés</button>
+        <button type="button" class="chip" data-action="setStatusFilter" data-arg="audio">🎧 Audio</button>
       </div>
       <div class="chips-row" id="series-chips"></div>
     </div>
@@ -359,27 +360,27 @@
     </div>
   </main>
 
-  <div class="modal-backdrop" id="audio-modal" onclick="if(event.target===this) closeAudioModal()">
+  <div class="modal-backdrop" id="audio-modal" data-action="backdropClose" data-arg="audio">
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h3 id="audio-title" style="font-size:16px;">🎧 Lecteur Audio</h3>
-        <button type="button" class="btn btn-download" onclick="closeAudioModal()">✕</button>
+        <button type="button" class="btn btn-download" data-action="closeAudioModal">✕</button>
       </div>
       <div id="audio-author" style="font-size:12px;color:var(--text-muted);"></div>
       <audio id="audio-player" controls style="width:100%;margin-top:4px;"></audio>
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);">
         <span>Vitesse :</span>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="chip" onclick="setAudioRate(1.0)">1.0x</button>
-          <button type="button" class="chip" onclick="setAudioRate(1.25)">1.25x</button>
-          <button type="button" class="chip" onclick="setAudioRate(1.5)">1.5x</button>
-          <button type="button" class="chip" onclick="setAudioRate(2.0)">2.0x</button>
+          <button type="button" class="chip" data-action="setAudioRate" data-arg="1.0">1.0x</button>
+          <button type="button" class="chip" data-action="setAudioRate" data-arg="1.25">1.25x</button>
+          <button type="button" class="chip" data-action="setAudioRate" data-arg="1.5">1.5x</button>
+          <button type="button" class="chip" data-action="setAudioRate" data-arg="2.0">2.0x</button>
         </div>
       </div>
     </div>
   </div>
 
-  <div class="modal-backdrop" id="edit-modal" onclick="if(event.target===this) closeEditModal()">
+  <div class="modal-backdrop" id="edit-modal" data-action="backdropClose" data-arg="edit">
     <div class="modal-card">
       <h3 id="edit-modal-title" style="font-size:16px;">Modifier le livre</h3>
       <input type="hidden" id="edit-book-id">
@@ -391,24 +392,21 @@
       </div>
       <label class="modal-field">Tags (séparés par des virgules) <input type="text" id="edit-tags"></label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
-        <button type="button" id="edit-cancel-btn" class="btn btn-download" onclick="closeEditModal()">Annuler</button>
-        <button type="button" id="edit-save-btn" class="btn btn-read" style="flex:0 0 auto;padding:8px 16px;" onclick="saveBookMetadata()">Enregistrer</button>
+        <button type="button" id="edit-cancel-btn" class="btn btn-download" data-action="closeEditModal">Annuler</button>
+        <button type="button" id="edit-save-btn" class="btn btn-read" style="flex:0 0 auto;padding:8px 16px;" data-action="saveBookMetadata">Enregistrer</button>
       </div>
     </div>
   </div>
 
-  <script>
+  <script nonce="__CSP_NONCE__">
     let allBooks = [];
     let selectedSeries = null;
     let statusFilter = 'all';
     let currentUser = localStorage.getItem('vellum_user') || '';
-    const urlToken = new URLSearchParams(window.location.search).get('token') || '';
-    const authQs = urlToken ? `?token=${encodeURIComponent(urlToken)}` : '';
 
     function authHeaders(extra = {}) {
       const h = { ...extra };
       if (currentUser) h['X-Vellum-User'] = currentUser;
-      if (urlToken) h['Authorization'] = `Bearer ${urlToken}`;
       return h;
     }
 
@@ -447,7 +445,7 @@
 
     async function loadI18n() {
       try {
-        const res = await fetch('/api/i18n', { headers: authHeaders() });
+        const res = await fetch('/api/i18n');
         if (!res.ok) return;
         const data = await res.json();
         if (data && data.locale) {
@@ -464,7 +462,7 @@
 
     async function loadStatsAndSync() {
       try {
-        const sRes = await fetch('/api/stats', { headers: authHeaders() });
+        const sRes = await fetch('/api/stats');
         if (sRes.ok) {
           const st = await sRes.json();
           const strip = document.getElementById('stats-strip');
@@ -478,7 +476,7 @@
       } catch (_) {}
 
       try {
-        const yRes = await fetch('/api/sync/status', { headers: authHeaders() });
+        const yRes = await fetch('/api/sync/status');
         if (yRes.ok) {
           const sy = await yRes.json();
           const btn = document.getElementById('sync-btn');
@@ -495,7 +493,7 @@
       btn.disabled = true;
       btn.textContent = '⏳ Sync...';
       try {
-        const res = await fetch('/api/sync', { method: 'POST', headers: authHeaders() });
+        const res = await fetch('/api/sync', { method: 'POST' });
         if (res.ok) {
           const rep = await res.json();
           showWebToast(`☁️ +${rep.uploaded_books} / -${rep.downloaded_books} (${rep.pulled_events} ev)`);
@@ -546,10 +544,10 @@
       }
 
       container.style.display = 'flex';
-      let html = `<div class="chip ${selectedSeries === null ? 'active' : ''}" onclick="filterSeries(null)">${escapeHtml(t('web.all_series'))}</div>`;
+      let html = `<button type="button" class="chip ${selectedSeries === null ? 'active' : ''}" data-action="filterSeries">${escapeHtml(t('web.all_series'))}</button>`;
       seriesSet.forEach(s => {
         const active = selectedSeries === s ? 'active' : '';
-        html += `<div class="chip ${active}" data-series="${escapeHtml(s)}" onclick="filterSeries(this.dataset.series)">${escapeHtml(s)}</div>`;
+        html += `<button type="button" class="chip ${active}" data-action="filterSeries" data-arg="${escapeHtml(s)}">${escapeHtml(s)}</button>`;
       });
       container.innerHTML = html;
     }
@@ -576,11 +574,9 @@
       row.innerHTML = inProgress.map(b => {
         const isAudio = (b.formats || []).some(f => audioExts.includes((f.format || '').toLowerCase()));
         const pct = Math.min(100, Math.max(0, Math.round(b.progress_percent || 0)));
-        const safeIdAttr = escapeHtml(b.id || '');
-        const safeReadUrl = `/read/${encodeURIComponent(b.id || '')}${authQs}`;
         const action = isAudio
-          ? `data-book-id="${safeIdAttr}" onclick="openAudioModal(this.dataset.bookId)" style="cursor:pointer;"`
-          : `data-read-url="${escapeHtml(safeReadUrl)}" onclick="window.location.href=this.dataset.readUrl" style="cursor:pointer;"`;
+          ? `data-action="openAudioModal" data-arg="${escapeHtml(b.id)}" role="button" tabindex="0" style="cursor:pointer;"`
+          : `data-action="openReader" data-arg="${escapeHtml(b.id)}" role="link" tabindex="0" style="cursor:pointer;"`;
         return `
           <div class="book-card" ${action} style="min-width:210px;max-width:210px;padding:10px;gap:6px;">
             <div class="book-title" style="margin:0;">${escapeHtml(b.title)}</div>
@@ -633,9 +629,8 @@
       }
 
       container.innerHTML = filtered.map(b => {
-        const safeIdUrl = encodeURIComponent(b.id || '');
         const coverHtml = b.has_cover
-          ? `<img class="cover-img" src="/opds/covers/${safeIdUrl}${authQs}" alt="${escapeHtml(b.title)}" loading="lazy">`
+          ? `<img class="cover-img" src="/opds/covers/${urlPart(b.id)}" alt="${escapeHtml(b.title)}" loading="lazy">`
           : `<div class="cover-placeholder">📖</div>`;
 
         let seriesBadge = '';
@@ -647,10 +642,9 @@
         const audioExts = ['mp3', 'm4b', 'm4a', 'ogg', 'flac', 'opus'];
         const hasAudio = (b.formats || []).some(f => audioExts.includes((f.format || '').toLowerCase()));
         const primaryFormat = (b.formats && b.formats[0]) ? b.formats[0].format.toLowerCase() : 'epub';
-        const safeFmtUrl = encodeURIComponent(primaryFormat);
         const actionBtn = hasAudio
-          ? `<button type="button" class="btn btn-read" data-book-id="${escapeHtml(b.id)}" onclick="openAudioModal(this.dataset.bookId)">🎧 Écouter</button>`
-          : `<a class="btn btn-read" href="/read/${safeIdUrl}${authQs}">${escapeHtml(t('web.read_btn'))}</a>`;
+          ? `<button type="button" class="btn btn-read" data-action="openAudioModal" data-arg="${escapeHtml(b.id)}">🎧 Écouter</button>`
+          : `<a class="btn btn-read" href="/read/${urlPart(b.id)}">${escapeHtml(t('web.read_btn'))}</a>`;
 
         return `
           <div class="book-card">
@@ -663,14 +657,52 @@
               <div class="book-author" title="${escapeHtml(b.author)}">${escapeHtml(b.author)}</div>
               <div class="book-actions">
                 ${actionBtn}
-                <a class="btn btn-download" href="/opds/download/${safeIdUrl}/${safeFmtUrl}${authQs}" title="${escapeHtml(t('web.download_title', { format: primaryFormat.toUpperCase() }))}">⬇️</a>
-                <button type="button" class="btn btn-download" title="${escapeHtml(t('web.edit_btn'))}" data-book-id="${escapeHtml(b.id)}" onclick="openEditModal(this.dataset.bookId)">✏️</button>
+                <a class="btn btn-download" href="/opds/download/${urlPart(b.id)}/${urlPart(primaryFormat)}" title="${escapeHtml(t('web.download_title', { format: primaryFormat.toUpperCase() }))}">⬇️</a>
+                <button type="button" class="btn btn-download" title="${escapeHtml(t('web.edit_btn'))}" data-action="openEditModal" data-arg="${escapeHtml(b.id)}">✏️</button>
               </div>
             </div>
           </div>
         `;
       }).join('');
     }
+
+    // Encodes a value for use inside a URL path segment (then safe to place in an HTML attribute).
+    function urlPart(str) {
+      return encodeURIComponent(String(str || ''));
+    }
+
+    // Event delegation: no inline handlers (blocked by the CSP) and no JavaScript built from data.
+    const ACTIONS = {
+      switchProfile: () => switchProfile(),
+      triggerWebSync: () => triggerWebSync(),
+      pickUpload: () => document.getElementById('upload-input').click(),
+      setStatusFilter: (el) => setStatusFilter(el.dataset.arg, el),
+      backdropClose: (el, ev) => {
+        if (ev.target !== el) return;
+        if (el.dataset.arg === 'audio') closeAudioModal(); else closeEditModal();
+      },
+      closeAudioModal: () => closeAudioModal(),
+      setAudioRate: (el) => setAudioRate(parseFloat(el.dataset.arg)),
+      closeEditModal: () => closeEditModal(),
+      saveBookMetadata: () => saveBookMetadata(),
+      filterSeries: (el) => filterSeries(el.dataset.arg === undefined ? null : el.dataset.arg),
+      openAudioModal: (el) => openAudioModal(el.dataset.arg),
+      openReader: (el) => { window.location.href = '/read/' + urlPart(el.dataset.arg); },
+      openEditModal: (el) => openEditModal(el.dataset.arg),
+    };
+    function dispatchAction(ev) {
+      const el = ev.target.closest('[data-action]');
+      if (!el) return;
+      const fn = ACTIONS[el.dataset.action];
+      if (fn) fn(el, ev);
+    }
+    document.addEventListener('click', dispatchAction);
+    document.addEventListener('keydown', (ev) => {
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[data-action][tabindex]')) {
+        ev.preventDefault();
+        dispatchAction(ev);
+      }
+    });
 
     function escapeHtml(str) {
       if (!str) return '';
@@ -694,7 +726,6 @@
         try {
           const res = await fetch(`/api/books/upload?filename=${encodeURIComponent(file.name)}`, {
             method: 'POST',
-            headers: authHeaders(),
             body: file
           });
           if (!res.ok) {
@@ -721,7 +752,7 @@
       document.getElementById('audio-title').textContent = `🎧 ${b.title || ''}`;
       document.getElementById('audio-author').textContent = b.author || '';
       const player = document.getElementById('audio-player');
-      player.src = `/api/books/${encodeURIComponent(bookId)}/audio${authQs}`;
+      player.src = `/api/books/${encodeURIComponent(bookId)}/audio`;
       player.onloadedmetadata = () => {
         if (b.progress_percent > 0 && player.duration > 0) {
           player.currentTime = (b.progress_percent / 100.0) * player.duration;
@@ -750,7 +781,7 @@
       const pct = Math.min(1.0, Math.max(0.0, player.currentTime / player.duration));
       await fetch(`/api/books/${encodeURIComponent(activeAudioBookId)}/progress`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chapter_index: 0, percentage: pct })
       }).catch(() => {});
     }
@@ -797,7 +828,7 @@
       };
       const res = await fetch(`/api/books/${encodeURIComponent(id)}/metadata`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       if (res.ok) {

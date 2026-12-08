@@ -186,6 +186,8 @@ impl DeviceSyncPlugin for GenericSyncPlugin {
                     || name.starts_with("com.apple.")
                     || name.eq_ignore_ascii_case("KOBOeReader")
                     || name.eq_ignore_ascii_case("Kindle")
+                    || p.join(".kobo").exists()
+                    || p.join("documents/My Clippings.txt").exists()
                 {
                     continue;
                 }

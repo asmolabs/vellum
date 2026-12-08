@@ -48,17 +48,16 @@ pub fn ReadingStatsModal(
             onclick: move |_| on_close.call(()),
 
             div {
-                class: "drawer-panel",
-                style: "width: 860px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;",
+                class: "drawer-panel stack w-860 max-w-95vw max-h-92vh",
                 onclick: move |evt| evt.stop_propagation(),
 
                 // Header
-                div { class: "drawer-header", style: "border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 14px;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
-                        span { style: "font-size: 26px;", "📊" }
+                div { class: "drawer-header border-b-line pb-12 mb-14",
+                    div { class: "row gap-10",
+                        span { class: "fs-3xl-plus", "📊" }
                         div {
-                            h3 { style: "font-size: 17px; font-weight: 700; margin: 0;", {translate(locale, "stats.title")} }
-                            p { style: "font-size: 12px; color: var(--text-secondary); margin: 0;", {translate(locale, "stats.subtitle")} }
+                            h3 { class: "fs-lg-plus font-bold m-0", {translate(locale, "stats.title")} }
+                            p { class: "fs-sm text-secondary m-0", {translate(locale, "stats.subtitle")} }
                         }
                     }
                     button {
@@ -69,54 +68,54 @@ pub fn ReadingStatsModal(
                 }
 
                 // Scrollable Content
-                div { style: "flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-right: 4px;",
+                div { class: "stack flex-1 overflow-y-auto gap-16 pr-4",
                     // Key Metrics Grid
-                    div { style: "display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;",
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; text-align: center;",
-                            div { style: "font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;", {translate(locale, "stats.total_books")} }
-                            div { style: "font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 4px;", "{stats.total_books}" }
+                    div { class: "grid cols-5 gap-10",
+                        div { class: "stat-tile",
+                            div { class: "fs-xs font-bold text-secondary uppercase", {translate(locale, "stats.total_books")} }
+                            div { class: "fs-3xl font-extrabold text-primary mt-4", "{stats.total_books}" }
                         }
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; text-align: center;",
-                            div { style: "font-size: 11px; font-weight: 700; color: #38bdf8; text-transform: uppercase;", {translate(locale, "stats.est_time")} }
-                            div { style: "font-size: 24px; font-weight: 800; color: #38bdf8; margin-top: 4px;", "{stats.total_reading_hours} h" }
+                        div { class: "stat-tile",
+                            div { class: "fs-xs font-bold text-sky-fg uppercase", {translate(locale, "stats.est_time")} }
+                            div { class: "fs-3xl font-extrabold text-sky-fg mt-4", "{stats.total_reading_hours} h" }
                         }
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; text-align: center;",
-                            div { style: "font-size: 11px; font-weight: 700; color: #f59e0b; text-transform: uppercase;", {translate(locale, "stats.reading")} }
-                            div { style: "font-size: 24px; font-weight: 800; color: #f59e0b; margin-top: 4px;", "{stats.in_progress_books}" }
+                        div { class: "stat-tile",
+                            div { class: "fs-xs font-bold text-warning uppercase", {translate(locale, "stats.reading")} }
+                            div { class: "fs-3xl font-extrabold text-warning mt-4", "{stats.in_progress_books}" }
                         }
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; text-align: center;",
-                            div { style: "font-size: 11px; font-weight: 700; color: #34d399; text-transform: uppercase;", {translate(locale, "stats.finished")} }
-                            div { style: "font-size: 24px; font-weight: 800; color: #34d399; margin-top: 4px;", "{stats.finished_books} ({completion_pct}%)" }
+                        div { class: "stat-tile",
+                            div { class: "fs-xs font-bold text-success-fg uppercase", {translate(locale, "stats.finished")} }
+                            div { class: "fs-3xl font-extrabold text-success-fg mt-4", "{stats.finished_books} ({completion_pct}%)" }
                         }
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; text-align: center;",
-                            div { style: "font-size: 11px; font-weight: 700; color: #c084fc; text-transform: uppercase;", {translate(locale, "stats.favorites")} }
-                            div { style: "font-size: 24px; font-weight: 800; color: #c084fc; margin-top: 4px;", "{stats.favorite_books}" }
+                        div { class: "stat-tile",
+                            div { class: "fs-xs font-bold text-purple-fg uppercase", {translate(locale, "stats.favorites")} }
+                            div { class: "fs-3xl font-extrabold text-purple-fg mt-4", "{stats.favorite_books}" }
                         }
                     }
 
                     // Annual Activity Heatmap (GitHub Style)
-                    div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px;",
-                        div { style: "display: flex; justify-content: space-between; align-items: center;",
-                            div { style: "font-size: 13px; font-weight: 700; color: var(--text-primary);", {translate(locale, "stats.heatmap_title")} }
-                            div { style: "font-size: 11px; color: var(--text-secondary);", {translate(locale, "stats.heatmap_hint")} }
+                    div { class: "stack bg-card border-line rounded-card gap-10 p-16",
+                        div { class: "row justify-between",
+                            div { class: "fs-md font-bold text-primary", {translate(locale, "stats.heatmap_title")} }
+                            div { class: "fs-xs text-secondary", {translate(locale, "stats.heatmap_hint")} }
                         }
 
                         // Grid of weeks
                         div {
-                            style: "display: flex; gap: 3px; overflow-x: auto; padding-bottom: 6px; align-items: flex-start;",
+                            class: "flex gap-3 overflow-x-auto items-start pb-6",
                             for week in weeks.iter() {
                                 div {
-                                    style: "display: flex; flex-direction: column; gap: 3px;",
+                                    class: "stack gap-3",
                                     for (day_str, count, _) in week.iter() {
                                         {
-                                            let (bg_color, border_color) = if *count == 0 {
-                                                ("rgba(255, 255, 255, 0.04)", "transparent")
+                                            let heat_class = if *count == 0 {
+                                                "heat-0"
                                             } else if *count == 1 {
-                                                ("rgba(34, 197, 94, 0.35)", "rgba(34, 197, 94, 0.5)")
+                                                "heat-1"
                                             } else if *count == 2 {
-                                                ("rgba(34, 197, 94, 0.65)", "rgba(34, 197, 94, 0.8)")
+                                                "heat-2"
                                             } else {
-                                                ("#22c55e", "#4ade80")
+                                                "heat-3"
                                             };
                                             let count_str = count.to_string();
                                             let tip = if *count == 0 {
@@ -127,7 +126,7 @@ pub fn ReadingStatsModal(
 
                                             rsx! {
                                                 div {
-                                                    style: "width: 11px; height: 11px; border-radius: 2px; background: {bg_color}; border: 1px solid {border_color}; cursor: pointer;",
+                                                    class: "w-11 h-11 rounded-xs pointer {heat_class}",
                                                     title: "{tip}",
                                                 }
                                             }
@@ -138,30 +137,30 @@ pub fn ReadingStatsModal(
                         }
 
                         // Heatmap Legend
-                        div { style: "display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary);",
+                        div { class: "row justify-end gap-6 fs-xs text-secondary",
                             span { {translate(locale, "stats.less")} }
-                            div { style: "width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.04);" }
-                            div { style: "width: 10px; height: 10px; border-radius: 2px; background: rgba(34, 197, 94, 0.35);" }
-                            div { style: "width: 10px; height: 10px; border-radius: 2px; background: rgba(34, 197, 94, 0.65);" }
-                            div { style: "width: 10px; height: 10px; border-radius: 2px; background: #22c55e;" }
+                            div { class: "w-10 h-10 rounded-xs bg-white-4" }
+                            div { class: "w-10 h-10 rounded-xs bg-green-35" }
+                            div { class: "w-10 h-10 rounded-xs bg-green-65" }
+                            div { class: "w-10 h-10 rounded-xs bg-success-alt" }
                             span { {translate(locale, "stats.more")} }
                         }
                     }
 
                     // Lower Section: Top Genres / Tags + Recently Read
-                    div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 14px;",
+                    div { class: "grid cols-2 gap-14",
                         // Top Genres / Tags
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px;",
-                            div { style: "font-size: 13px; font-weight: 700; color: var(--text-primary);", {translate(locale, "stats.genres_title")} }
+                        div { class: "panel-card",
+                            div { class: "fs-md font-bold text-primary", {translate(locale, "stats.genres_title")} }
                             if stats.tag_distribution.is_empty() {
-                                div { style: "font-size: 12px; color: var(--text-secondary); font-style: italic; padding: 20px 0; text-align: center;", {translate(locale, "stats.no_tags")} }
+                                div { class: "empty-note", {translate(locale, "stats.no_tags")} }
                             } else {
                                 {
                                     let total_tagged: usize = stats.tag_distribution.values().sum();
                                     let mut sorted_tags: Vec<(&String, &usize)> = stats.tag_distribution.iter().collect();
                                     sorted_tags.sort_by(|a, b| b.1.cmp(a.1));
                                     rsx! {
-                                        div { style: "display: flex; flex-direction: column; gap: 8px;",
+                                        div { class: "stack gap-8",
                                             for (tag, count) in sorted_tags.iter().take(6) {
                                                 {
                                                     let pct = if total_tagged > 0 {
@@ -172,13 +171,13 @@ pub fn ReadingStatsModal(
                                                     let count_str = count.to_string();
                                                     let books_label = translate_fmt(locale, "status.books_count", &[("count", &count_str)]);
                                                     rsx! {
-                                                        div { style: "display: flex; flex-direction: column; gap: 3px;",
-                                                            div { style: "display: flex; justify-content: space-between; font-size: 12px;",
-                                                                span { style: "font-weight: 600; color: var(--text-primary);", "{tag}" }
-                                                                span { style: "color: var(--text-secondary);", "{books_label} ({pct}%)" }
+                                                        div { class: "stack gap-3",
+                                                            div { class: "flex justify-between fs-sm",
+                                                                span { class: "font-semibold text-primary", "{tag}" }
+                                                                span { class: "text-secondary", "{books_label} ({pct}%)" }
                                                             }
-                                                            div { style: "width: 100%; height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden;",
-                                                                div { style: "height: 100%; width: {pct}%; background: #6366f1; border-radius: 3px;" }
+                                                            div { class: "w-full h-6 bg-white-8 rounded-sm overflow-hidden",
+                                                                div { class: "h-full bg-indigo rounded-sm", style: "width: {pct}%;" }
                                                             }
                                                         }
                                                     }
@@ -191,12 +190,12 @@ pub fn ReadingStatsModal(
                         }
 
                         // Recently Read Books
-                        div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px;",
-                            div { style: "font-size: 13px; font-weight: 700; color: var(--text-primary);", {translate(locale, "stats.recent_title")} }
+                        div { class: "panel-card",
+                            div { class: "fs-md font-bold text-primary", {translate(locale, "stats.recent_title")} }
                             if stats.recently_read.is_empty() {
-                                div { style: "font-size: 12px; color: var(--text-secondary); font-style: italic; padding: 20px 0; text-align: center;", {translate(locale, "stats.no_recent")} }
+                                div { class: "empty-note", {translate(locale, "stats.no_recent")} }
                             } else {
-                                div { style: "display: flex; flex-direction: column; gap: 8px;",
+                                div { class: "stack gap-8",
                                     for b in stats.recently_read.iter() {
                                         {
                                             let book_c = b.clone();
@@ -205,14 +204,13 @@ pub fn ReadingStatsModal(
                                             let subtitle = translate_fmt(locale, "stats.read_pct", &[("author", &b.author), ("pct", &prog)]);
                                             rsx! {
                                                 div {
-                                                    style: "display: flex; justify-content: space-between; align-items: center; background: var(--bg-primary); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color);",
-                                                    div { style: "flex: 1; min-width: 0; padding-right: 8px;",
-                                                        div { style: "font-size: 12px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{b.title}" }
-                                                        div { style: "font-size: 11px; color: var(--text-secondary);", "{subtitle}" }
+                                                    class: "row justify-between bg-base rounded-md border-line py-8 px-10",
+                                                    div { class: "flex-1 min-w-0 pr-8",
+                                                        div { class: "fs-sm font-bold text-primary overflow-hidden text-ellipsis nowrap", "{b.title}" }
+                                                        div { class: "fs-xs text-secondary", "{subtitle}" }
                                                     }
                                                     button {
-                                                        class: "btn btn-secondary",
-                                                        style: "font-size: 11px; padding: 3px 8px; white-space: nowrap;",
+                                                        class: "btn btn-secondary fs-xs nowrap py-3 px-8",
                                                         onclick: move |_| on_r.call(book_c.clone()),
                                                         {translate(locale, "stats.continue")}
                                                     }
@@ -226,26 +224,26 @@ pub fn ReadingStatsModal(
                     }
 
                     // Achievements / Succès de lecture (BookOrbit style)
-                    div { style: "background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px;",
-                        div { style: "font-size: 13px; font-weight: 700; color: var(--text-primary);", "🏆 Succès de lecture" }
-                        div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px;",
+                    div { class: "panel-card",
+                        div { class: "fs-md font-bold text-primary", {translate(locale, "stats.achievements_title")} }
+                        div { class: "grid cols-fill-170 gap-8",
                             for (emoji, title, desc, unlocked) in [
-                                ("📖", "Premier pas", "1er livre terminé", stats.finished_books >= 1),
-                                ("🔥", "Lecteur assidu", "5+ livres terminés", stats.finished_books >= 5),
-                                ("📚", "Bibliophile", "10+ livres dans la biblio", stats.total_books >= 10),
-                                ("⏱️", "Marathon", "10h+ de lecture estimée", stats.total_reading_hours >= 10.0),
-                                ("🌟", "Collectionneur", "25+ livres catalogués", stats.total_books >= 25),
-                            ] {
+                                ("📖", "stats.ach_first_step", "stats.ach_first_step_desc", stats.finished_books >= 1),
+                                ("🔥", "stats.ach_avid", "stats.ach_avid_desc", stats.finished_books >= 5),
+                                ("📚", "stats.ach_bibliophile", "stats.ach_bibliophile_desc", stats.total_books >= 10),
+                                ("⏱️", "stats.ach_marathon", "stats.ach_marathon_desc", stats.total_reading_hours >= 10.0),
+                                ("🌟", "stats.ach_collector", "stats.ach_collector_desc", stats.total_books >= 25),
+                            ].map(|(e, t, d, u)| (e, translate(locale, t), translate(locale, d), u)) {
                                 div {
-                                    style: if unlocked {
-                                        "padding: 10px; border-radius: 8px; background: rgba(99, 102, 241, 0.14); border: 1px solid rgba(99, 102, 241, 0.4); display: flex; align-items: center; gap: 8px;"
+                                    class: if unlocked {
+                                        "row rounded-lg bg-indigo-14 border-indigo-40 gap-8 p-10"
                                     } else {
-                                        "padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); opacity: 0.45; display: flex; align-items: center; gap: 8px;"
+                                        "row rounded-lg bg-white-2 border-line opacity-45 gap-8 p-10"
                                     },
-                                    span { style: "font-size: 20px;", "{emoji}" }
+                                    span { class: "fs-2xl", "{emoji}" }
                                     div {
-                                        div { style: "font-size: 12px; font-weight: 700; color: var(--text-primary);", "{title}" }
-                                        div { style: "font-size: 10.5px; color: var(--text-muted);", "{desc}" }
+                                        div { class: "fs-sm font-bold text-primary", "{title}" }
+                                        div { class: "fs-2xs-plus muted", "{desc}" }
                                     }
                                 }
                             }

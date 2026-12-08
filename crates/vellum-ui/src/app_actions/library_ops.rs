@@ -9,7 +9,7 @@ use vellum_domain::Book;
 
 use crate::components::bulk_edit_modal::BulkEditRequest;
 use crate::components::detail_drawer::SaveMetadataRequest;
-use crate::components::{KanbanTargetStatus, TranslationRequest};
+use crate::components::{ConfirmRequest, KanbanTargetStatus, TranslationRequest};
 use crate::cover_cache;
 use crate::state::ReaderSession;
 
@@ -60,15 +60,45 @@ pub(super) fn build_library_handlers(
                 let bs_cloned = bs.clone();
                 let mut pending_dups = ctx.pending_duplicate_imports;
                 spawn(async move {
+                    // Progress n/N streamed from the blocking import thread to the toast
+                    let total = paths.len();
+                    let (progress_tx, mut progress_rx) =
+                        tokio::sync::mpsc::unbounded_channel::<usize>();
+                    let mut toast = ctx.toast_msg;
+                    if total > 1 {
+                        spawn(async move {
+                            while let Some(done) = progress_rx.recv().await {
+                                toast.set(Some((
+                                    translate_fmt(
+                                        locale,
+                                        "actions.import_progress",
+                                        &[
+                                            ("done", &done.to_string()),
+                                            ("total", &total.to_string()),
+                                        ],
+                                    ),
+                                    true,
+                                )));
+                            }
+                        });
+                    }
                     let res = tokio::task::spawn_blocking(move || {
-                        super::import_paths_with_duplicate_check(&bs_cloned, paths)
+                        super::import_paths_with_duplicate_check(
+                            &bs_cloned,
+                            paths,
+                            Some(&progress_tx),
+                        )
                     })
                     .await;
 
                     match res {
-                        Ok((ok_count, err_count, last_title, last_err, dups)) => {
+                        Ok((ok_count, err_count, last_title, last_err, dups, suggestion)) => {
                             if ok_count > 0 {
                                 on_refresh.call(());
+                            }
+                            if let Some(s) = suggestion {
+                                let mut pending = ctx.pending_series_suggestion;
+                                pending.set(Some(s));
                             }
                             if !dups.is_empty() {
                                 let mut cur = pending_dups.read().clone();
@@ -141,10 +171,10 @@ pub(super) fn build_library_handlers(
             let locale = *locale_sig.read();
             let mut calibre_sig = calibre_path_sig;
             spawn(async move {
-                let target_path = crate::platform::pick_calibre_path_async(translate(
-                    locale,
-                    "actions.import_calibre_folder",
-                ))
+                let target_path = crate::platform::pick_calibre_path_async(
+                    translate(locale, "actions.import_calibre_folder"),
+                    translate(locale, "actions.import_calibre_filter"),
+                )
                 .await;
 
                 if let Some(path) = target_path {
@@ -205,11 +235,12 @@ pub(super) fn build_library_handlers(
         }
     });
 
-    let on_delete = EventHandler::new({
+    // Destructive: ask for confirmation (and whether to delete the files) before deleting
+    let delete_confirmed = EventHandler::new({
         let bs = ctx.book_service.clone();
-        move |id: String| {
+        move |(id, delete_files): (String, bool)| {
             let locale = *ctx.ui_locale.read();
-            match bs.delete_book(&id, true) {
+            match bs.delete_book(&id, delete_files) {
                 Ok(()) => {
                     cover_cache::invalidate_book_cover(&id);
                     ctx.selected_book.set(None);
@@ -222,10 +253,31 @@ pub(super) fn build_library_handlers(
                 }
                 Err(e) => show_toast(
                     ctx.toast_msg,
-                    translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                    vellum_core::localized_error(locale, &e),
                     false,
                 ),
             }
+        }
+    });
+    let on_delete = EventHandler::new({
+        let bs = ctx.book_service.clone();
+        move |id: String| {
+            let locale = *ctx.ui_locale.read();
+            let title = bs
+                .get_book_by_id(&id)
+                .ok()
+                .flatten()
+                .map(|b| b.title)
+                .unwrap_or_default();
+            ctx.pending_confirm.set(Some(ConfirmRequest {
+                title: translate(locale, "confirm.delete_book_title").to_string(),
+                message: translate_fmt(locale, "confirm.delete_book_message", &[("title", &title)]),
+                confirm_label: translate(locale, "confirm.delete_action").to_string(),
+                offer_delete_files: true,
+                on_confirm: EventHandler::new(move |delete_files: bool| {
+                    delete_confirmed.call((id.clone(), delete_files))
+                }),
+            }));
         }
     });
 
@@ -275,65 +327,91 @@ pub(super) fn build_library_handlers(
         }
     });
 
-    let on_bulk_delete = EventHandler::new({
+    let bulk_delete_confirmed = EventHandler::new({
         let bs = ctx.book_service.clone();
-        move |()| {
+        move |delete_files: bool| {
             let locale = *ctx.ui_locale.read();
             let set = ctx.selected_ids.read().clone();
             let ids: Vec<String> = set.into_iter().collect();
             if !ids.is_empty() {
-                let count = ids.len().to_string();
-                let _ = bs.bulk_delete_books(&ids, true);
+                let report = match bs.bulk_delete_books(&ids, delete_files) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        show_toast(
+                            ctx.toast_msg,
+                            vellum_core::localized_error(locale, &e),
+                            false,
+                        );
+                        return;
+                    }
+                };
                 for id in &ids {
                     cover_cache::invalidate_book_cover(id);
                 }
                 ctx.selected_ids.set(HashSet::new());
                 ctx.selected_book.set(None);
                 on_refresh.call(());
-                show_toast(
-                    ctx.toast_msg,
-                    translate_fmt(locale, "actions.bulk_deleted", &[("count", &count)]),
-                    true,
-                );
+                let count = report.deleted.to_string();
+                if report.failed.is_empty() {
+                    show_toast(
+                        ctx.toast_msg,
+                        translate_fmt(locale, "actions.bulk_deleted", &[("count", &count)]),
+                        true,
+                    );
+                } else {
+                    let failed = report.failed.len().to_string();
+                    show_toast(
+                        ctx.toast_msg,
+                        translate_fmt(
+                            locale,
+                            "actions.bulk_deleted_partial",
+                            &[("count", &count), ("failed", &failed)],
+                        ),
+                        false,
+                    );
+                }
             }
         }
+    });
+    let on_bulk_delete = EventHandler::new(move |()| {
+        let locale = *ctx.ui_locale.read();
+        let count = ctx.selected_ids.read().len();
+        if count == 0 {
+            return;
+        }
+        let count_str = count.to_string();
+        ctx.pending_confirm.set(Some(ConfirmRequest {
+            title: translate_fmt(
+                locale,
+                "confirm.bulk_delete_title",
+                &[("count", &count_str)],
+            ),
+            message: translate(locale, "confirm.bulk_delete_message").to_string(),
+            confirm_label: translate(locale, "confirm.delete_action").to_string(),
+            offer_delete_files: true,
+            on_confirm: bulk_delete_confirmed,
+        }));
     });
 
     let on_change_book_status = EventHandler::new({
         let bs = ctx.book_service.clone();
         move |(book_id, target_status): (String, KanbanTargetStatus)| {
             let locale = *ctx.ui_locale.read();
-            if let Ok(Some(mut b)) = bs.book_repo().find_by_id(&book_id) {
-                match target_status {
-                    KanbanTargetStatus::ToRead => {
-                        b.progress_percent = 0.0;
-                        b.current_chapter_index = 0;
-                        b.is_finished = false;
-                    }
-                    KanbanTargetStatus::Reading => {
-                        if b.progress_percent == 0.0 {
-                            b.progress_percent = 5.0;
-                        }
-                        b.is_finished = false;
-                        b.last_read_at = Some(chrono::Utc::now().to_rfc3339());
-                    }
-                    KanbanTargetStatus::Finished => {
-                        b.progress_percent = 100.0;
-                        b.is_finished = true;
-                        b.last_read_at = Some(chrono::Utc::now().to_rfc3339());
-                    }
-                    KanbanTargetStatus::Favorite => {
-                        b.rating = Some(5);
-                        let fav_name = translate(locale, "actions.favorite_tag");
-                        let fav_tag = vellum_domain::Tag::new(fav_name);
-                        let _ = bs.tag_repo().save(&fav_tag);
-                        if !b.tags.iter().any(|t| t.name == fav_name) {
-                            b.add_tag(fav_tag);
-                        }
-                    }
-                }
-                let _ = bs.update_book(&b);
-                on_refresh.call(());
+            let status = match target_status {
+                KanbanTargetStatus::ToRead => vellum_core::ReadingStatus::ToRead,
+                KanbanTargetStatus::Reading => vellum_core::ReadingStatus::Reading,
+                KanbanTargetStatus::Finished => vellum_core::ReadingStatus::Finished,
+                KanbanTargetStatus::Favorite => vellum_core::ReadingStatus::Favorite {
+                    tag_name: translate(locale, "actions.favorite_tag").to_string(),
+                },
+            };
+            match bs.set_reading_status(&book_id, status) {
+                Ok(_) => on_refresh.call(()),
+                Err(e) => show_toast(
+                    ctx.toast_msg,
+                    vellum_core::localized_error(locale, &e),
+                    false,
+                ),
             }
         }
     });
@@ -368,7 +446,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Conversion error to {target_fmt}: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -423,7 +501,7 @@ pub(super) fn build_library_handlers(
                     tracing::error!("Metadata update error: {e}");
                     show_toast(
                         ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                        vellum_core::localized_error(locale, &e),
                         false,
                     );
                 }
@@ -458,7 +536,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Metadata enrich error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -502,7 +580,7 @@ pub(super) fn build_library_handlers(
                     tracing::error!("Cover update error: {e}");
                     show_toast(
                         ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                        vellum_core::localized_error(locale, &e),
                         false,
                     );
                 }
@@ -550,7 +628,7 @@ pub(super) fn build_library_handlers(
                         tracing::error!("Translation error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }
@@ -608,7 +686,7 @@ pub(super) fn build_library_handlers(
                             tracing::error!("File export error: {e}");
                             show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             );
                         }
@@ -651,7 +729,7 @@ pub(super) fn build_library_handlers(
             move |()| {
                 let locale = *ctx.ui_locale.read();
                 if let Some(folder) =
-                    crate::platform::pick_folder("Importer un dossier (Audio / Comics / Livres)")
+                    crate::platform::pick_folder(translate(locale, "actions.import_folder_title"))
                 {
                     let bs_c = bs.clone();
                     spawn(async move {
@@ -662,16 +740,17 @@ pub(super) fn build_library_handlers(
                                 on_refresh.call(());
                                 show_toast(
                                     ctx.toast_msg,
-                                    format!(
-                                        "{} élément(s) importé(s) depuis le dossier.",
-                                        imported.len()
+                                    translate_fmt(
+                                        locale,
+                                        "actions.import_folder_ok",
+                                        &[("count", &imported.len().to_string())],
                                     ),
                                     true,
                                 );
                             }
                             Ok(Err(e)) => show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             ),
                             Err(e) => show_toast(
@@ -694,9 +773,9 @@ pub(super) fn build_library_handlers(
             move |b_id: String| {
                 let locale = *ctx.ui_locale.read();
                 let picked = crate::platform::pick_file(
-                    "Ajouter un format au livre",
+                    translate(locale, "actions.attach_format_title"),
                     &[(
-                        "Livres, Audio & Comics",
+                        translate(locale, "actions.attach_format_filter"),
                         &[
                             "epub", "pdf", "cbz", "cbr", "cb7", "mobi", "azw3", "m4b", "mp3",
                             "m4a", "flac", "opus", "ogg",
@@ -716,13 +795,13 @@ pub(super) fn build_library_handlers(
                                 on_refresh.call(());
                                 show_toast(
                                     ctx.toast_msg,
-                                    "Format ajouté au livre.".to_string(),
+                                    translate(locale, "actions.attach_format_ok").to_string(),
                                     true,
                                 );
                             }
                             Ok(Err(e)) => show_toast(
                                 ctx.toast_msg,
-                                translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                                vellum_core::localized_error(locale, &e),
                                 false,
                             ),
                             Err(e) => show_toast(
@@ -772,7 +851,11 @@ pub(super) fn build_library_handlers(
                         match res {
                             Ok(ok) => show_toast(
                                 ctx.toast_msg,
-                                format!("{ok}/{count} fichier(s) téléchargé(s) dans le dossier."),
+                                translate_fmt(
+                                    locale,
+                                    "actions.bulk_export_ok",
+                                    &[("ok", &ok.to_string()), ("count", &count.to_string())],
+                                ),
                                 ok > 0,
                             ),
                             Err(e) => show_toast(
@@ -815,13 +898,13 @@ pub(super) fn build_library_handlers(
                             on_refresh.call(());
                             show_toast(
                                 ctx.toast_msg,
-                                "Livres fusionnés en une seule fiche.".to_string(),
+                                translate(locale, "actions.bulk_merge_ok").to_string(),
                                 true,
                             );
                         }
                         Ok(Err(e)) => show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         ),
                         Err(e) => show_toast(
@@ -840,14 +923,20 @@ pub(super) fn build_library_handlers(
         on_rate_book: EventHandler::new({
             let bs = ctx.book_service.clone();
             let mut sel_book = ctx.selected_book;
-            move |(b_id, rating): (String, Option<i32>)| {
-                if let Ok(Some(mut book)) = bs.book_repo().find_by_id(&b_id) {
-                    book.rating = rating;
-                    if let Ok(saved) = bs.book_repo().save(&book) {
-                        sel_book.set(Some(saved));
-                        on_refresh.call(());
-                    }
+            move |(b_id, rating): (String, Option<i32>)| match bs.set_rating(&b_id, rating) {
+                Ok(saved) => {
+                    sel_book.set(Some(saved));
+                    on_refresh.call(());
                 }
+                Err(e) => show_toast(
+                    ctx.toast_msg,
+                    translate_fmt(
+                        *ctx.ui_locale.read(),
+                        "common.error",
+                        &[("error", &e.to_string())],
+                    ),
+                    false,
+                ),
             }
         }),
     }

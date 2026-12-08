@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use regex::Regex;
@@ -10,6 +9,7 @@ use vellum_domain::{EpubTocEntry, VellumResult};
 use zip::ZipArchive;
 
 use super::{escape_xml, normalize_zip_path, strip_html_tags, EpubEditor};
+use vellum_domain::io::ReadLimitExt;
 
 impl EpubEditor {
     pub(super) fn parse_ncx_navmap(doc: &Document, ncx_dir: &str) -> Vec<EpubTocEntry> {
@@ -162,7 +162,7 @@ impl EpubEditor {
 
                     if let Ok(mut f) = zip.by_name(path) {
                         let mut html = String::new();
-                        if f.read_to_string(&mut html).is_ok() {
+                        if f.read_to_string_limited(&mut html).is_ok() {
                             static HEADING_RE: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
                                     Regex::new(r"(?is)<h[1-2][^>]*>(.*?)</h[1-2]>")

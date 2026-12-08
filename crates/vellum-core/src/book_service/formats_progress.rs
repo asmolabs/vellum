@@ -9,12 +9,77 @@ use vellum_domain::{Book, BookFormat, ReadingStats, VellumError, VellumResult};
 
 use super::BookService;
 
+/// Reading status chosen by the user (e.g. by dragging a card on the Kanban board).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadingStatus {
+    ToRead,
+    Reading,
+    Finished,
+    /// Rated 5 stars and tagged with `tag_name` (localized by the caller).
+    Favorite {
+        tag_name: String,
+    },
+}
+
 impl BookService {
+    /// Applies a reading status: resets or advances progress, or marks the book as favorite.
+    pub fn set_reading_status(&self, book_id: &str, status: ReadingStatus) -> VellumResult<Book> {
+        let mut book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
+        let now = Some(Utc::now().to_rfc3339());
+        match status {
+            ReadingStatus::ToRead => {
+                book.progress_percent = 0.0;
+                book.current_chapter_index = 0;
+                book.is_finished = false;
+            }
+            ReadingStatus::Reading => {
+                // A book moved to "reading" without progress gets a small visible start
+                if book.progress_percent == 0.0 {
+                    book.progress_percent = 5.0;
+                }
+                book.is_finished = false;
+                book.last_read_at = now;
+            }
+            ReadingStatus::Finished => {
+                book.progress_percent = 100.0;
+                book.is_finished = true;
+                book.last_read_at = now;
+            }
+            ReadingStatus::Favorite { tag_name } => {
+                book.rating = Some(5);
+                let tag = vellum_domain::Tag::new(&tag_name);
+                self.tag_repo.save(&tag)?;
+                if !book.tags.iter().any(|t| t.name == tag_name) {
+                    book.add_tag(tag);
+                }
+            }
+        }
+        self.update_book(&book)
+    }
+
+    /// Sets (or clears) the 0–5 star rating, recording a sync event like any other edit.
+    pub fn set_rating(&self, book_id: &str, rating: Option<i32>) -> VellumResult<Book> {
+        if let Some(r) = rating.filter(|r| !(0..=5).contains(r)) {
+            return Err(VellumError::InvalidArgument(format!(
+                "Note invalide: {r} (0 à 5)"
+            )));
+        }
+        let mut book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
+        book.rating = rating;
+        self.update_book(&book)
+    }
+
     pub fn add_format_to_book(&self, book_id: &str, new_format_file: &Path) -> VellumResult<Book> {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if !new_format_file.exists() {
             return Err(VellumError::NotFound(format!(
@@ -71,16 +136,10 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -94,7 +153,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if let Some(pos) = book
             .formats
@@ -115,16 +174,10 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -140,7 +193,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         book.current_chapter_index = chapter;
         book.total_chapters = total;
@@ -150,20 +203,14 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::ProgressUpdated {
-                    book_id: saved.id.clone(),
-                    progress_percent: saved.progress_percent,
-                    current_chapter_index: saved.current_chapter_index,
-                    total_chapters: saved.total_chapters,
-                    last_read_at: saved.last_read_at.clone().unwrap_or_default(),
-                    is_finished: saved.is_finished,
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::ProgressUpdated {
+            book_id: saved.id.clone(),
+            progress_percent: saved.progress_percent,
+            current_chapter_index: saved.current_chapter_index,
+            total_chapters: saved.total_chapters,
+            last_read_at: saved.last_read_at.clone().unwrap_or_default(),
+            is_finished: saved.is_finished,
+        });
 
         if let Some(ref client) = self.remote_client {
             let client = client.clone();

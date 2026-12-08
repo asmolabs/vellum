@@ -44,32 +44,32 @@ pub fn Header(
         ViewMode::Authors => translate(locale, "nav.authors").to_string(),
         ViewMode::Series => translate(locale, "nav.series").to_string(),
         ViewMode::History => translate(locale, "nav.history").to_string(),
-        ViewMode::Annotations => "Annotations".to_string(),
+        ViewMode::Annotations => translate(locale, "nav.annotations").to_string(),
+        ViewMode::DeviceManager => translate(locale, "nav.ereader").to_string(),
         ViewMode::Grid | ViewMode::Table | ViewMode::TableCarousel => {
             translate(locale, "nav.library").to_string()
         }
     };
 
     rsx! {
-        header { class: "app-header", style: "justify-content: space-between;",
-            div { style: "display: flex; align-items: center; gap: 10px;",
+        header { class: "app-header justify-between",
+            div { class: "row gap-10",
                 if *sidebar_collapsed.read() {
                     button {
-                        class: "btn btn-icon",
-                        style: "width: 30px; height: 30px;",
-                        title: "Déplier la barre latérale",
+                        class: "btn btn-icon w-30 h-30",
+                        title: translate(locale, "header.expand_sidebar"),
                         onclick: move |_| sidebar_collapsed.set(false),
                         LucideIcon { kind: IconKind::PanelLeft, size: 15 }
                     }
                 }
-                div { style: "display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted);",
+                div { class: "row gap-6 fs-md muted",
                     span {
-                        style: "cursor: pointer; font-weight: 600; color: var(--text-secondary);",
+                        class: "pointer font-semibold text-secondary",
                         onclick: move |_| view_mode.set(ViewMode::Home),
                         "Vellum"
                     }
                     span { "›" }
-                    span { style: "font-weight: 600; color: var(--text-primary);", "{section_label}" }
+                    span { class: "font-semibold text-primary", "{section_label}" }
                 }
             }
 
@@ -77,8 +77,7 @@ pub fn Header(
                 // Synchro Google Drive Multi-Postes
                 if sync_available {
                     button {
-                        class: "btn btn-secondary",
-                        style: "border-color: rgba(59, 130, 246, 0.4); color: #60a5fa;",
+                        class: "btn btn-secondary border-c-info-40 text-info-fg",
                         title: translate(locale, "header.sync_tooltip"),
                         disabled: is_syncing,
                         onclick: move |_| on_sync_cloud.call(()),
@@ -105,8 +104,7 @@ pub fn Header(
                         };
                         rsx! {
                             button {
-                                class: "btn btn-secondary",
-                                style: "border-color: rgba(16, 185, 129, 0.4); color: #34d399;",
+                                class: "btn btn-secondary border-c-success-40 text-success-fg",
                                 title: translate(locale, "header.device_manager_tooltip"),
                                 onclick: move |_| on_open_device_manager.call(()),
                                 span { "{icon}" }
@@ -131,7 +129,7 @@ pub fn Header(
 
                     if *tools_open.read() {
                         div {
-                            style: "position: fixed; inset: 0; z-index: 1199;",
+                            class: "fixed inset-0 z-1199",
                             onclick: move |_| tools_open.set(false),
                         }
                         div { class: "tools-menu",

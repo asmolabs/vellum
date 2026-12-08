@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use vellum_domain::VellumResult;
 
-use super::BookService;
+use super::SeriesService;
 
 static RE_INSIDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\[(?P<inside>[^\]]+)\]").expect("valid regex"));
@@ -184,6 +184,70 @@ pub fn parse_series_inside(inside: &str) -> Option<(String, Option<f64>, Option<
     None
 }
 
+/// Formate un titre avec son préfixe de série entre crochets (`[Série-02] Titre` ou `[Série] Titre`).
+/// Si `replace_existing` est vrai et que le titre commence déjà par `[...]`, l'ancien préfixe est remplacé.
+pub fn apply_series_title_prefix(
+    title: &str,
+    series: Option<&str>,
+    series_index: Option<f64>,
+    replace_existing: bool,
+) -> String {
+    let trimmed_title = title.trim();
+    let Some(series_name) = series.map(str::trim).filter(|s| !s.is_empty()) else {
+        return trimmed_title.to_string();
+    };
+
+    let base_title = if trimmed_title.starts_with('[') {
+        if !replace_existing {
+            return trimmed_title.to_string();
+        }
+        RE_INSIDE
+            .find(trimmed_title)
+            .map(|m| trimmed_title[m.end()..].trim_start())
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(trimmed_title)
+    } else {
+        trimmed_title
+    };
+
+    format!(
+        "{} {base_title}",
+        vellum_domain::series_title_prefix(series_name, series_index)
+    )
+}
+
+/// Retire le préfixe `[Série-NN]` d'un titre lorsqu'il désigne `previous_series`
+/// (les préfixes sans rapport, ex. `[Intégrale]`, sont conservés).
+pub fn strip_series_title_prefix(title: &str, previous_series: &str) -> String {
+    let trimmed_title = title.trim();
+    let is_previous_series = parse_bracket_series(trimmed_title)
+        .is_some_and(|(series, _, _)| series.eq_ignore_ascii_case(previous_series.trim()));
+    if !is_previous_series {
+        return trimmed_title.to_string();
+    }
+    RE_INSIDE
+        .find(trimmed_title)
+        .map(|m| trimmed_title[m.end()..].trim_start())
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(trimmed_title)
+        .to_string()
+}
+
+/// Met à jour le préfixe de série d'un titre après une modification de série/tome :
+/// remplace le préfixe existant, ou le retire si la série a été vidée.
+pub fn retitle_for_series_change(
+    title: &str,
+    previous_series: Option<&str>,
+    series: Option<&str>,
+    series_index: Option<f64>,
+) -> String {
+    let has_series = series.map(str::trim).is_some_and(|s| !s.is_empty());
+    match previous_series {
+        Some(prev) if !has_series => strip_series_title_prefix(title, prev),
+        _ => apply_series_title_prefix(title, series, series_index, true),
+    }
+}
+
 /// Analyse un titre de livre pour en extraire la série, le numéro de tome et la langue sans toucher au titre.
 pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<String>)> {
     let cap_inside = RE_INSIDE.captures(title.trim())?;
@@ -191,7 +255,7 @@ pub fn parse_bracket_series(title: &str) -> Option<(String, Option<f64>, Option<
     parse_series_inside(inside)
 }
 
-impl BookService {
+impl SeriesService {
     /// Analyse la bibliothèque pour extraire les séries entre crochets et nettoyer les séries bruitées existantes,
     /// sans jamais modifier les titres des livres.
     pub fn scan_bracket_series(&self) -> VellumResult<BracketSeriesScanReport> {
@@ -289,12 +353,14 @@ impl BookService {
             .filter_map(|c| {
                 c.language
                     .as_deref()
-                    .and_then(super::normalize_language_code)
+                    .and_then(crate::book_service::normalize_language_code)
                     .map(|code| (c.book_id.clone(), Some(code)))
             })
             .collect();
         if !lang_updates.is_empty() {
-            let _ = self.book_repo.update_language_batch(&lang_updates);
+            if let Err(e) = self.book_repo.update_language_batch(&lang_updates) {
+                tracing::warn!("Langues déduites des séries non enregistrées : {e}");
+            }
         }
 
         Ok(count)
@@ -349,22 +415,40 @@ impl BookService {
         })
     }
 
-    /// Applique les titres générés avec crochets sur les livres sélectionnés (met à jour DB et fichiers sur disque).
-    pub fn apply_generate_bracket_titles(
-        &self,
-        candidates: &[BracketTitleCandidate],
-    ) -> VellumResult<usize> {
-        let mut count = 0;
-        for c in candidates {
-            if let Some(mut book) = self.book_repo.find_by_id(&c.book_id)? {
-                if book.title != c.proposed_title {
-                    book.title.clone_from(&c.proposed_title);
-                    self.update_book(&book)?;
-                    count += 1;
-                }
+    /// Renomme les titres de toute la bibliothèque pour tous les livres ayant une série
+    /// (`[Série-02] Titre` ou `[Série] Titre`), sans modifier ceux qui commencent déjà par `[...]`.
+    pub fn rename_all_series_titles(&self) -> VellumResult<usize> {
+        let all_books = self.book_repo.find_all()?;
+        let mut updated_count = 0usize;
+
+        for mut book in all_books {
+            let has_series = book
+                .series
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            if !has_series {
+                continue;
+            }
+
+            let new_title = apply_series_title_prefix(
+                &book.title,
+                book.series.as_deref(),
+                book.series_index,
+                false,
+            );
+            if new_title != book.title {
+                book.title = new_title;
+                let saved = self.book_repo.save(&book)?;
+                self.sync.record(vellum_domain::SyncAction::BookUpdated {
+                    book: saved.clone(),
+                    tags: saved.tags.clone(),
+                });
+                updated_count += 1;
             }
         }
-        Ok(count)
+
+        Ok(updated_count)
     }
 }
 
@@ -418,6 +502,61 @@ mod tests {
 
         // Pas de crochets
         assert!(parse_bracket_series("Fondation").is_none());
+    }
+
+    #[test]
+    fn test_apply_series_title_prefix() {
+        assert_eq!(
+            apply_series_title_prefix("Dune Messiah", Some("Dune"), Some(2.0), false),
+            "[Dune-02] Dune Messiah"
+        );
+        assert_eq!(
+            apply_series_title_prefix("Wulfrik", Some("Warhammer"), None, false),
+            "[Warhammer] Wulfrik"
+        );
+        // On import (replace_existing = false), keep existing bracket prefix intact
+        assert_eq!(
+            apply_series_title_prefix(
+                "[Ben Hope-En-07] The Sacred Sword",
+                Some("Ben Hope"),
+                Some(7.0),
+                false
+            ),
+            "[Ben Hope-En-07] The Sacred Sword"
+        );
+        // On series/index change (replace_existing = true), replace old bracket prefix
+        assert_eq!(
+            apply_series_title_prefix("[Dune-01] Dune", Some("Dune"), Some(2.0), true),
+            "[Dune-02] Dune"
+        );
+        // No series: keep title unchanged
+        assert_eq!(
+            apply_series_title_prefix("Standalone", None, None, true),
+            "Standalone"
+        );
+        assert_eq!(
+            apply_series_title_prefix("Dune Messiah", Some("Dune"), Some(2.5), false),
+            "[Dune-02.5] Dune Messiah"
+        );
+    }
+
+    #[test]
+    fn test_retitle_for_series_change() {
+        // Series cleared: the automatic prefix goes away
+        assert_eq!(
+            retitle_for_series_change("[Dune-02] Messiah", Some("Dune"), None, None),
+            "Messiah"
+        );
+        // Unrelated bracket prefixes are kept when the series is cleared
+        assert_eq!(
+            retitle_for_series_change("[Intégrale] Dune", Some("Dune"), None, None),
+            "[Intégrale] Dune"
+        );
+        // Index change replaces the prefix
+        assert_eq!(
+            retitle_for_series_change("[Dune-01] Messiah", Some("Dune"), Some("Dune"), Some(2.0)),
+            "[Dune-02] Messiah"
+        );
     }
 
     #[test]

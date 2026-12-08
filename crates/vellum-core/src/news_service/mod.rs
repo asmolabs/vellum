@@ -5,8 +5,8 @@ use chrono::Utc;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
+use vellum_domain::ParamStore;
 use vellum_domain::{Book, NewsArticle, NewsFeedConfig, NewsRecipe, VellumError, VellumResult};
-use vellum_storage::ParamRepository;
 
 use crate::book_service::BookService;
 use crate::mail_service::MailService;
@@ -103,10 +103,13 @@ fn shared_async_http_client() -> VellumResult<&'static reqwest::Client> {
     }
 }
 
+/// Maximum size of a downloaded RSS / Atom feed.
+const MAX_FEED_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Clone)]
 pub struct NewsService {
     book_service: BookService,
-    param_repo: ParamRepository,
+    param_repo: Arc<dyn ParamStore>,
     mail_service: Option<Arc<MailService>>,
     allow_local_feeds: bool,
 }
@@ -120,12 +123,12 @@ impl PartialEq for NewsService {
 impl NewsService {
     pub fn new(
         book_service: BookService,
-        param_repo: ParamRepository,
+        param_repo: impl ParamStore + 'static,
         mail_service: Option<Arc<MailService>>,
     ) -> Self {
         Self {
             book_service,
-            param_repo,
+            param_repo: Arc::new(param_repo),
             mail_service,
             allow_local_feeds: false,
         }
@@ -215,13 +218,12 @@ impl NewsService {
         feed_parser::parse_feed_xml(xml, feed_name, max_articles)
     }
 
-    /// Fetches articles from a live HTTP(S) RSS or Atom feed
+    /// Fetches articles from a live HTTP(S) RSS or Atom feed (body capped at [`MAX_FEED_BYTES`])
     pub async fn fetch_feed_articles(
         &self,
         feed: &NewsFeedConfig,
         max_articles: usize,
     ) -> VellumResult<Vec<NewsArticle>> {
-        const MAX_FEED_XML_BYTES: usize = 8 * 1024 * 1024;
         let valid_url = if self.allow_local_feeds {
             url::Url::parse(feed.url.trim())
                 .map_err(|e| VellumError::InvalidArgument(format!("URL flux invalide: {e}")))?
@@ -234,25 +236,34 @@ impl NewsService {
             VellumError::Plugin(format!("Échec téléchargement flux '{}': {e}", feed.name))
         })?;
 
-        if let Some(cl) = response.content_length() {
-            if cl > MAX_FEED_XML_BYTES as u64 {
-                return Err(VellumError::Plugin(format!(
-                    "Flux '{}' trop volumineux ({cl} octets > {MAX_FEED_XML_BYTES})",
-                    feed.name
-                )));
-            }
-        }
-        let body_bytes = response
-            .bytes()
-            .await
-            .map_err(|e| VellumError::Plugin(format!("Échec lecture flux '{}': {e}", feed.name)))?;
-        if body_bytes.len() > MAX_FEED_XML_BYTES {
+        if response
+            .content_length()
+            .is_some_and(|cl| cl > MAX_FEED_BYTES as u64)
+        {
             return Err(VellumError::Plugin(format!(
-                "Flux '{}' dépasse la limite maximale de {MAX_FEED_XML_BYTES} octets",
-                feed.name
+                "Flux '{}' trop volumineux (> {} Mo)",
+                feed.name,
+                MAX_FEED_BYTES / (1024 * 1024)
             )));
         }
-        let xml = String::from_utf8_lossy(&body_bytes);
+        // Read the body in chunks with a size cap: a hostile or broken feed must not exhaust memory
+        let mut response = response;
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| VellumError::Plugin(format!("Échec lecture flux '{}': {e}", feed.name)))?
+        {
+            if body.len() + chunk.len() > MAX_FEED_BYTES {
+                return Err(VellumError::Plugin(format!(
+                    "Flux '{}' trop volumineux (> {} Mo)",
+                    feed.name,
+                    MAX_FEED_BYTES / (1024 * 1024)
+                )));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let xml = String::from_utf8_lossy(&body);
 
         Self::parse_feed_xml(&xml, &feed.name, max_articles)
     }
@@ -352,9 +363,12 @@ impl NewsService {
                 if let Ok(Some(json)) = self.param_repo.get_value("smtp_config") {
                     if let Ok(smtp_cfg) = serde_json::from_str::<vellum_domain::SmtpConfig>(&json) {
                         if smtp_cfg.enabled && !smtp_cfg.kindle_email.is_empty() {
-                            let _ = mail_svc
+                            if let Err(e) = mail_svc
                                 .send_to_kindle(&saved_book, &smtp_cfg, Some("epub"))
-                                .await;
+                                .await
+                            {
+                                tracing::warn!("Envoi automatique vers Kindle impossible : {e}");
+                            }
                         }
                     }
                 }

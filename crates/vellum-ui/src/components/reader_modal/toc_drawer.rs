@@ -32,9 +32,9 @@ pub(super) fn ReaderTocDrawer(
                 onclick: move |e| e.stop_propagation(),
 
                 div { class: "reader-toc-header",
-                    div { style: "display: flex; flex-direction: column;",
-                        span { style: "font-weight: 600; font-size: 14px; color: var(--text-primary);", {translate(locale, "reader.toc_header")} }
-                        span { style: "font-size: 11px; color: var(--text-muted);",
+                    div { class: "stack",
+                        span { class: "font-semibold fs-base text-primary", {translate(locale, "reader.toc_header")} }
+                        span { class: "fs-xs muted",
                             {translate_fmt(
                                 locale,
                                 "reader.toc_summary",
@@ -80,9 +80,9 @@ pub(super) fn ReaderTocDrawer(
                 }
 
                 if *drawer_tab.read() == "toc" {
-                    div { style: "padding: 10px 14px; border-bottom: 1px solid var(--border-subtle);",
+                    div { class: "border-b-subtle py-10 px-14",
                         input {
-                            style: "width: 100%; padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text-primary); font-size: 12px; outline: none;",
+                            class: "w-full bg-white-5 border-subtle rounded-md text-primary fs-sm outline-none py-8 px-12",
                             placeholder: translate(locale, "reader.toc_filter_placeholder"),
                             value: "{toc_filter}",
                             oninput: move |e| toc_filter.set(e.value()),
@@ -91,7 +91,7 @@ pub(super) fn ReaderTocDrawer(
 
                     div { class: "reader-toc-list",
                         if filtered_toc.is_empty() {
-                            div { style: "padding: 30px 10px; text-align: center; color: var(--text-muted); font-size: 12px;",
+                            div { class: "text-center muted fs-sm py-30 px-10",
                                 {translate(locale, "reader.toc_empty")}
                             }
                         } else {
@@ -105,10 +105,10 @@ pub(super) fn ReaderTocDrawer(
                                             key: "{target_idx}",
                                             class: if is_current { "reader-toc-item active" } else { "reader-toc-item" },
                                             onclick: move |_| jump_and_notify(session, active_drawer, on_progress_update, target_idx),
-                                            span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px;",
+                                            span { class: "overflow-hidden text-ellipsis nowrap max-w-250",
                                                 "{title_display}"
                                             }
-                                            span { style: "font-size: 11px; opacity: 0.6; margin-left: 8px;",
+                                            span { class: "fs-xs opacity-60 ml-8",
                                                 "p. {target_idx + 1}"
                                             }
                                         }
@@ -122,10 +122,10 @@ pub(super) fn ReaderTocDrawer(
                 if *drawer_tab.read() == "bookmarks" {
                     div { class: "reader-toc-list",
                         if user_data.bookmarks.is_empty() {
-                            div { style: "padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 12px;",
-                                p { style: "font-size: 24px; margin-bottom: 8px;", "🔖" }
+                            div { class: "text-center muted fs-sm py-40 px-20",
+                                p { class: "fs-3xl mb-8", "🔖" }
                                 p { {translate(locale, "reader.bookmarks_empty")} }
-                                p { style: "margin-top: 6px; font-size: 11px; opacity: 0.7;", {translate(locale, "reader.bookmarks_hint")} }
+                                p { class: "fs-xs opacity-70 mt-6", {translate(locale, "reader.bookmarks_hint")} }
                             }
                         } else {
                             for bm in user_data.bookmarks.iter() {
@@ -139,15 +139,14 @@ pub(super) fn ReaderTocDrawer(
                                         div {
                                             key: "{bm_id}",
                                             class: "reader-annotation-item",
-                                            div { style: "display: flex; justify-content: space-between; align-items: center;",
+                                            div { class: "row justify-between",
                                                 span {
-                                                    style: "font-weight: 600; font-size: 12px; color: var(--accent-primary); cursor: pointer;",
+                                                    class: "font-semibold fs-sm text-accent pointer",
                                                     onclick: move |_| jump_and_notify(session, active_drawer, on_progress_update, bm_ch),
                                                     "🔖 {bm_title} ({bm_pct:.0}%)"
                                                 }
                                                 button {
-                                                    class: "btn btn-icon",
-                                                    style: "padding: 2px 6px; font-size: 11px;",
+                                                    class: "btn btn-icon fs-xs py-2 px-6",
                                                     title: translate(locale, "reader.bookmark_delete"),
                                                     onclick: {
                                                         let id = bm_id.clone();
@@ -162,7 +161,7 @@ pub(super) fn ReaderTocDrawer(
                                                 }
                                             }
                                             span {
-                                                style: "font-size: 11px; color: var(--text-secondary); line-height: 1.4; cursor: pointer;",
+                                                class: "fs-xs text-secondary leading-1-4 pointer",
                                                 onclick: move |_| jump_and_notify(session, active_drawer, on_progress_update, bm_ch),
                                                 "{bm_preview}"
                                             }
@@ -177,10 +176,10 @@ pub(super) fn ReaderTocDrawer(
                 if *drawer_tab.read() == "highlights" {
                     div { class: "reader-toc-list",
                         if user_data.highlights.is_empty() {
-                            div { style: "padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 12px;",
-                                p { style: "font-size: 24px; margin-bottom: 8px;", "🖍" }
+                            div { class: "text-center muted fs-sm py-40 px-20",
+                                p { class: "fs-3xl mb-8", "🖍" }
                                 p { {translate(locale, "reader.highlights_empty")} }
-                                p { style: "margin-top: 6px; font-size: 11px; opacity: 0.7;", {translate(locale, "reader.highlights_hint")} }
+                                p { class: "fs-xs opacity-70 mt-6", {translate(locale, "reader.highlights_hint")} }
                             }
                         } else {
                             for h in user_data.highlights.iter() {
@@ -191,23 +190,22 @@ pub(super) fn ReaderTocDrawer(
                                     let h_text = h.selected_text.clone();
                                     let h_note = h.note.clone();
                                     let dot_color = match h.color.as_str() {
-                                        "green" => "#4ade80",
-                                        "blue" => "#60a5fa",
-                                        "pink" => "#f472b6",
-                                        _ => "#facc15",
+                                        "green" => "var(--hl-green)",
+                                        "blue" => "var(--hl-blue)",
+                                        "pink" => "var(--hl-pink)",
+                                        _ => "var(--hl-yellow)",
                                     };
                                     rsx! {
                                         div {
                                             key: "{h_id}",
                                             class: "reader-annotation-item",
-                                            div { style: "display: flex; justify-content: space-between; align-items: center;",
-                                                div { style: "display: flex; align-items: center; gap: 6px;",
-                                                    div { style: "width: 8px; height: 8px; border-radius: 50%; background: {dot_color};" }
-                                                    span { style: "font-size: 11px; font-weight: 600; color: var(--text-muted);", "{h_title}" }
+                                            div { class: "row justify-between",
+                                                div { class: "row gap-6",
+                                                    div { class: "w-8 h-8 rounded-full", style: "background: {dot_color};" }
+                                                    span { class: "fs-xs font-semibold muted", "{h_title}" }
                                                 }
                                                 button {
-                                                    class: "btn btn-icon",
-                                                    style: "padding: 2px 6px; font-size: 11px;",
+                                                    class: "btn btn-icon fs-xs py-2 px-6",
                                                     title: translate(locale, "reader.highlight_delete"),
                                                     onclick: {
                                                         let id = h_id.clone();
@@ -222,12 +220,12 @@ pub(super) fn ReaderTocDrawer(
                                                 }
                                             }
                                             span {
-                                                style: "font-size: 12px; color: var(--text-primary); font-style: italic; border-left: 2px solid {dot_color}; padding-left: 8px; line-height: 1.4; cursor: pointer;",
+                                                class: "fs-sm text-primary italic leading-1-4 pointer pl-8", style: "border-left: 2px solid {dot_color};",
                                                 onclick: move |_| jump_and_notify(session, active_drawer, on_progress_update, h_ch),
                                                 "« {h_text} »"
                                             }
                                             if let Some(note) = h_note {
-                                                span { style: "font-size: 11px; color: var(--accent-primary); margin-top: 4px; padding-left: 10px;",
+                                                span { class: "fs-xs text-accent pl-10 mt-4",
                                                     "💬 {note}"
                                                 }
                                             }

@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
 use vellum_core::{
     translate, translate_fmt, CatalogExporter, CatalogFormat, CustomColumnService, Locale,
-    NewsService, SyncService,
+    NewsService, SeriesSuggestion, SyncService,
 };
 use vellum_domain::{
     Book, CloudSyncConfig, CustomColumnDefinition, CustomColumnType, PluginDescriptor,
@@ -20,7 +20,7 @@ use crate::components::{
     BracketSeriesModal, BracketTitleModal, BulkConvertModal, BulkEditModal, BulkRegexModal,
     CalibreImportModal, CommandPalette, ContentSearchModal, DeviceManagerModal, EpubEditorModal,
     ImportRulesModal, LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal,
-    ReadingStatsModal, SettingsModal, TranslateModal, TranslationRequest,
+    ReadingStatsModal, SeriesSuggestionModal, SettingsModal, TranslateModal, TranslationRequest,
 };
 use crate::state::ReaderSession;
 
@@ -30,7 +30,7 @@ pub(crate) struct OverlayServices {
     pub news_service: Arc<NewsService>,
     pub custom_column_service: Arc<CustomColumnService>,
     pub sync_service: Arc<SyncService>,
-    pub opds_port: u16,
+    pub opds: vellum_core::OpdsAccess,
     pub opds_running: bool,
     pub litestream_status_str: String,
     pub plugin_descriptors: Vec<PluginDescriptor>,
@@ -74,6 +74,7 @@ pub(crate) struct OverlayState {
     pub bracket_titles_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
     pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
@@ -194,7 +195,7 @@ pub(crate) fn render_app_overlays(
                 on_change_locale: {
                     let bs = book_service.clone();
                     move |new_loc| {
-                        let _ = bs.set_ui_locale(new_loc);
+                        let _ = bs.settings().set_ui_locale(new_loc);
                         st.ui_locale.set(new_loc);
                     }
                 },
@@ -202,19 +203,29 @@ pub(crate) fn render_app_overlays(
                 on_change_font_size: {
                     let bs = book_service.clone();
                     move |sz: String| {
-                        let _ = bs.param_repo().set_value("ui_font_size", &sz);
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::UiFontSize, &sz), "Enregistrement de ui_font_size impossible");
                         st.ui_font_size.set(sz);
                     }
                 },
-                opds_port: svc.opds_port,
+                opds: svc.opds.clone(),
+                on_toggle_opds_lan: {
+                    let bs = book_service.clone();
+                    move |enabled: bool| {
+                        if let Err(e) =
+                            bs.settings().set_setting_flag(vellum_core::AppSetting::OpdsLanEnabled, enabled)
+                        {
+                            tracing::warn!("Impossible d'enregistrer opds_lan_enabled : {e}");
+                        }
+                    }
+                },
                 opds_running: svc.opds_running,
                 opds_enabled: *st.opds_enabled.read(),
                 on_toggle_opds: {
                     let bs = book_service.clone();
                     move |enabled: bool| {
-                        let _ = bs.param_repo().set_value(
-                            "opds_enabled",
-                            if enabled { "true" } else { "false" },
+                        crate::platform::warn_on_err(
+                            bs.settings().set_setting_flag(vellum_core::AppSetting::OpdsEnabled, enabled),
+                            "Enregistrement de opds_enabled impossible",
                         );
                         st.opds_enabled.set(enabled);
                         let loc = *st.ui_locale.read();
@@ -244,7 +255,11 @@ pub(crate) fn render_app_overlays(
                                 st.custom_columns.set(ccs.list_columns().unwrap_or_default());
                             }
                             Err(e) => {
-                                st.sync_message.set(Some(format!("Erreur colonne : {e}")));
+                                st.sync_message.set(Some(vellum_core::translate_fmt(
+                                    *st.ui_locale.read(),
+                                    "actions.custom_column_create_err",
+                                    &[("error", &e.to_string())],
+                                )));
                             }
                         }
                     }
@@ -262,7 +277,7 @@ pub(crate) fn render_app_overlays(
                     let bs = book_service.clone();
                     move |dir: String| {
                         let locale = *st.ui_locale.read();
-                        let _ = bs.param_repo().set_value("watch_folder_path", &dir);
+                        crate::platform::warn_on_err(bs.settings().set_setting(vellum_core::AppSetting::WatchFolderPath, &dir), "Enregistrement de watch_folder_path impossible");
                         st.watch_folder_path.set(dir.clone());
                         match vellum_core::WatchFolderService::scan_once(
                             &bs,
@@ -459,59 +474,53 @@ pub(crate) fn render_app_overlays(
                         }
                     }
                     div {
-                        style: "position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--bg-surface); border: 1px solid var(--border-active); box-shadow: 0 18px 48px rgba(0,0,0,0.65); padding: 8px 16px; border-radius: 9999px; display: flex; align-items: center; gap: 10px; z-index: 1000;",
+                        class: "row fixed bottom-24 left-50pct translate-x-center bg-surface border-active shadow-18-48-65 rounded-pill gap-10 z-1000 py-8 px-16",
                         div {
-                            style: "display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--text-primary); padding-left: 4px;",
+                            class: "row gap-8 fs-sm-plus font-semibold text-primary pl-4",
                             span {
-                                style: "background: var(--accent-primary); color: #fff; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;",
+                                class: "bg-accent text-on-accent min-w-22 h-22 rounded-pill inline-flex items-center justify-center fs-xs font-bold tabular-nums py-0 px-6",
                                 "{count}"
                             }
                             span { {vellum_core::translate(loc, "selection.count_suffix")} }
                         }
-                        div { style: "width: 1px; height: 20px; background: var(--border-subtle);" }
+                        div { class: "vsep" }
                         button {
-                            class: "btn btn-primary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-primary chip-toggle",
                             onclick: move |_| st.bulk_edit_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Edit, size: 13 }
                             {vellum_core::translate(loc, "selection.bulk_edit")}
                         }
                         button {
-                            class: if pop_open { "btn btn-primary" } else { "btn btn-secondary" },
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: if pop_open { "btn btn-primary chip-toggle" } else { "btn btn-secondary chip-toggle" },
                             onclick: move |_| series_popover_open.set(!pop_open),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Layers, size: 13 }
-                            "Série"
+                            {vellum_core::translate(loc, "selection.series")}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| st.bulk_convert_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::RefreshCw, size: 13 }
                             {vellum_core::translate(loc, "selection.convert")}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| st.bulk_regex_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Wrench, size: 13 }
                             {vellum_core::translate(loc, "selection.regex")}
                         }
                         if count >= 2 {
                             button {
-                                class: "btn btn-secondary",
-                                style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                                class: "btn btn-secondary chip-toggle",
                                 onclick: move |_| hd.on_bulk_merge.call(()),
                                 crate::components::LucideIcon { kind: crate::components::IconKind::Layers, size: 13 }
-                                "Fusionner"
+                                {vellum_core::translate(loc, "selection.merge")}
                             }
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-secondary chip-toggle",
                             onclick: move |_| hd.on_bulk_export.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
-                            "Exporter"
+                            {vellum_core::translate(loc, "selection.export")}
                         }
                         for dev in svc.connected_devices.read().iter() {
                             {
@@ -525,7 +534,7 @@ pub(crate) fn render_app_overlays(
                                 rsx! {
                                     button {
                                         class: "btn btn-primary",
-                                        style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer; background: #059669; border-color: #059669;",
+                                        style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer; background: var(--success); border-color: var(--success);",
                                         onclick: move |_| {
                                             let ids: Vec<String> = sel_sig.read().iter().cloned().collect();
                                             if ids.is_empty() {
@@ -573,15 +582,13 @@ pub(crate) fn render_app_overlays(
                             }
                         }
                         button {
-                            class: "btn btn-danger",
-                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            class: "btn btn-danger chip-toggle",
                             onclick: move |_| hd.on_bulk_delete.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Trash, size: 13 }
                             {vellum_core::translate_fmt(loc, "selection.delete_count", &[("count", &count_str)])}
                         }
                         button {
-                            class: "btn btn-secondary",
-                            style: "padding: 5px 10px; font-size: 12px; border-radius: 20px; color: var(--text-muted); cursor: pointer;",
+                            class: "btn btn-secondary fs-sm rounded-chip muted pointer py-5 px-10",
                             onclick: move |_| st.selected_ids.set(HashSet::new()),
                             "✕"
                         }
@@ -675,6 +682,54 @@ pub(crate) fn render_app_overlays(
             }
         }
 
+        // Single-Book Import Series Suggestion Modal
+        if let Some(ref suggestion) = *st.pending_series_suggestion.read() {
+            SeriesSuggestionModal {
+                locale: *st.ui_locale.read(),
+                book_service: book_service.clone(),
+                suggestion: suggestion.clone(),
+                on_close: move |_| st.pending_series_suggestion.set(None),
+                on_apply: {
+                    let bs = book_service.clone();
+                    move |(book_id, series, series_index, new_title): (
+                        String,
+                        String,
+                        Option<f64>,
+                        Option<String>,
+                    )| {
+                        let loc = *st.ui_locale.read();
+                        match bs.series().apply_series_suggestion(
+                            &book_id,
+                            &series,
+                            series_index,
+                            new_title.as_deref(),
+                        ) {
+                            Ok(updated) => {
+                                st.pending_series_suggestion.set(None);
+                                hd.on_refresh.call(());
+                                crate::app_actions::show_toast(
+                                    st.toast_msg,
+                                    translate_fmt(
+                                        loc,
+                                        "series_suggest.applied",
+                                        &[("series", &series), ("title", &updated.title)],
+                                    ),
+                                    true,
+                                );
+                            }
+                            Err(e) => {
+                                crate::app_actions::show_toast(
+                                    st.toast_msg,
+                                    vellum_core::localized_error(loc, &e),
+                                    false,
+                                );
+                            }
+                        }
+                    }
+                },
+            }
+        }
+
         // Automatic Import Rules Modal
         if *st.import_rules_open.read() {
             ImportRulesModal {
@@ -761,7 +816,7 @@ pub(crate) fn render_app_overlays(
                                     span { "{dup.incoming_title} — {dup.incoming_author}" }
                                 }
                                 div { style: "border-top: 1px solid var(--border-subtle); padding-top: 8px; margin-top: 2px;",
-                                    span { style: "color: #fbbf24; font-weight: 600;", "Déjà présent en bibliothèque ({match_label}) : " }
+                                    span { style: "color: var(--warning-fg); font-weight: 600;", "Déjà présent en bibliothèque ({match_label}) : " }
                                     span { "{dup.existing_book.title} — {dup.existing_book.author}" }
                                     if !existing_formats.is_empty() {
                                         span { style: "color: var(--text-muted);", " [{existing_formats}]" }
@@ -883,14 +938,17 @@ pub(crate) fn render_app_overlays(
         if let Some((msg, ok)) = st.toast_msg.read().as_ref() {
             div {
                 class: "toast-banner",
-                style: if *ok {
-                    "background: rgba(20, 83, 45, 0.92); color: #dcfce7; border: 1px solid rgba(34, 197, 94, 0.45);"
+                class: if *ok {
+                    "bg-success-deep-92 text-success-fg-pale border-green-45"
                 } else {
-                    "background: rgba(127, 29, 29, 0.92); color: #fee2e2; border: 1px solid rgba(239, 68, 68, 0.45);"
+                    "bg-danger-deep-92 text-danger-fg-pale border-danger-45"
                 },
+                role: if *ok { "status" } else { "alert" },
+                "aria-live": if *ok { "polite" } else { "assertive" },
                 span { "{msg}" }
                 button {
-                    style: "background: transparent; border: none; color: inherit; cursor: pointer; font-size: 13px; padding: 0 2px;",
+                    class: "bg-transparent border-0 text-inherit pointer fs-md py-0 px-2",
+                    "aria-label": translate(*st.ui_locale.read(), "common.close"),
                     onclick: move |_| st.toast_msg.set(None),
                     "✕"
                 }

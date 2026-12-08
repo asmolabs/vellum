@@ -9,11 +9,11 @@ use std::sync::{Arc, RwLock};
 
 use chrono::Utc;
 use tracing::{debug, info, warn};
+use vellum_domain::{BookStore, SyncStore, TagStore};
 use vellum_domain::{
     CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport, VellumError,
     VellumResult,
 };
-use vellum_storage::{BookRepository, SyncRepository, TagRepository};
 
 pub use folder_backend::{CloudSyncBackend, FolderSyncBackend};
 pub use gdrive_api_backend::GoogleDriveApiBackend;
@@ -23,9 +23,9 @@ pub use gdrive_oauth::GoogleDriveTokens;
 #[derive(Clone)]
 pub struct SyncService {
     config: Arc<RwLock<CloudSyncConfig>>,
-    sync_repo: SyncRepository,
-    book_repo: BookRepository,
-    tag_repo: TagRepository,
+    sync_repo: Arc<dyn SyncStore>,
+    book_repo: Arc<dyn BookStore>,
+    tag_repo: Arc<dyn TagStore>,
     library_path: PathBuf,
     tokens_path: PathBuf,
     backend: Arc<RwLock<Option<Box<dyn CloudSyncBackend>>>>,
@@ -34,9 +34,9 @@ pub struct SyncService {
 impl SyncService {
     pub fn new(
         config: CloudSyncConfig,
-        sync_repo: SyncRepository,
-        book_repo: BookRepository,
-        tag_repo: TagRepository,
+        sync_repo: impl SyncStore + 'static,
+        book_repo: impl BookStore + 'static,
+        tag_repo: impl TagStore + 'static,
         library_path: PathBuf,
     ) -> Self {
         let mut config = config;
@@ -53,9 +53,9 @@ impl SyncService {
 
         Self {
             config: Arc::new(RwLock::new(config)),
-            sync_repo,
-            book_repo,
-            tag_repo,
+            sync_repo: Arc::new(sync_repo),
+            book_repo: Arc::new(book_repo),
+            tag_repo: Arc::new(tag_repo),
             library_path,
             tokens_path,
             backend: Arc::new(RwLock::new(backend_opt)),
@@ -282,7 +282,9 @@ impl SyncService {
                 if let Some(ref cover_rel) = book.cover_path {
                     let local_cover = self.library_path.join(cover_rel);
                     if local_cover.exists() && !backend.file_exists(cover_rel)? {
-                        let _ = backend.upload_file(&local_cover, cover_rel);
+                        if let Err(e) = backend.upload_file(&local_cover, cover_rel) {
+                            warn!("Sync: couverture {cover_rel} non envoyée: {e}");
+                        }
                     }
                 }
             }
@@ -338,9 +340,12 @@ impl SyncService {
                 report.pulled_events += 1;
             }
 
-            let _ = self
+            if let Err(e) = self
                 .sync_repo
-                .mark_delta_applied(&delta_name, &remote_delta.client_id);
+                .mark_delta_applied(&delta_name, &remote_delta.client_id)
+            {
+                warn!("Sync: delta {delta_name} appliqué mais non marqué (il sera rejoué): {e}");
+            }
         }
         Ok(())
     }
@@ -358,9 +363,24 @@ impl SyncService {
                 formats,
                 tags,
             } => {
+                // Paths come from another client's delta: never let them escape the library folder
+                let unsafe_path = formats
+                    .iter()
+                    .map(|f| f.filepath.as_str())
+                    .chain(book.cover_path.as_deref())
+                    .find(|p| !vellum_domain::is_safe_relative_path(Path::new(p)));
+                if let Some(p) = unsafe_path {
+                    warn!(
+                        "Sync: livre '{}' ignoré, chemin de fichier invalide reçu: {p}",
+                        book.title
+                    );
+                    return Ok(());
+                }
                 if self.book_repo.find_by_id(&book.id)?.is_none() {
                     for tag in &tags {
-                        let _ = self.tag_repo.save(tag);
+                        if let Err(e) = self.tag_repo.save(tag) {
+                            warn!("Sync: tag non enregistré: {e}");
+                        }
                     }
 
                     if auto_download {
@@ -391,7 +411,10 @@ impl SyncService {
                                 cover_rel,
                             ) {
                                 if !target_cover.exists() {
-                                    let _ = backend.download_file(cover_rel, &target_cover);
+                                    if let Err(e) = backend.download_file(cover_rel, &target_cover)
+                                    {
+                                        warn!("Sync: couverture {cover_rel} non téléchargée: {e}");
+                                    }
                                 }
                             } else {
                                 warn!(
@@ -411,7 +434,9 @@ impl SyncService {
                         .collect();
                     book.formats = safe_formats;
                     book.tags = tags;
-                    let _ = self.book_repo.save(&book);
+                    if let Err(e) = self.book_repo.save(&book) {
+                        warn!("Sync: livre '{}' non enregistré: {e}", book.title);
+                    }
                     info!(
                         "Sync: Nouveau livre intégré depuis un autre client: '{}' par {}",
                         book.title, book.author
@@ -433,15 +458,24 @@ impl SyncService {
 
                     local_book.tags.clear();
                     for tag in tags {
-                        let _ = self.tag_repo.save(&tag);
+                        if let Err(e) = self.tag_repo.save(&tag) {
+                            warn!("Sync: tag non enregistré: {e}");
+                        }
                         local_book.add_tag(tag);
                     }
-                    let _ = self.book_repo.save(&local_book);
+                    if let Err(e) = self.book_repo.save(&local_book) {
+                        warn!(
+                            "Sync: mise à jour de '{}' non enregistrée: {e}",
+                            local_book.title
+                        );
+                    }
                 }
             }
 
             SyncAction::BookDeleted { book_id } => {
-                let _ = self.book_repo.delete(&book_id);
+                if let Err(e) = self.book_repo.delete(&book_id) {
+                    warn!("Sync: suppression du livre {book_id} non appliquée: {e}");
+                }
                 info!(
                     "Sync: Suppression du livre {} répercutée localement",
                     book_id
@@ -468,7 +502,12 @@ impl SyncService {
                         local_book.total_chapters = total_chapters;
                         local_book.last_read_at = Some(last_read_at);
                         local_book.is_finished = is_finished;
-                        let _ = self.book_repo.save(&local_book);
+                        if let Err(e) = self.book_repo.save(&local_book) {
+                            warn!(
+                                "Sync: mise à jour de '{}' non enregistrée: {e}",
+                                local_book.title
+                            );
+                        }
                         debug!(
                             "Sync: Progression mise à jour pour '{}' -> {:.1}%",
                             local_book.title, progress_percent

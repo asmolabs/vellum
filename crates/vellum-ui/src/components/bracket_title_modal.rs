@@ -32,7 +32,9 @@ pub fn BracketTitleModal(
             let bs_task = bs.clone();
             spawn(async move {
                 let res = tokio::task::spawn_blocking(move || {
-                    bs_task.scan_generate_bracket_titles(inc_lang, overwrite)
+                    bs_task
+                        .series()
+                        .scan_generate_bracket_titles(inc_lang, overwrite)
                 })
                 .await;
                 is_scanning.set(false);
@@ -276,7 +278,7 @@ pub fn BracketTitleModal(
                                                         }
                                                     }
                                                     td { style: "color: var(--text-muted);", "{c.current_title}" }
-                                                    td { style: "font-weight: 600; color: #a78bfa;", "{c.proposed_title}" }
+                                                    td { style: "font-weight: 600; color: var(--violet-fg);", "{c.proposed_title}" }
                                                 }
                                             }
                                         }

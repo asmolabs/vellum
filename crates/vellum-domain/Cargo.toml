@@ -12,6 +12,7 @@ uuid.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 dirs.workspace = true
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true

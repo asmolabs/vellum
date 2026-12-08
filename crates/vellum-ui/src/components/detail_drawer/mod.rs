@@ -112,34 +112,29 @@ pub fn DetailDrawer(
                 onclick: move |evt| evt.stop_propagation(),
 
                 div { class: "drawer-header",
-                    span { style: "font-weight: 600; color: var(--text-muted); font-size: 13px;",
+                    span { class: "font-semibold muted fs-md",
                         if *is_editing.read() {
                             {translate(locale, "drawer.editing_title")}
                         } else {
                             {translate(locale, "drawer.details_title")}
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 8px;",
+                    div { class: "row gap-8",
                         {
                             let (score, missing) = crate::library_logic::compute_metadata_score(&book);
-                            let color = if score >= 80 { "#34d399" } else if score >= 50 { "#fbbf24" } else { "#f87171" };
-                            let tip = if missing.is_empty() {
-                                "Métadonnées complètes".to_string()
-                            } else {
-                                format!("Manquant : {}", missing.join(", "))
-                            };
+                            let tone = if score >= 80 { "tone-success" } else if score >= 50 { "tone-warning" } else { "tone-danger" };
+                            let tip = crate::library_logic::metadata_score_tooltip(locale, &missing);
                             rsx! {
                                 span {
                                     title: "{tip}",
-                                    style: "padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); font-size: 11px; font-weight: 700; color: {color};",
-                                    "Score {score}%"
+                                    class: "rounded-md bg-white-6 fs-xs font-bold py-3 px-8 text-tone {tone}",
+                                    {translate_fmt(locale, "meta.score", &[("score", &score.to_string())])}
                                 }
                             }
                         }
                         if !*is_editing.read() {
                             button {
-                                class: "drawer-action-btn",
-                                style: "padding: 4px 10px; font-size: 11px;",
+                                class: "drawer-action-btn fs-xs py-4 px-10",
                                 onclick: {
                                     let t = init_t.clone();
                                     let a = init_a.clone();
@@ -188,25 +183,24 @@ pub fn DetailDrawer(
                     }
                 } else {
                     div { class: "drawer-cover-row",
-                        div { style: "display: flex; flex-direction: column; gap: 8px; align-items: center;",
+                        div { class: "stack gap-8 items-center",
                             if let Some(src) = cover_src {
                                 img { class: "drawer-cover", src: "{src}" }
                             } else {
-                                div { class: "drawer-cover", style: "background: #25283d; display: flex; align-items: center; justify-content: center;",
+                                div { class: "drawer-cover row bg-surface-muted justify-center",
                                     "📖"
                                 }
                             }
 
                             button {
-                                class: "drawer-action-btn",
-                                style: "font-size: 11px; padding: 4px 8px; width: 100%;",
+                                class: "drawer-action-btn fs-xs w-full py-4 px-8",
                                 onclick: {
                                     let b_id = book_id.clone();
                                     let pick_title = translate(locale, "drawer.pick_cover_title").to_string();
                                     move |_| {
                                         let file = crate::platform::pick_file(
                                             &pick_title,
-                                            &[("Images", &["jpg", "jpeg", "png", "webp"])],
+                                            &[(translate(locale, "drawer.cover_filter"), &["jpg", "jpeg", "png", "webp"])],
                                         );
                                         if let Some(path) = file {
                                             on_change_cover.call((b_id.clone(), path));
@@ -221,9 +215,9 @@ pub fn DetailDrawer(
                             h3 { class: "drawer-title", "{title}" }
                             if let Some(ref s) = book.series {
                                 div {
-                                    style: "display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;",
+                                    class: "row flex-wrap items-center gap-8 mt-4",
                                     span {
-                                        style: "font-size: 13px; font-weight: 600; color: #a78bfa;",
+                                        class: "fs-md font-semibold text-violet-fg",
                                         if let Some(idx) = book.series_index {
                                             {translate_fmt(locale, "drawer.series_volume", &[("series", s), ("index", &idx.to_string())])}
                                         } else {
@@ -235,11 +229,10 @@ pub fn DetailDrawer(
                                             let series_target = s.clone();
                                             rsx! {
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "font-size: 11px; padding: 2px 8px; border-color: rgba(167, 139, 250, 0.45); color: #c4b5fd;",
-                                                    title: "Afficher tous les livres de cette série",
+                                                    class: "btn btn-secondary fs-xs py-2 px-8 border-c-violet-45 text-violet-fg-soft",
+                                                    title: translate(locale, "drawer.go_to_series_tooltip"),
                                                     onclick: move |_| go_cb.call(series_target.clone()),
-                                                    "Voir la série →"
+                                                    {translate(locale, "drawer.go_to_series")}
                                                 }
                                             }
                                         }
@@ -247,17 +240,17 @@ pub fn DetailDrawer(
                                 }
                             }
                             div { class: "drawer-author", "{author}" }
-                            div { style: "font-size: 12px; color: var(--text-muted); margin-top: 4px;", "{publisher}" }
+                            div { class: "fs-sm muted mt-4", "{publisher}" }
                             if let Some(ref isbn_val) = book.isbn {
-                                div { style: "font-size: 11px; color: var(--text-muted); font-family: monospace; margin-top: 3px;", "ISBN: {isbn_val}" }
+                                div { class: "fs-xs muted font-mono mt-3", "ISBN: {isbn_val}" }
                             }
                             if let Some(ref date_val) = book.publish_date {
-                                div { style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;", {translate_fmt(locale, "drawer.published", &[("date", date_val)])} }
+                                div { class: "fs-xs muted mt-2", {translate_fmt(locale, "drawer.published", &[("date", date_val)])} }
                             }
 
                             // Quick Status & Rating pills (BookOrbit BookDetailView style)
                             if let Some(status_cb) = on_change_status {
-                                div { style: "display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap;",
+                                div { class: "flex gap-5 flex-wrap mt-8",
                                     for (label, target, is_cur) in [
                                         (
                                             translate(locale, "nav.to_read"),
@@ -279,10 +272,10 @@ pub fn DetailDrawer(
                                             let b_id = book_id.clone();
                                             rsx! {
                                                 button {
-                                                    style: if is_cur {
-                                                        "padding: 3px 9px; font-size: 11px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-weight: 600; cursor: pointer;"
+                                                    class: if is_cur {
+                                                        "fs-xs rounded-md bg-accent text-on-accent border-accent font-semibold pointer py-3 px-9"
                                                     } else {
-                                                        "padding: 3px 9px; font-size: 11px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); cursor: pointer;"
+                                                        "fs-xs rounded-md bg-base text-secondary border-subtle pointer py-3 px-9"
                                                     },
                                                     onclick: move |_| status_cb.call((b_id.clone(), target)),
                                                     "{label}"
@@ -295,7 +288,7 @@ pub fn DetailDrawer(
 
                             // Quick Star Rating 1..5 (Calibre + BookOrbit style)
                             if let Some(rate_cb) = on_rate_book {
-                                div { style: "display: flex; align-items: center; gap: 3px; margin-top: 6px;",
+                                div { class: "row gap-3 mt-6",
                                     for star in 1_i32..=5 {
                                         {
                                             let b_id = book_id.clone();
@@ -305,10 +298,10 @@ pub fn DetailDrawer(
                                             rsx! {
                                                 button {
                                                     title: "{star} ★",
-                                                    style: if filled {
-                                                        "background: none; border: none; color: #fbbf24; font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1;"
+                                                    class: if filled {
+                                                        "bg-none border-0 text-warning-fg fs-lg pointer leading-1 py-0 px-2"
                                                     } else {
-                                                        "background: none; border: none; color: var(--text-muted); font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1; opacity: 0.45;"
+                                                        "bg-none border-0 muted fs-lg pointer leading-1 opacity-45 py-0 px-2"
                                                     },
                                                     onclick: move |_| rate_cb.call((b_id.clone(), next_val)),
                                                     "★"
@@ -320,8 +313,8 @@ pub fn DetailDrawer(
                             }
 
                             if book.progress_percent > 0.0 {
-                                div { style: "margin-top: 10px;",
-                                    div { style: "display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px;",
+                                div { class: "mt-10",
+                                    div { class: "flex justify-between fs-xs mb-4",
                                         span { {translate(locale, "drawer.progress")} }
                                         span { "{book.progress_percent:.0}%" }
                                     }
@@ -331,10 +324,9 @@ pub fn DetailDrawer(
                                 }
                             }
 
-                            div { style: "margin-top: auto; display: flex; flex-direction: column; gap: 8px;",
+                            div { class: "stack gap-8 mt-auto",
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "width: 100%; justify-content: center;",
+                                    class: "btn btn-primary w-full justify-center",
                                     onclick: {
                                         let book_clone = book.clone();
                                         move |_| on_read.call(book_clone.clone())
@@ -342,10 +334,9 @@ pub fn DetailDrawer(
                                     {translate(locale, "drawer.read_book")}
                                 }
 
-                                div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 8px;",
+                                div { class: "grid cols-2 gap-8",
                                     button {
-                                        class: "drawer-action-btn",
-                                        style: "justify-content: center; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border-color: rgba(59, 130, 246, 0.3); font-weight: 600;",
+                                        class: "drawer-action-btn justify-center bg-info-12 text-info-fg border-c-info-30 font-semibold",
                                         onclick: {
                                             let b_id = book_id.clone();
                                             move |_| on_enrich_metadata.call(b_id.clone())
@@ -353,8 +344,7 @@ pub fn DetailDrawer(
                                         {translate(locale, "drawer.enrich")}
                                     }
                                     button {
-                                        class: "drawer-action-btn",
-                                        style: "justify-content: center; background: rgba(167, 139, 250, 0.12); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.3); font-weight: 600;",
+                                        class: "drawer-action-btn justify-center bg-violet-12 text-violet-fg-soft border-c-violet-30 font-semibold",
                                         onclick: {
                                             let b_id = book_id.clone();
                                             move |_| on_export_file.call((b_id.clone(), None))
@@ -364,8 +354,7 @@ pub fn DetailDrawer(
                                 }
 
                                 button {
-                                    class: "drawer-action-btn",
-                                    style: "width: 100%; justify-content: space-between; font-size: 12px; color: var(--text-secondary);",
+                                    class: "drawer-action-btn w-full justify-between fs-sm text-secondary",
                                     onclick: move |_| {
                                         let cur = *show_more_actions.read();
                                         show_more_actions.set(!cur);
@@ -376,10 +365,9 @@ pub fn DetailDrawer(
 
                                 if *show_more_actions.read() {
                                     div {
-                                        style: "display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle);",
+                                        class: "stack gap-6 rounded-card bg-white-3 border-subtle p-8",
                                         button {
-                                            class: "drawer-action-btn",
-                                            style: "width: 100%; justify-content: center; background: rgba(99, 102, 241, 0.12); color: #818cf8; border-color: rgba(99, 102, 241, 0.3); font-weight: 600;",
+                                            class: "drawer-action-btn w-full justify-center bg-indigo-12 text-indigo-fg border-c-indigo-30 font-semibold",
                                             onclick: {
                                                 let book_clone = book.clone();
                                                 move |_| on_open_translate.call(book_clone.clone())
@@ -388,8 +376,7 @@ pub fn DetailDrawer(
                                         }
 
                                         button {
-                                            class: "drawer-action-btn",
-                                            style: "width: 100%; justify-content: center; background: rgba(52, 211, 153, 0.12); color: #34d399; border-color: rgba(52, 211, 153, 0.3); font-weight: 600;",
+                                            class: "drawer-action-btn w-full justify-center bg-emerald-12 text-success-fg border-c-emerald-30 font-semibold",
                                             onclick: {
                                                 let b_id = book_id.clone();
                                                 move |_| on_export_notes_md.call(b_id.clone())
@@ -399,8 +386,7 @@ pub fn DetailDrawer(
 
                                         if can_send_kindle {
                                             button {
-                                                class: "drawer-action-btn",
-                                                style: "width: 100%; justify-content: center; background: rgba(245, 158, 11, 0.12); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); font-weight: 600;",
+                                                class: "drawer-action-btn w-full justify-center bg-warning-12 text-warning-fg border-c-warning-30 font-semibold",
                                                 disabled: is_sending_kindle,
                                                 onclick: {
                                                     let book_clone = book.clone();
@@ -412,24 +398,22 @@ pub fn DetailDrawer(
                                         }
 
                                         if book.formats.iter().any(|f| f.format.eq_ignore_ascii_case("epub") || f.format.eq_ignore_ascii_case("kepub")) {
-                                            div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 6px;",
+                                            div { class: "grid cols-2 gap-6",
                                                 button {
-                                                    class: "drawer-action-btn",
-                                                    style: "justify-content: center; font-size: 11.5px; background: rgba(14, 165, 233, 0.12); color: #38bdf8; border-color: rgba(14, 165, 233, 0.3); font-weight: 600;",
+                                                    class: "drawer-action-btn justify-center fs-xs-plus bg-sky-deep-12 text-sky-fg border-c-sky-deep-30 font-semibold",
                                                     onclick: {
                                                         let book_clone = book.clone();
                                                         move |_| on_open_epub_editor.call(book_clone.clone())
                                                     },
-                                                    "🛠️ TOC EPUB"
+                                                    {translate(locale, "drawer.toc_epub")}
                                                 }
                                                 button {
-                                                    class: "drawer-action-btn",
-                                                    style: "justify-content: center; font-size: 11.5px; background: rgba(245, 158, 11, 0.12); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); font-weight: 600;",
+                                                    class: "drawer-action-btn justify-center fs-xs-plus bg-warning-12 text-warning-fg border-c-warning-30 font-semibold",
                                                     onclick: {
                                                         let b_id = book_id.clone();
                                                         move |_| on_polish_epub.call(b_id.clone())
                                                     },
-                                                    "✨ Polish EPUB"
+                                                    {translate(locale, "drawer.polish_epub")}
                                                 }
                                             }
                                         }
@@ -438,9 +422,9 @@ pub fn DetailDrawer(
 
                                 if !custom_columns.is_empty() {
                                     div {
-                                        style: "margin-top: 8px; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 6px;",
+                                        class: "stack rounded-lg bg-white-3 border-white-6 gap-6 p-10 mt-8",
                                         div {
-                                            style: "font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;",
+                                            class: "fs-xs font-bold muted uppercase tracking-wide",
                                             {translate(locale, "drawer.custom_columns")}
                                         }
                                         for col in custom_columns.iter() {
@@ -451,11 +435,11 @@ pub fn DetailDrawer(
                                                 let val = custom_values.get(&col.key).cloned().unwrap_or_default();
                                                 rsx! {
                                                     div {
-                                                        style: "display: flex; align-items: center; justify-content: space-between; gap: 8px;",
-                                                        label { style: "font-size: 12px; color: var(--text-secondary);", "{col_label}" }
+                                                        class: "row justify-between gap-8",
+                                                        label { class: "fs-sm text-secondary", "{col_label}" }
                                                         input {
                                                             r#type: "text",
-                                                            style: "width: 140px; font-size: 12px; padding: 3px 6px; border-radius: 4px; background: rgba(0,0,0,0.25); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.1);",
+                                                            class: "w-140 fs-sm rounded-sm bg-black-25 text-slate-fg-light border-white-10 py-3 px-6",
                                                             value: "{val}",
                                                             onchange: move |e| on_save_custom_value.call((b_id.clone(), col_key.clone(), e.value())),
                                                         }
@@ -479,8 +463,7 @@ pub fn DetailDrawer(
                                             };
                                             rsx! {
                                                 button {
-                                                    class: "drawer-action-btn",
-                                                    style: "width: 100%; justify-content: center; background: rgba(16, 185, 129, 0.12); color: #34d399; border-color: rgba(16, 185, 129, 0.3); font-weight: 600;",
+                                                    class: "drawer-action-btn w-full justify-center bg-success-12 text-success-fg border-c-success-30 font-semibold",
                                                     onclick: move |_| on_export_to_device.call((b_id.clone(), dev_kind)),
                                                     title: translate_fmt(locale, "drawer.export_to_title", &[("device", &dev_name)]),
                                                     {translate_fmt(locale, "drawer.send_to_device", &[("device", icon)])}
@@ -489,10 +472,9 @@ pub fn DetailDrawer(
                                         }
                                     }
                                 } else if *show_more_actions.read() {
-                                    div { style: "display: flex; gap: 6px;",
+                                    div { class: "flex gap-6",
                                         button {
-                                            class: "drawer-action-btn",
-                                            style: "flex: 1; font-size: 11px; justify-content: center;",
+                                            class: "drawer-action-btn flex-1 fs-xs justify-center",
                                             onclick: {
                                                 let b_id = book_id.clone();
                                                 move |_| on_export_to_device.call((b_id.clone(), vellum_domain::DeviceKind::Kobo))
@@ -500,8 +482,7 @@ pub fn DetailDrawer(
                                             {translate(locale, "drawer.to_kobo")}
                                         }
                                         button {
-                                            class: "drawer-action-btn",
-                                            style: "flex: 1; font-size: 11px; justify-content: center;",
+                                            class: "drawer-action-btn flex-1 fs-xs justify-center",
                                             onclick: {
                                                 let b_id = book_id.clone();
                                                 move |_| on_export_to_device.call((b_id.clone(), vellum_domain::DeviceKind::Kindle))
@@ -527,39 +508,37 @@ pub fn DetailDrawer(
 
                     div {
                         div {
-                            style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;",
-                            div { class: "sidebar-section-title", style: "margin-bottom: 0;", {translate(locale, "drawer.files_formats")} }
+                            class: "row justify-between mb-6",
+                            div { class: "sidebar-section-title mb-0", {translate(locale, "drawer.files_formats")} }
                             if let Some(attach_cb) = on_attach_format {
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "padding: 3px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;",
+                                    class: "btn btn-secondary fs-xs inline-flex items-center gap-4 py-3 px-8",
                                     onclick: {
                                         let b_id = book_id.clone();
                                         move |_| attach_cb.call(b_id.clone())
                                     },
                                     crate::components::LucideIcon { kind: crate::components::IconKind::Plus, size: 12 }
-                                    span { "Ajouter format" }
+                                    span { {translate(locale, "drawer.add_format")} }
                                 }
                             }
                         }
-                        div { style: "display: flex; flex-direction: column; gap: 6px;",
+                        div { class: "stack gap-6",
                             for fmt in formats.iter() {
                                 {
                                     let b_id = book_id.clone();
                                     let fmt_ext = fmt.format.clone();
                                     rsx! {
                                         div {
-                                            style: "display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 8px; font-size: 12px; gap: 8px;",
-                                            div { style: "display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;",
+                                            class: "row justify-between bg-base border-subtle rounded-lg fs-sm gap-8 py-8 px-12",
+                                            div { class: "row gap-8 min-w-0 flex-1",
                                                 span { class: "format-pill", "{fmt.format.to_uppercase()}" }
-                                                span { style: "color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{fmt.filename}" }
+                                                span { class: "text-primary nowrap overflow-hidden text-ellipsis", "{fmt.filename}" }
                                             }
-                                            div { style: "display: flex; align-items: center; gap: 8px; flex-shrink: 0;",
-                                                span { style: "color: var(--text-muted);", "{fmt.filesize / 1024} KB" }
+                                            div { class: "row gap-8 shrink-0",
+                                                span { class: "muted", "{fmt.filesize / 1024} KB" }
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 3px 7px; font-size: 11px; display: inline-flex; align-items: center;",
-                                                    title: "Télécharger ce format",
+                                                    class: "btn btn-secondary fs-xs inline-flex items-center py-3 px-7",
+                                                    title: translate(locale, "drawer.download_format"),
                                                     onclick: move |_| on_export_file.call((b_id.clone(), Some(fmt_ext.clone()))),
                                                     crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 12 }
                                                 }
@@ -571,17 +550,16 @@ pub fn DetailDrawer(
                         }
 
                         if !convertible_formats.is_empty() {
-                            div { style: "margin-top: 10px; padding: 10px 12px; background: rgba(99, 102, 241, 0.08); border: 1px dashed rgba(99, 102, 241, 0.3); border-radius: 8px;",
-                                div { style: "font-size: 11px; font-weight: 600; color: var(--accent-primary); margin-bottom: 6px;", {translate(locale, "drawer.convert_to")} }
-                                div { style: "display: flex; flex-wrap: wrap; gap: 6px;",
+                            div { class: "bg-indigo-8 border-dashed-indigo-30 rounded-lg py-10 px-12 mt-10",
+                                div { class: "fs-xs font-semibold text-accent mb-6", {translate(locale, "drawer.convert_to")} }
+                                div { class: "flex flex-wrap gap-6",
                                     for target in convertible_formats.iter() {
                                         {
                                             let b_id = book_id.clone();
                                             let tgt = target.clone();
                                             rsx! {
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 3px 8px; font-size: 11px; border-radius: 6px;",
+                                                    class: "btn btn-secondary fs-xs rounded-md py-3 px-8",
                                                     onclick: move |_| on_convert.call((b_id.clone(), tgt.clone())),
                                                     "⚡ {target}"
                                                 }
@@ -598,10 +576,9 @@ pub fn DetailDrawer(
                         div { class: "drawer-description", "{description}" }
                     }
 
-                    div { style: "margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end;",
+                    div { class: "border-t-subtle flex justify-end pt-16 mt-auto",
                         button {
-                            class: "btn btn-secondary",
-                            style: "color: var(--danger); border-color: rgba(239, 68, 68, 0.3); font-size: 12px;",
+                            class: "btn btn-secondary text-danger border-c-danger-30 fs-sm",
                             onclick: {
                                 let b_id = book_id.clone();
                                 move |_| on_delete.call(b_id.clone())

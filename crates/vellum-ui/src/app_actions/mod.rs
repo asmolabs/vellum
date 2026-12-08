@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
-use vellum_core::{DeviceService, Locale, MailService, SyncService};
+use vellum_core::{DeviceService, Locale, MailService, SeriesSuggestion, SyncService};
 use vellum_domain::{Book, DeviceKind, SmtpConfig};
 
 use crate::app_modals::OverlayHandlers;
@@ -23,7 +23,7 @@ pub(crate) struct AppActionContext {
     pub sync_service: Arc<SyncService>,
     pub device_service: Arc<DeviceService>,
     pub mail_service: Arc<MailService>,
-    pub opds_port: u16,
+    pub opds: vellum_core::OpdsAccess,
     pub books: Signal<Vec<Book>>,
     pub selected_book: Signal<Option<Book>>,
     pub active_reader: Signal<Option<ReaderSession>>,
@@ -53,10 +53,12 @@ pub(crate) struct AppActionContext {
     pub bracket_titles_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub ui_locale: Signal<Locale>,
     pub toast_msg: Signal<Option<(String, bool)>>,
     pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
+    pub pending_confirm: Signal<Option<crate::components::ConfirmRequest>>,
 }
 
 pub(crate) struct AppActions {
@@ -83,23 +85,35 @@ pub(crate) struct AppActions {
     pub overlay_handlers: OverlayHandlers,
 }
 
-pub(crate) fn import_paths_with_duplicate_check(
-    bs: &BookService,
-    paths: Vec<PathBuf>,
-) -> (
+/// Result of importing a batch of files: `(ok, errors, last_title, last_error, duplicates,
+/// series_suggestion)`. The series suggestion is only offered for a single successful import.
+pub(crate) type ImportOutcome = (
     usize,
     usize,
     String,
     String,
     Vec<crate::state::PendingDuplicateImport>,
-) {
+    Option<SeriesSuggestion>,
+);
+
+/// Imports `paths`, setting aside files that look like duplicates of existing books so the user
+/// can decide. `progress` receives the 1-based index of each processed file.
+pub(crate) fn import_paths_with_duplicate_check(
+    bs: &BookService,
+    paths: Vec<PathBuf>,
+    progress: Option<&tokio::sync::mpsc::UnboundedSender<usize>>,
+) -> ImportOutcome {
     let mut ok_count = 0usize;
     let mut err_count = 0usize;
     let mut last_title = String::new();
     let mut last_err = String::new();
+    let mut last_book = None;
     let mut duplicates = Vec::new();
 
-    for path in paths {
+    for (i, path) in paths.into_iter().enumerate() {
+        if let Some(tx) = progress {
+            let _ = tx.send(i + 1);
+        }
         match bs.check_file_duplicate(&path) {
             Ok(Some((incoming_title, incoming_author, dup))) => {
                 duplicates.push(crate::state::PendingDuplicateImport {
@@ -113,7 +127,8 @@ pub(crate) fn import_paths_with_duplicate_check(
             _ => match bs.import_book(&path) {
                 Ok(book) => {
                     ok_count += 1;
-                    last_title = book.title;
+                    last_title = book.title.clone();
+                    last_book = Some(book);
                 }
                 Err(e) => {
                     err_count += 1;
@@ -124,12 +139,26 @@ pub(crate) fn import_paths_with_duplicate_check(
         }
     }
 
-    (ok_count, err_count, last_title, last_err, duplicates)
-}
+    let suggestion = if ok_count == 1 && err_count == 0 && duplicates.is_empty() {
+        last_book
+            .as_ref()
+            .and_then(|b| bs.series().suggest_series_for_book(b).ok().flatten())
+    } else {
+        None
+    };
 
+    (
+        ok_count, err_count, last_title, last_err, duplicates, suggestion,
+    )
+}
+/// Shows a toast. Success messages fade after 4 s; errors stay until the user closes them,
+/// so a failure is never missed.
 pub(crate) fn show_toast(mut toast_msg: Signal<Option<(String, bool)>>, msg: String, ok: bool) {
     let expected = msg.clone();
     toast_msg.set(Some((msg, ok)));
+    if !ok {
+        return;
+    }
     spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(4)).await;
         if toast_msg
@@ -145,10 +174,25 @@ pub(crate) fn show_toast(mut toast_msg: Signal<Option<(String, bool)>>, msg: Str
 pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
     let bs = ctx.book_service.clone();
     let mut books_sig = ctx.books;
+    // Reloads the library off the UI thread; a generation counter drops results of refreshes
+    // superseded by a newer one so an older, slower load never overwrites fresher data.
+    let refresh_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let on_refresh = EventHandler::new(move |()| {
-        if let Ok(all) = bs.book_repo().find_all() {
-            books_sig.set(all);
-        }
+        let bs = bs.clone();
+        let generation = refresh_generation.clone();
+        let my_generation = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        spawn(async move {
+            let loaded = tokio::task::spawn_blocking(move || bs.all_books()).await;
+            match loaded {
+                Ok(Ok(all)) => {
+                    if generation.load(std::sync::atomic::Ordering::SeqCst) == my_generation {
+                        books_sig.set(all);
+                    }
+                }
+                Ok(Err(e)) => tracing::warn!("Rechargement de la bibliothèque impossible : {e}"),
+                Err(e) => tracing::warn!("Rechargement de la bibliothèque interrompu : {e}"),
+            }
+        });
     });
 
     let lib = library_ops::build_library_handlers(ctx.clone(), on_refresh);
@@ -157,7 +201,8 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
     let on_import = lib.on_import;
     let on_import_calibre = lib.on_import_calibre;
     let on_sync_now = sync.on_sync_now;
-    let opds_port = ctx.opds_port;
+    let web_url = ctx.opds.local_web_url();
+    let web_url_palette = web_url.clone();
     let bs_for_palette = ctx.book_service.clone();
     let on_palette_action = EventHandler::new(move |act: PaletteAction| match act {
         PaletteAction::SelectBook(b) => ctx.selected_book.set(Some(b)),
@@ -211,6 +256,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
             let bs_task = bs_for_palette.clone();
             let mut books_sig = ctx.books;
             let toast = ctx.toast_msg;
+            let loc = *ctx.ui_locale.read();
             spawn(async move {
                 match tokio::task::spawn_blocking(move || {
                     let report = bs_task.detect_and_update_languages(true)?;
@@ -223,33 +269,45 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
                         books_sig.set(refreshed);
                         show_toast(
                             toast,
-                            format!(
-                                "Langues détectées : {} ({} mis à jour)",
-                                report.detected_count, report.updated_count
+                            vellum_core::translate_fmt(
+                                loc,
+                                "actions.languages_detected",
+                                &[
+                                    ("detected", &report.detected_count.to_string()),
+                                    ("updated", &report.updated_count.to_string()),
+                                ],
                             ),
                             true,
                         );
                     }
                     Ok(Err(e)) => {
-                        show_toast(toast, format!("Erreur détection langues : {e}"), false);
+                        show_toast(toast, vellum_core::localized_error(loc, &e), false);
                     }
                     Err(e) => {
-                        show_toast(toast, format!("Erreur tâche : {e}"), false);
+                        show_toast(
+                            toast,
+                            vellum_core::translate_fmt(
+                                loc,
+                                "common.async_error",
+                                &[("error", &e.to_string())],
+                            ),
+                            false,
+                        );
                     }
                 }
             });
         }
-        PaletteAction::OpenDeviceManager => ctx.device_manager_open.set(true),
+        PaletteAction::OpenDeviceManager => ctx.view_mode.set(ViewMode::DeviceManager),
         PaletteAction::OpenImportRules => ctx.import_rules_open.set(true),
         PaletteAction::OpenWebCompanion => {
-            crate::platform::open_url(&format!("http://localhost:{opds_port}"));
+            crate::platform::open_url(&web_url_palette);
         }
         PaletteAction::SyncCloud => on_sync_now.call(()),
         PaletteAction::OpenSettings => ctx.settings_open.set(true),
     });
 
     let on_open_web_companion = EventHandler::new(move |_| {
-        crate::platform::open_url(&format!("http://localhost:{opds_port}"));
+        crate::platform::open_url(&web_url);
     });
 
     let on_detect_languages = EventHandler::new(move |_| {

@@ -356,4 +356,44 @@ pub trait DeviceSyncPlugin: VellumPlugin {
     ) -> VellumResult<PathBuf>;
     fn get_reading_progress(&self, mount_point: &Path) -> VellumResult<Vec<DeviceReadingProgress>>;
     fn get_annotations(&self, mount_point: &Path) -> VellumResult<Vec<DeviceAnnotation>>;
+
+    /// Deletes a book file from the connected device given its `relative_path`.
+    fn delete_book(&self, mount_point: &Path, relative_path: &Path) -> VellumResult<()> {
+        let target = resolve_device_book_path(mount_point, relative_path)?;
+        std::fs::remove_file(&target).map_err(|e| {
+            crate::VellumError::Plugin(format!("Impossible de supprimer {}: {e}", target.display()))
+        })
+    }
+}
+
+/// Resolves a device book `relative_path` against its mount point for destructive operations.
+/// Rejects `..` components and absolute paths outside the mount, and fails when the file is missing
+/// (e.g. store books whose `ContentID` is not a file path) instead of reporting a silent success.
+pub fn resolve_device_book_path(mount_point: &Path, relative_path: &Path) -> VellumResult<PathBuf> {
+    if relative_path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(crate::VellumError::Plugin(
+            "Chemin de suppression invalide (path traversal)".to_string(),
+        ));
+    }
+    let target = if relative_path.is_absolute() {
+        if !relative_path.starts_with(mount_point) {
+            return Err(crate::VellumError::Plugin(format!(
+                "Chemin hors de la liseuse refusé: {}",
+                relative_path.display()
+            )));
+        }
+        relative_path.to_path_buf()
+    } else {
+        mount_point.join(relative_path)
+    };
+    if !target.is_file() {
+        return Err(crate::VellumError::NotFound(format!(
+            "Fichier introuvable sur la liseuse: {}",
+            target.display()
+        )));
+    }
+    Ok(target)
 }

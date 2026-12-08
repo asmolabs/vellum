@@ -266,6 +266,65 @@ fn test_kobo_sync_plugin_lifecycle() {
 }
 
 #[test]
+fn test_kobo_list_books_filters_missing_sideloaded_files_and_includes_disk_files() {
+    let temp = TempDir::new().unwrap();
+    let kobo_mount = temp.path().join("KOBOeReader");
+    let kobo_dir = kobo_mount.join(".kobo");
+    let books_dir = kobo_mount.join("Books/Author");
+    std::fs::create_dir_all(&kobo_dir).unwrap();
+    std::fs::create_dir_all(&books_dir).unwrap();
+
+    // Existing sideloaded book
+    std::fs::write(books_dir.join("Present.kepub.epub"), b"epub").unwrap();
+    // Newly transferred book not yet in KoboReader.sqlite
+    std::fs::write(books_dir.join("NewTransfer.kepub.epub"), b"epub").unwrap();
+    // macOS AppleDouble file that must be ignored
+    std::fs::write(books_dir.join("._Present.kepub.epub"), b"appledouble").unwrap();
+
+    let db_path = kobo_dir.join("KoboReader.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE content (
+                ContentID TEXT PRIMARY KEY,
+                ContentType INTEGER,
+                Title TEXT,
+                Attribution TEXT,
+                ___PercentRead REAL,
+                ReadStatus INTEGER,
+                DateLastRead TEXT,
+                MimeType TEXT
+            )",
+            [],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO content (ContentID, ContentType, Title, Attribution, ___PercentRead)
+             VALUES ('file:///mnt/onboard/Books/Author/Present.kepub.epub', 6, 'Present Book', 'Some Author', 25.0)",
+            [],
+        )
+        .unwrap();
+        // Stale entry whose file was deleted or became FSCK0000.000
+        conn.execute(
+            "INSERT INTO content (ContentID, ContentType, Title, Attribution, ___PercentRead)
+             VALUES ('file:///mnt/onboard/Books/Author/Missing.kepub.epub', 6, 'Missing Book', 'Some Author', 0.0)",
+            [],
+        )
+        .unwrap();
+    }
+
+    let plugin = KoboSyncPlugin::new();
+    let books = plugin.list_books(&kobo_mount).unwrap();
+    let titles: Vec<&str> = books.iter().map(|b| b.title.as_str()).collect();
+
+    assert!(titles.contains(&"Present Book"));
+    assert!(titles.iter().any(|t| t.contains("NewTransfer")));
+    assert!(!titles.contains(&"Missing Book"));
+    assert!(!books.iter().any(|b| b.filename.starts_with("._")));
+}
+
+#[test]
 fn test_kindle_sync_plugin_lifecycle() {
     let temp = TempDir::new().unwrap();
     let kindle_mount = temp.path().join("Kindle");

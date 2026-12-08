@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -13,6 +12,7 @@ use super::html::{
     paginate_html_into_pages, replace_image_sources, sanitize_reader_html, wrap_with_reader_theme,
 };
 use super::{BookContentProvider, PageInfo, ReaderPage, DEFAULT_TARGET_CHARS_PER_PAGE};
+use vellum_domain::io::ReadLimitExt;
 
 pub struct EpubContentProvider {
     pages: Vec<ReaderPage>,
@@ -34,7 +34,7 @@ impl EpubContentProvider {
                 let mut image_map: HashMap<String, String> = HashMap::new();
                 let mut total_image_bytes: usize = 0;
                 for i in 0..archive.len().min(4096) {
-                    if let Ok(f) = archive.by_index(i) {
+                    if let Ok(mut f) = archive.by_index(i) {
                         let name = f.name().map(|n| n.to_string()).unwrap_or_default();
                         let lower = name.to_lowercase();
                         let mime = if std::path::Path::new(&lower)
@@ -74,8 +74,7 @@ impl EpubContentProvider {
                                 continue;
                             }
                             let mut bytes = Vec::new();
-                            let mut limited = std::io::Read::take(f, MAX_EPUB_IMAGE_BYTES + 1);
-                            if std::io::Read::read_to_end(&mut limited, &mut bytes).is_ok()
+                            if f.read_to_end_limited(&mut bytes).is_ok()
                                 && !bytes.is_empty()
                                 && (bytes.len() as u64) <= MAX_EPUB_IMAGE_BYTES
                             {
@@ -108,15 +107,8 @@ impl EpubContentProvider {
                     let mut p = None;
                     if let Ok(mut container) = archive.by_name("META-INF/container.xml") {
                         let mut content = String::new();
-                        if container.read_to_string(&mut content).is_ok() {
-                            static RE_ROOT: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#)
-                                        .expect("valid rootfile regex")
-                                });
-                            if let Some(caps) = RE_ROOT.captures(&content) {
-                                p = Some(caps[1].to_string());
-                            }
+                        if container.read_to_string_limited(&mut content).is_ok() {
+                            p = container_rootfile_path(&content);
                         }
                     }
                     if p.is_none() {
@@ -138,71 +130,13 @@ impl EpubContentProvider {
                 if let Some(opf_file_name) = &opf_path {
                     if let Ok(mut opf_file) = archive.by_name(opf_file_name) {
                         let mut opf_xml = String::new();
-                        if opf_file.read_to_string(&mut opf_xml).is_ok() {
-                            static RE_ITEM: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r"<item\s+[^>]*>").expect("valid item regex")
-                                });
-                            static RE_ID: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"id=["']([^"']+)["']"#).expect("valid id regex")
-                                });
-                            static RE_HREF: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"href=["']([^"']+)["']"#)
-                                        .expect("valid href regex")
-                                });
-                            static RE_SPINE: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r"(?s)<spine[^>]*>(.*?)</spine>")
-                                        .expect("valid spine regex")
-                                });
-                            static RE_ITEMREF: std::sync::LazyLock<Regex> =
-                                std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"<itemref\s+[^>]*idref=["']([^"']+)["']"#)
-                                        .expect("valid itemref regex")
-                                });
-
+                        if opf_file.read_to_string_limited(&mut opf_xml).is_ok() {
                             let opf_dir = Path::new(opf_file_name)
                                 .parent()
                                 .and_then(|p| p.to_str())
                                 .unwrap_or("");
 
-                            let mut manifest: HashMap<String, String> = HashMap::new();
-
-                            for mat in RE_ITEM.find_iter(&opf_xml) {
-                                let item_tag = mat.as_str();
-                                if let (Some(id_caps), Some(href_caps)) =
-                                    (RE_ID.captures(item_tag), RE_HREF.captures(item_tag))
-                                {
-                                    let id = id_caps[1].to_string();
-                                    let href = href_caps[1].to_string();
-                                    let full_path = normalize_zip_path(opf_dir, &href);
-                                    manifest.insert(id, full_path);
-                                }
-                            }
-
-                            if let Some(spine_caps) = RE_SPINE.captures(&opf_xml) {
-                                let spine_content = &spine_caps[1];
-                                for caps in RE_ITEMREF.captures_iter(spine_content) {
-                                    let idref = &caps[1];
-                                    if let Some(target_file) = manifest.get(idref) {
-                                        let lower = target_file.to_lowercase();
-                                        if std::path::Path::new(&lower)
-                                            .extension()
-                                            .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
-                                            || std::path::Path::new(&lower)
-                                                .extension()
-                                                .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
-                                            || std::path::Path::new(&lower)
-                                                .extension()
-                                                .is_some_and(|ext| ext.eq_ignore_ascii_case("htm"))
-                                        {
-                                            ordered_chapter_names.push(target_file.clone());
-                                        }
-                                    }
-                                }
-                            }
+                            ordered_chapter_names = opf_spine_documents(&opf_xml, opf_dir);
                         }
                     }
                 }
@@ -236,10 +170,9 @@ impl EpubContentProvider {
 
                 // 4. Load raw chapters (bounded per chapter against Zip Bombs)
                 for name in ordered_chapter_names.into_iter().take(2048) {
-                    if let Ok(ch_file) = archive.by_name(&name) {
+                    if let Ok(mut ch_file) = archive.by_name(&name) {
                         let mut raw_content = String::new();
-                        let mut limited = std::io::Read::take(ch_file, MAX_EPUB_CHAPTER_BYTES + 1);
-                        if std::io::Read::read_to_string(&mut limited, &mut raw_content).is_ok()
+                        if ch_file.read_to_string_limited(&mut raw_content).is_ok()
                             && (raw_content.len() as u64) <= MAX_EPUB_CHAPTER_BYTES
                             && !raw_content.trim().is_empty()
                         {
@@ -337,3 +270,106 @@ impl BookContentProvider for EpubContentProvider {
     impl_chapter_api!();
 }
 // 2. CBZ / CBR Provider
+
+/// `full-path` of the OPF package declared in `META-INF/container.xml`.
+fn container_rootfile_path(container_xml: &str) -> Option<String> {
+    if let Ok(doc) = roxmltree::Document::parse(container_xml) {
+        return doc
+            .descendants()
+            .find(|n| n.has_tag_name("rootfile"))
+            .and_then(|n| n.attribute("full-path"))
+            .map(str::to_string);
+    }
+    // Malformed XML: tolerant fallback
+    static RE_ROOT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#).expect("valid rootfile regex")
+    });
+    RE_ROOT
+        .captures(container_xml)
+        .map(|caps| caps[1].to_string())
+}
+
+/// HTML documents of the OPF spine, in reading order, as archive paths.
+/// Parsed with a real XML parser (attribute order, quoting and namespaces handled), with a
+/// tolerant regex fallback for malformed packages.
+fn opf_spine_documents(opf_xml: &str, opf_dir: &str) -> Vec<String> {
+    let is_html = |p: &str| {
+        let lower = p.to_lowercase();
+        lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
+    };
+    let mut manifest: HashMap<String, String> = HashMap::new();
+    let spine: Vec<String>;
+
+    if let Ok(doc) = roxmltree::Document::parse(opf_xml) {
+        for item in doc.descendants().filter(|n| n.tag_name().name() == "item") {
+            if let (Some(id), Some(href)) = (item.attribute("id"), item.attribute("href")) {
+                manifest.insert(id.to_string(), normalize_zip_path(opf_dir, href));
+            }
+        }
+        spine = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "itemref")
+            .filter_map(|n| n.attribute("idref"))
+            .map(str::to_string)
+            .collect();
+    } else {
+        static RE_ITEM: std::sync::LazyLock<Regex> =
+            std::sync::LazyLock::new(|| Regex::new(r#"<item\s+[^>]*>"#).expect("valid item regex"));
+        static RE_ID: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+            Regex::new(r#"\sid=["']([^"']+)["']"#).expect("valid id regex")
+        });
+        static RE_HREF: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+            Regex::new(r#"\shref=["']([^"']+)["']"#).expect("valid href regex")
+        });
+        static RE_ITEMREF: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+            Regex::new(r#"<itemref\s+[^>]*idref=["']([^"']+)["']"#).expect("valid itemref regex")
+        });
+        for mat in RE_ITEM.find_iter(opf_xml) {
+            let tag = mat.as_str();
+            if let (Some(id), Some(href)) = (RE_ID.captures(tag), RE_HREF.captures(tag)) {
+                manifest.insert(id[1].to_string(), normalize_zip_path(opf_dir, &href[1]));
+            }
+        }
+        spine = RE_ITEMREF
+            .captures_iter(opf_xml)
+            .map(|caps| caps[1].to_string())
+            .collect();
+    }
+
+    spine
+        .iter()
+        .filter_map(|idref| manifest.get(idref))
+        .filter(|path| is_html(path))
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod opf_tests {
+    use super::*;
+
+    #[test]
+    fn test_opf_spine_handles_attribute_order_and_namespaces() {
+        let opf = r#"<?xml version="1.0"?>
+            <opf:package xmlns:opf="http://www.idpf.org/2007/opf">
+              <opf:manifest>
+                <opf:item href="text/ch2.xhtml" media-type="application/xhtml+xml" id="c2"/>
+                <opf:item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                <opf:item id="css" href="style.css" media-type="text/css"/>
+              </opf:manifest>
+              <opf:spine><opf:itemref idref="c1"/><opf:itemref idref="c2"/><opf:itemref idref="css"/></opf:spine>
+            </opf:package>"#;
+        assert_eq!(
+            opf_spine_documents(opf, "OEBPS"),
+            vec![
+                "OEBPS/text/ch1.xhtml".to_string(),
+                "OEBPS/text/ch2.xhtml".to_string()
+            ]
+        );
+        assert_eq!(
+            container_rootfile_path(r#"<container><rootfiles><rootfile media-type="x" full-path="OEBPS/content.opf"/></rootfiles></container>"#)
+                .as_deref(),
+            Some("OEBPS/content.opf")
+        );
+    }
+}

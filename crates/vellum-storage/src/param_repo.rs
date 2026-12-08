@@ -20,7 +20,7 @@ impl ParamRepository {
     ) -> VellumResult<Option<Param>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT id, plugin_id, key, value, COALESCE(updated_at, '')
                      FROM params WHERE plugin_id = ?1 AND key = ?2",
@@ -145,7 +145,7 @@ impl ParamRepository {
     pub fn get_value(&self, key: &str) -> VellumResult<Option<String>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT value FROM params WHERE key = ?1 ORDER BY rowid DESC LIMIT 1",
                     params![key],
@@ -255,5 +255,20 @@ impl ParamRepository {
             }
         }
         Ok(())
+    }
+}
+
+impl vellum_domain::ParamStore for ParamRepository {
+    fn get_value(&self, key: &str) -> VellumResult<Option<String>> {
+        ParamRepository::get_value(self, key)
+    }
+    fn set_value(&self, key: &str, value: &str) -> VellumResult<()> {
+        ParamRepository::set_value(self, key, value)
+    }
+    fn find_by_plugin_id_and_key(&self, plugin_id: &str, key: &str) -> VellumResult<Option<Param>> {
+        ParamRepository::find_by_plugin_id_and_key(self, plugin_id, key)
+    }
+    fn save(&self, param: &Param) -> VellumResult<Param> {
+        ParamRepository::save(self, param)
     }
 }

@@ -2,6 +2,7 @@ pub mod clippings;
 pub mod generic;
 pub mod kepubify;
 pub mod kindle;
+pub mod kindle_mtp;
 pub mod kobo;
 
 pub use clippings::parse_kindle_clippings;

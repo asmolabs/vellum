@@ -121,7 +121,9 @@ impl ExternalScriptPlugin {
             cmd.env(env_key, v);
         }
 
-        let output = cmd.output()?;
+        let output = run_with_timeout(cmd, EXTERNAL_PLUGIN_TIMEOUT).map_err(|e| {
+            VellumError::Plugin(format!("External plugin '{}': {e}", self.descriptor.id))
+        })?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
@@ -345,4 +347,65 @@ impl BookTransformationPlugin for ExternalScriptPlugin {
         self.execute_command(&args, &stringify_config(config))?;
         Ok(output_file)
     }
+}
+
+/// External script plugins run as native processes with full user rights (trusted code):
+/// they are at least killed if they hang.
+const EXTERNAL_PLUGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn run_with_timeout(
+    mut cmd: Command,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Drain both pipes on threads so a chatty plugin cannot block on a full pipe buffer
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out_thread = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let err_thread = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("délai dépassé ({} s), processus arrêté", timeout.as_secs()),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: out_thread.join().unwrap_or_default(),
+        stderr: err_thread.join().unwrap_or_default(),
+    })
 }

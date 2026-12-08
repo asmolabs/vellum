@@ -63,7 +63,7 @@ impl VirtualLibraryRepository {
     pub fn find_all(&self) -> VellumResult<Vec<VirtualLibrary>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 let mut stmt = conn
                     .prepare(
                         "SELECT id, name, query, color, created_at
@@ -135,7 +135,7 @@ impl VirtualLibraryRepository {
     pub fn find_by_id(&self, id: &str) -> VellumResult<Option<VirtualLibrary>> {
         match self.db.backend() {
             DbBackend::Sqlite(_) => {
-                let conn = self.db.lock()?;
+                let conn = self.db.read()?;
                 conn.query_row(
                     "SELECT id, name, query, color, created_at
                      FROM virtual_libraries

@@ -20,6 +20,8 @@ pub fn BooksTable(
 ) -> Element {
     let total_books = books.len();
     let mut visible_table_count = use_signal(|| 150_usize);
+    // (scroll relative to the first row, viewport height, measured row height)
+    let mut table_metrics = use_signal(|| None::<(f64, f64, f64)>);
     let mut cols_open = use_signal(|| false);
     let show_author = use_signal(|| true);
     let show_series = use_signal(|| true);
@@ -58,14 +60,61 @@ pub fn BooksTable(
         });
     });
 
+    // Measures the real row height and scroll position so large tables render only the
+    // rows in view (spacer rows stand for the others).
+    use_effect(move || {
+        let mut eval = document::eval(
+            r#"
+            let pending = false;
+            const measure = () => {
+                pending = false;
+                const wrap = document.getElementById('vellum-books-table-wrap');
+                const row = wrap && wrap.querySelector('tbody tr[data-book-row]');
+                if (!wrap || !row) return;
+                const firstRowTop = row.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop
+                    - (parseFloat(row.dataset.offsetPx) || 0);
+                dioxus.send([wrap.scrollTop - firstRowTop, wrap.clientHeight, row.offsetHeight]);
+            };
+            const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(measure); } };
+            const attach = () => {
+                const wrap = document.getElementById('vellum-books-table-wrap');
+                if (!wrap) { setTimeout(attach, 300); return; }
+                wrap.addEventListener('scroll', schedule, { passive: true });
+                window.addEventListener('resize', schedule);
+                new MutationObserver(schedule).observe(wrap, { childList: true, subtree: true });
+                schedule();
+            };
+            attach();
+        "#,
+        );
+        spawn(async move {
+            while let Ok(m) = eval.recv::<(f64, f64, f64)>().await {
+                if *table_metrics.peek() != Some(m) {
+                    table_metrics.set(Some(m));
+                }
+            }
+        });
+    });
+
     let active_idx =
         crate::library_logic::resolve_active_index(&books, focused_book_id.read().as_deref())
             .unwrap_or(0);
     let active_id = books.get(active_idx).map(|b| b.id.clone());
     let cur_visible = (*visible_table_count.read()).min(total_books);
+    let table_window = (total_books > crate::library_logic::GRID_VIRTUALIZE_THRESHOLD)
+        .then(|| *table_metrics.read())
+        .flatten()
+        .filter(|(_, _, row_px)| *row_px > 0.0)
+        .map(|(scroll, viewport, row_px)| {
+            crate::library_logic::compute_table_window(total_books, scroll, viewport, row_px)
+        });
+    let (row_start, row_end, spacer_top, spacer_bottom) = match table_window {
+        Some(w) => (w.start_idx, w.end_idx, w.top_spacer_px, w.bottom_spacer_px),
+        None => (0, cur_visible, 0.0, 0.0),
+    };
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; flex: 1; min-height: 0;",
+        div { class: "stack flex-1 min-h-0",
             if show_carousel && !books.is_empty() {
                 {
                     let total = books.len();
@@ -149,12 +198,12 @@ pub fn BooksTable(
                                                 if let Some(src) = cover_src {
                                                     img {
                                                         src: "{src}",
-                                                        style: "width: 100%; height: 100%; object-fit: cover; pointer-events: none;",
+                                                        class: "w-full h-full object-cover pointer-events-none",
                                                     }
                                                 } else {
-                                                    div { style: "padding: 10px; text-align: center; font-size: 11px; color: var(--text-secondary);",
-                                                        div { style: "font-size: 26px; margin-bottom: 6px;", "📖" }
-                                                        div { style: "font-weight: 600;", "{b.title}" }
+                                                    div { class: "text-center fs-xs text-secondary p-10",
+                                                        div { class: "fs-3xl-plus mb-6", "📖" }
+                                                        div { class: "font-semibold", "{b.title}" }
                                                     }
                                                 }
                                             }
@@ -176,17 +225,15 @@ pub fn BooksTable(
                             }
 
                             div { class: "coverflow-info",
-                                span { style: "font-weight: 700;", "{active_book.title}" }
-                                span { style: "color: var(--text-muted);", "— {active_book.author}" }
+                                span { class: "font-bold", "{active_book.title}" }
+                                span { class: "muted", "— {active_book.author}" }
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "padding: 3px 10px; font-size: 11px; border-radius: 6px;",
+                                    class: "btn btn-primary fs-xs rounded-md py-3 px-10",
                                     onclick: move |_| on_read.call(active_read.clone()),
                                     {translate(locale, "table.read_btn")}
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "padding: 3px 10px; font-size: 11px; border-radius: 6px;",
+                                    class: "btn btn-secondary fs-xs rounded-md py-3 px-10",
                                     onclick: move |_| on_select.call(active_detail.clone()),
                                     {translate(locale, "table.details_btn")}
                                 }
@@ -196,23 +243,22 @@ pub fn BooksTable(
                 }
             }
 
-            div { style: "display: flex; justify-content: flex-end; padding: 0 4px 6px; position: relative;",
+            div { class: "flex justify-end relative px-4 pt-0 pb-6",
                 button {
-                    class: "btn btn-secondary",
-                    style: "padding: 4px 10px; font-size: 11.5px; border-radius: 7px; cursor: pointer;",
+                    class: "btn btn-secondary fs-xs-plus rounded-md pointer py-4 px-10",
                     onclick: move |_| {
                         let next = !*cols_open.read();
                         cols_open.set(next);
                     },
-                    "⚙ Colonnes"
+                    {translate(locale, "table.columns_btn")}
                 }
                 if *cols_open.read() {
                     div {
-                        style: "position: fixed; inset: 0; z-index: 110;",
+                        class: "backdrop-110",
                         onclick: move |_| cols_open.set(false),
                     }
                     div {
-                        style: "position: absolute; top: 32px; right: 4px; width: 190px; background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 10px; padding: 10px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); z-index: 120; display: flex; flex-direction: column; gap: 6px; font-size: 12px;",
+                        class: "stack absolute top-32 right-4 w-190 bg-surface border-active rounded-card shadow-16-40-60 z-120 gap-6 fs-sm p-10",
                         for (label, mut sig) in [
                             (translate(locale, "table.col_author"), show_author),
                             (translate(locale, "table.col_series"), show_series),
@@ -221,7 +267,7 @@ pub fn BooksTable(
                             (translate(locale, "table.col_progress"), show_progress),
                         ] {
                             label {
-                                style: "display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-primary);",
+                                class: "row gap-8 pointer text-primary",
                                 input {
                                     r#type: "checkbox",
                                     checked: *sig.read(),
@@ -240,20 +286,23 @@ pub fn BooksTable(
                 table { class: "books-table",
                     thead {
                         tr {
-                            th { style: "width: 34px;", "" }
-                            th { style: "width: 44px;", "" }
+                            th { class: "w-34", "" }
+                            th { class: "w-44", "" }
                             th { {translate(locale, "table.col_title")} }
                             if *show_author.read() { th { {translate(locale, "table.col_author")} } }
                             if *show_series.read() { th { {translate(locale, "table.col_series")} } }
                             if *show_formats.read() { th { {translate(locale, "table.col_formats")} } }
                             if *show_tags.read() { th { {translate(locale, "table.col_tags")} } }
-                            if *show_progress.read() { th { style: "width: 90px;", {translate(locale, "table.col_progress")} } }
-                            if has_connected_device { th { style: "width: 95px; text-align: center;", "Liseuse" } }
-                            th { style: "width: 92px; text-align: right;", {translate(locale, "table.col_actions")} }
+                            if *show_progress.read() { th { class: "w-90", {translate(locale, "table.col_progress")} } }
+                            if has_connected_device { th { class: "w-95 text-center", {translate(locale, "table.col_device")} } }
+                            th { class: "w-92 text-right", {translate(locale, "table.col_actions")} }
                         }
                     }
                     tbody {
-                        for b in books[..cur_visible].iter() {
+                        if spacer_top > 0.0 {
+                            tr { "aria-hidden": "true", style: "height: {spacer_top}px;" }
+                        }
+                        for b in books[row_start..row_end].iter() {
                             {
                                 let is_active = active_id.as_deref() == Some(b.id.as_str());
                                 let is_checked = selected_ids.contains(&b.id);
@@ -280,6 +329,8 @@ pub fn BooksTable(
                                 rsx! {
                                     tr {
                                         key: "row-{b.id}",
+                                        "data-book-row": "1",
+                                        "data-offset-px": "{spacer_top}",
                                         class: if is_active { "book-row active-row" } else { "book-row" },
                                         onclick: move |_| {
                                             focused_book_id.set(Some(id_focus.clone()));
@@ -295,86 +346,77 @@ pub fn BooksTable(
                                             }
                                         }
                                         td {
-                                            div { style: "width: 28px; height: 40px; border-radius: 4px; overflow: hidden; background: #181b2c; display: flex; align-items: center; justify-content: center;",
+                                            div { class: "row w-28 h-40 rounded-sm overflow-hidden bg-surface-raised justify-center",
                                                 if let Some(src) = cover_src {
                                                     img {
                                                         src: "{src}",
-                                                        style: "width: 100%; height: 100%; object-fit: cover;",
+                                                        class: "cover-fill",
                                                     }
                                                 } else {
-                                                    span { style: "font-size: 13px;", "📘" }
+                                                    span { class: "fs-md", "📘" }
                                                 }
                                             }
                                         }
-                                        td { style: "font-weight: 600;",
+                                        td { class: "font-semibold",
                                             if let Some((flag, lang_name)) = vellum_core::effective_book_language(b)
                                                 .as_deref()
                                                 .and_then(vellum_core::language_flag_and_name)
                                             {
-                                                span {
-                                                    title: "{lang_name}",
-                                                    style: "margin-right: 6px; font-size: 13px;",
-                                                    "{flag}"
-                                                }
+                                                span { class: "mr-6 fs-md", title: "{lang_name}", "{flag}" }
                                             }
                                             "{b.title}"
                                         }
-                                        if *show_author.read() { td { style: "color: var(--text-secondary);", "{b.author}" } }
-                                        if *show_series.read() { td { style: "color: var(--text-muted);", "{series_label}" } }
+                                        if *show_author.read() { td { class: "text-secondary", "{b.author}" } }
+                                        if *show_series.read() { td { class: "muted", "{series_label}" } }
                                         if *show_formats.read() {
                                             td {
                                                 span { class: "format-pill", "{fmts_label}" }
                                             }
                                         }
                                         if *show_tags.read() {
-                                            td { style: "color: var(--text-muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{tags_label}" }
+                                            td { class: "muted max-w-180 overflow-hidden text-ellipsis nowrap", "{tags_label}" }
                                         }
                                         if *show_progress.read() {
                                             td {
-                                                div { style: "display: flex; align-items: center; gap: 6px;",
-                                                    div { style: "flex: 1; height: 5px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden;",
-                                                        div { style: "width: {b.progress_percent}%; height: 100%; background: var(--accent-primary);" }
+                                                div { class: "row gap-6",
+                                                    div { class: "flex-1 h-5 bg-white-8 rounded-pill overflow-hidden",
+                                                        div { class: "h-full bg-accent", style: "width: {b.progress_percent}%;" }
                                                     }
-                                                    span { style: "font-size: 11px; color: var(--text-muted);", "{b.progress_percent}%" }
+                                                    span { class: "fs-xs muted", "{b.progress_percent}%" }
                                                 }
                                             }
                                         }
                                         if has_connected_device {
-                                            td { style: "text-align: center;",
+                                            td { class: "text-center",
                                                 if on_device_book_ids.contains(&b.id) {
-                                                    span {
-                                                        class: "format-pill",
-                                                        style: "background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);",
-                                                        "📱 Oui"
+                                                    span { class: "format-pill bg-emerald-20 text-success-fg border-emerald-40",
+                                                        {translate(locale, "table.on_device_yes")}
                                                     }
                                                 } else {
-                                                    span { style: "color: var(--text-muted); font-size: 12px;", "—" }
+                                                    span { class: "muted fs-sm", "—" }
                                                 }
                                             }
                                         }
                                         td {
-                                            style: "text-align: right;",
+                                            class: "text-right",
                                             onclick: move |e| e.stop_propagation(),
-                                            div { style: "display: inline-flex; gap: 6px;",
+                                            div { class: "inline-flex gap-6",
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 4px 8px; font-size: 11px;",
+                                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                                     title: translate(locale, "table.read_short"),
                                                     onclick: move |_| on_read.call(b_read.clone()),
                                                     "📖"
                                                 }
                                                 button {
-                                                    class: "btn btn-secondary",
-                                                    style: "padding: 4px 8px; font-size: 11px;",
+                                                    class: "btn btn-secondary fs-xs py-4 px-8",
                                                     title: translate(locale, "table.details_short"),
                                                     onclick: move |_| on_select.call(b_detail.clone()),
                                                     "ℹ️"
                                                 }
                                                 if let Some(dl_cb) = on_download {
                                                     button {
-                                                        class: "btn btn-secondary",
-                                                        style: "padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center;",
-                                                        title: "Télécharger",
+                                                        class: "btn btn-secondary fs-xs inline-flex items-center py-4 px-8",
+                                                        title: translate(locale, "common.download"),
                                                         onclick: move |_| dl_cb.call(b_dl.clone()),
                                                         crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
                                                     }
@@ -385,14 +427,16 @@ pub fn BooksTable(
                                 }
                             }
                         }
+                        if spacer_bottom > 0.0 {
+                            tr { "aria-hidden": "true", style: "height: {spacer_bottom}px;" }
+                        }
                     }
                 }
-                if cur_visible < total_books {
+                if table_window.is_none() && cur_visible < total_books {
                     div {
-                        style: "display: flex; justify-content: center; padding: 14px 0;",
+                        class: "flex justify-center py-14 px-0",
                         button {
-                            class: "btn btn-secondary",
-                            style: "font-size: 12px;",
+                            class: "btn btn-secondary fs-sm",
                             onclick: move |_| {
                                 let cur = *visible_table_count.peek();
                                 visible_table_count.set((cur + 100).min(total_books));

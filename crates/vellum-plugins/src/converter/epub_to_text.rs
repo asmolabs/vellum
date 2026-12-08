@@ -2,8 +2,8 @@ use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookConverterPlugin, PluginDescriptor, PluginType, TestResult, VellumError, VellumPlugin,
     VellumResult,
@@ -98,7 +98,7 @@ impl BookConverterPlugin for EpubToTextConverterPlugin {
         for chap in chapter_paths {
             if let Ok(mut entry) = zip.by_name(&chap) {
                 let mut html = String::new();
-                if entry.read_to_string(&mut html).is_ok() {
+                if entry.read_to_string_limited(&mut html).is_ok() {
                     let plain = html_to_plain_text(&html);
                     if !plain.is_empty() {
                         if !out_text.is_empty() {

@@ -676,14 +676,107 @@ async fn test_opds_server_auth_and_security_headers() {
 }
 
 #[tokio::test]
+async fn test_opds_server_session_cookie_cors_csrf_and_csp() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = vellum_core::opds_server::OpdsServer::router_with_token(
+        book_service,
+        Some("secret-token".to_string()),
+    );
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    // `?token=` on the Web Companion page sets an HttpOnly SameSite=Strict session cookie and a CSP
+    let page = client
+        .get(format!("{base}/?token=secret-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), 200);
+    let cookie = page
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    assert!(cookie.starts_with("vellum_token=secret-token"));
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    let csp = page
+        .headers()
+        .get("content-security-policy")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    let body = page.text().await.unwrap();
+    assert!(!body.contains("__CSP_NONCE__"));
+    assert!(!body.contains("onclick="));
+    assert!(csp.contains("script-src 'nonce-"));
+
+    // The session cookie authenticates later same-origin requests
+    let with_cookie = client
+        .get(format!("{base}/api/status"))
+        .header("cookie", "vellum_token=secret-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(with_cookie.status(), 200);
+
+    // OPDS readers (KOReader) authenticate with HTTP Basic, the token being the password
+    let basic = client
+        .get(format!("{base}/opds"))
+        .basic_auth("koreader", Some("secret-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(basic.status(), 200);
+    let bad_basic = client
+        .get(format!("{base}/opds"))
+        .basic_auth("koreader", Some("nope"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_basic.status(), 401);
+
+    // No cross-origin site is allowed by default
+    let cors = client
+        .get(format!("{base}/api/status"))
+        .bearer_auth("secret-token")
+        .header("origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert!(cors.headers().get("access-control-allow-origin").is_none());
+
+    // Cross-site state-changing requests are refused even with valid credentials
+    let csrf = client
+        .post(format!("{base}/api/sync"))
+        .header("cookie", "vellum_token=secret-token")
+        .header("origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(csrf.status(), 403);
+}
+
+#[tokio::test]
 async fn test_i18n_persistence_and_api_endpoint() {
     let temp = TempDir::new().expect("tempdir");
     let book_service = create_test_services(&temp);
 
     book_service
+        .settings()
         .set_ui_locale(vellum_core::Locale::En)
         .expect("persist en locale");
-    assert_eq!(book_service.get_ui_locale(), vellum_core::Locale::En);
+    assert_eq!(
+        book_service.settings().get_ui_locale(),
+        vellum_core::Locale::En
+    );
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -765,6 +858,12 @@ fn test_web_companion_assets_security_and_dom_invariants() {
     assert!(reader_html.contains("/api/books/${encodeURIComponent(bookId)}/chapter/"));
     assert!(!reader_html.contains("/api/books/${bookId}/"));
     assert!(reader_html.contains("/api/i18n"));
+
+    // No inline event handlers (they would be blocked by the CSP and are an XSS vector)
+    for html in [lib_html, reader_html] {
+        assert!(!html.contains("onclick="));
+        assert!(html.contains("<script nonce=\"__CSP_NONCE__\">"));
+    }
 }
 
 #[tokio::test]
@@ -1127,7 +1226,7 @@ async fn test_web_companion_upload_and_metadata_edit() {
         .unwrap();
     assert_eq!(edit_res.status(), 200);
     let updated: vellum_core::opds_server::BookDto = edit_res.json().await.unwrap();
-    assert_eq!(updated.title, "Dune Messiah");
+    assert_eq!(updated.title, "[Dune-02] Dune Messiah");
     assert_eq!(updated.author, "Frank Herbert");
     assert_eq!(updated.series.as_deref(), Some("Dune"));
     assert_eq!(updated.series_index, Some(2.0));

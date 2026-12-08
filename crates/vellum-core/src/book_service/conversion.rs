@@ -103,7 +103,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let target_ext = target_format.trim().to_lowercase();
         if book
@@ -184,16 +184,10 @@ impl BookService {
 
         let saved = self.book_repo.save(&book)?;
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -202,7 +196,7 @@ impl BookService {
         let book = self
             .book_repo
             .find_by_id(req.book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", req.book_id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(req.book_id.to_string()))?;
 
         let mut _temp_guard = None;
         let epub_path = if let Some(fmt) = book
@@ -286,7 +280,7 @@ impl BookService {
             new_book.add_tag(t.clone());
         }
         let tag_tr = vellum_domain::Tag::new(format!("Traduction {}", req.target_lang));
-        let _ = self.tag_repo.save(&tag_tr);
+        self.tag_repo.save(&tag_tr)?;
         new_book.add_tag(tag_tr);
 
         let file_size = fs::metadata(&dest_abs).map_or(0, |m| m.len());
@@ -347,7 +341,7 @@ impl BookService {
         let book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         let format_entry = if let Some(pref) = preferred_format {
             book.formats

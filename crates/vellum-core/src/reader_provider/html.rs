@@ -70,6 +70,18 @@ pub fn sanitize_reader_html(html: &str) -> String {
         .add_url_schemes(["data"])
         .add_generic_attributes(["class", "id", "alt", "title"])
         .add_tag_attributes("img", ["src", "alt", "width", "height", "loading"])
+        // `data:` URLs are only needed for inline images: refuse them on links and anything else
+        .attribute_filter(|element, attribute, value| {
+            let lower = value.trim_start().to_ascii_lowercase();
+            if !lower.starts_with("data:") {
+                return Some(value.into());
+            }
+            let is_raster_image = element == "img"
+                && attribute == "src"
+                && lower.starts_with("data:image/")
+                && !lower.starts_with("data:image/svg");
+            is_raster_image.then(|| value.into())
+        })
         .clean(body_only)
         .to_string()
         .trim()
@@ -365,6 +377,9 @@ mod tests {
         assert!(clean.contains("<h1>Chapitre 1</h1>"));
         assert!(clean.contains("Texte normal"));
         assert!(clean.contains("data:image/png;base64,iVBORw0KGgo="));
+        let link =
+            sanitize_reader_html(r#"<a href="data:text/html,<script>alert(1)</script>">x</a>"#);
+        assert!(!link.contains("data:"));
         assert!(!clean.contains("onerror"));
         assert!(!clean.contains("onclick"));
         assert!(!clean.contains("onload"));

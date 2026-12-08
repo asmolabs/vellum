@@ -15,10 +15,14 @@ pub mod entity;
 pub mod epub;
 pub mod error;
 pub mod health;
+pub mod io;
 pub mod news;
+pub mod paths;
 pub mod plugin;
+pub mod ports;
 pub mod sync;
 pub mod template;
+pub mod text;
 
 pub use config::{
     default_data_dir, load_connection_profile, save_connection_profile, AppConfig,
@@ -32,11 +36,13 @@ pub use epub::{EpubDiagnostics, EpubIssue, EpubIssueSeverity, EpubTocEntry};
 pub use error::{VellumError, VellumResult};
 pub use health::{DuplicatePair, IncompleteBookIssue, LibraryHealthReport, MissingFileIssue};
 pub use news::{NewsArticle, NewsFeedConfig, NewsRecipe};
+pub use paths::{is_safe_relative_path, safe_join};
 pub use plugin::{
     BookConverterPlugin, BookFormatPlugin, BookTransformationPlugin, ConfigField, DeviceAnnotation,
     DeviceBookInfo, DeviceKind, DeviceReadingProgress, DeviceSyncPlugin, ExtractedMetadata,
     LibraryPlugin, LibraryPluginInfo, MetadataEnricherPlugin, PluginDescriptor, PluginType,
     TestResult, VellumPlugin,
 };
+pub use ports::{BookStore, ParamStore, SyncStore, TagStore};
 pub use sync::{CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport};
-pub use template::{NamingTemplate, DEFAULT_NAMING_TEMPLATE};
+pub use template::{bracket_title, series_title_prefix, NamingTemplate, DEFAULT_NAMING_TEMPLATE};

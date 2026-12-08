@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
-use vellum_core::{translate, translate_fmt, FolderSyncBackend, SecretStore, SyncService};
+use vellum_core::{translate, translate_fmt, FolderSyncBackend, SyncService};
 use vellum_domain::{Book, CloudSyncMode, DeviceKind, SmtpConfig};
 
 use super::{show_toast, AppActionContext};
@@ -30,20 +30,10 @@ fn persist_sync_config(
     mut sync_config: Signal<vellum_domain::CloudSyncConfig>,
 ) {
     let cfg = ss.config();
-    let secrets = SecretStore::default();
-    match cfg.google_client_secret.as_deref() {
-        Some(secret) if !secret.trim().is_empty() => {
-            let _ = secrets.set_secret("gdrive_client_secret", secret);
-        }
-        _ => {
-            let _ = secrets.delete_secret("gdrive_client_secret");
-        }
-    }
-    let mut persisted_cfg = cfg.clone();
-    persisted_cfg.google_client_secret = None;
-    if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-        let _ = bs.param_repo().set_value("cloud_sync_config", &cfg_json);
-    }
+    crate::platform::warn_on_err(
+        bs.settings().save_cloud_sync_config(&cfg),
+        "Enregistrement de la configuration de synchronisation impossible",
+    );
     sync_config.set(cfg);
 }
 
@@ -55,51 +45,102 @@ pub(super) fn build_sync_handlers(
         let ds = ctx.device_service.clone();
         move |(b_id, kind): (String, DeviceKind)| {
             let locale = *ctx.ui_locale.read();
-            match ds.export_book_to_device(&b_id, kind, None) {
-                Ok(_) => show_toast(
-                    ctx.toast_msg,
-                    translate_fmt(
-                        locale,
-                        "actions.device_exported",
-                        &[("device", &format!("{kind:?}"))],
-                    ),
-                    true,
+            show_toast(
+                ctx.toast_msg,
+                translate_fmt(
+                    locale,
+                    "actions.device_exporting",
+                    &[("device", &format!("{kind:?}"))],
                 ),
-                Err(e) => {
-                    tracing::error!("Device export error ({kind:?}): {e}");
-                    show_toast(
-                        ctx.toast_msg,
-                        translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
-                        false,
-                    );
+                true,
+            );
+            let ds_task = ds.clone();
+            let toast_msg = ctx.toast_msg;
+            spawn(async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    ds_task.export_book_to_device(&b_id, kind, None)
+                })
+                .await;
+                match res {
+                    Ok(Ok(_)) => show_toast(
+                        toast_msg,
+                        translate_fmt(
+                            locale,
+                            "actions.device_exported",
+                            &[("device", &format!("{kind:?}"))],
+                        ),
+                        true,
+                    ),
+                    Ok(Err(e)) => {
+                        tracing::error!("Device export error ({kind:?}): {e}");
+                        show_toast(toast_msg, vellum_core::localized_error(locale, &e), false);
+                    }
+                    Err(e) => {
+                        tracing::error!("Device export join error ({kind:?}): {e}");
+                        show_toast(
+                            toast_msg,
+                            translate_fmt(
+                                locale,
+                                "common.task_interrupted",
+                                &[("error", &e.to_string())],
+                            ),
+                            false,
+                        );
+                    }
                 }
-            }
+            });
         }
     });
 
     let on_sync_device = EventHandler::new({
         let ds = ctx.device_service.clone();
         move |kind: DeviceKind| {
+            if *ctx.is_syncing.read() {
+                return;
+            }
             let locale = *ctx.ui_locale.read();
-            let _ = ds.sync_reading_progress(kind, None);
-            let _ = ds.import_books_from_device(kind, None);
-            on_refresh.call(());
-            ctx.connected_devices.set(ds.detect_connected_devices());
+            ctx.is_syncing.set(true);
             show_toast(
                 ctx.toast_msg,
                 translate_fmt(
                     locale,
-                    "actions.device_synced",
+                    "actions.device_syncing",
                     &[("device", &format!("{kind:?}"))],
                 ),
                 true,
             );
+            let ds_task = ds.clone();
+            let mut is_syncing = ctx.is_syncing;
+            let mut connected_devices = ctx.connected_devices;
+            let toast_msg = ctx.toast_msg;
+            spawn(async move {
+                let devs = tokio::task::spawn_blocking(move || {
+                    let _ = ds_task.sync_reading_progress(kind, None);
+                    let _ = ds_task.import_books_from_device(kind, None);
+                    ds_task.detect_connected_devices()
+                })
+                .await;
+                is_syncing.set(false);
+                if let Ok(list) = devs {
+                    connected_devices.set(list);
+                }
+                on_refresh.call(());
+                show_toast(
+                    toast_msg,
+                    translate_fmt(
+                        locale,
+                        "actions.device_synced",
+                        &[("device", &format!("{kind:?}"))],
+                    ),
+                    true,
+                );
+            });
         }
     });
 
     let on_sync_now = EventHandler::new({
         let ss = ctx.sync_service.clone();
-        let pr = ctx.book_service.param_repo().clone();
+        let pr = ctx.book_service.clone();
         move |()| {
             if *ctx.is_syncing.read() {
                 return;
@@ -114,9 +155,10 @@ pub(super) fn build_sync_handlers(
                 let res = tokio::task::spawn_blocking(move || {
                     let r = ss_cloned.sync_now();
                     let cfg = ss_cloned.config();
-                    if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        let _ = pr_cloned.set_value("cloud_sync_config", &cfg_json);
-                    }
+                    crate::platform::warn_on_err(
+                        pr_cloned.settings().save_cloud_sync_config(&cfg),
+                        "Enregistrement de la configuration de synchronisation impossible",
+                    );
                     (r, cfg)
                 })
                 .await;
@@ -242,7 +284,7 @@ pub(super) fn build_sync_handlers(
 
     let on_connect_gdrive = EventHandler::new({
         let ss = ctx.sync_service.clone();
-        let pr = ctx.book_service.param_repo().clone();
+        let pr = ctx.book_service.clone();
         move |()| {
             let locale = *ctx.ui_locale.read();
             ctx.sync_message.set(Some(
@@ -254,9 +296,10 @@ pub(super) fn build_sync_handlers(
                 let res = tokio::task::spawn_blocking(move || {
                     let r = ss_cloned.connect_google_drive();
                     let cfg = ss_cloned.config();
-                    if let Ok(cfg_json) = serde_json::to_string(&cfg) {
-                        let _ = pr_cloned.set_value("cloud_sync_config", &cfg_json);
-                    }
+                    crate::platform::warn_on_err(
+                        pr_cloned.settings().save_cloud_sync_config(&cfg),
+                        "Enregistrement de la configuration de synchronisation impossible",
+                    );
                     (r, cfg)
                 })
                 .await;
@@ -306,20 +349,13 @@ pub(super) fn build_sync_handlers(
     });
 
     let on_save_smtp = EventHandler::new({
-        let pr = ctx.book_service.param_repo().clone();
+        let bs = ctx.book_service.clone();
         move |cfg: SmtpConfig| {
             ctx.smtp_config.set(cfg.clone());
-            let secrets = SecretStore::default();
-            if cfg.password.trim().is_empty() {
-                let _ = secrets.delete_secret("smtp_password");
-            } else {
-                let _ = secrets.set_secret("smtp_password", &cfg.password);
-            }
-            let mut persisted_cfg = cfg;
-            persisted_cfg.password.clear();
-            if let Ok(cfg_json) = serde_json::to_string(&persisted_cfg) {
-                let _ = pr.set_value("smtp_config", &cfg_json);
-            }
+            crate::platform::warn_on_err(
+                bs.settings().save_smtp_config(&cfg),
+                "Enregistrement de la configuration SMTP impossible",
+            );
         }
     });
 
@@ -369,7 +405,7 @@ pub(super) fn build_sync_handlers(
                         tracing::error!("Kindle send error: {e}");
                         show_toast(
                             ctx.toast_msg,
-                            translate_fmt(locale, "common.error", &[("error", &e.to_string())]),
+                            vellum_core::localized_error(locale, &e),
                             false,
                         );
                     }

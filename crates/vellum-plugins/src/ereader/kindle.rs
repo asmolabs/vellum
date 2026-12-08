@@ -9,6 +9,7 @@ use vellum_domain::{
 };
 
 use super::clippings;
+use super::kindle_mtp;
 
 pub struct KindleSyncPlugin {
     descriptor: PluginDescriptor,
@@ -59,8 +60,8 @@ impl KindleSyncPlugin {
                     "namingTemplate",
                     "Gabarit de nommage des fichiers",
                     "string",
-                    Value::String(vellum_domain::DEFAULT_NAMING_TEMPLATE.to_string()),
-                    "Modèle utilisé pour nommer les dossiers et fichiers sur la liseuse (ex: {author}/{series}/T.{series_index:02} - {title})",
+                    Value::String("{author_initial}/{author}/{title}".to_string()),
+                    "Modèle utilisé pour nommer les dossiers et fichiers sur le Kindle (par défaut: {author_initial}/{author}/{title})",
                 ),
                 ConfigField::new(
                     "generateThumbnails",
@@ -112,6 +113,21 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
             PathBuf::from("/media/Kindle"),
         ];
 
+        // macOS: scan /Volumes for any Kindle volume (e.g. "Kindle Scribe", "KINDLE")
+        if let Ok(entries) = std::fs::read_dir("/Volumes") {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if name.contains("kindle") && !paths.contains(&p) {
+                    paths.push(p);
+                }
+            }
+        }
+
         // Linux dynamic mounts
         if let Ok(user) = std::env::var("USER") {
             paths.push(PathBuf::from(format!("/media/{user}/Kindle")));
@@ -129,13 +145,7 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
     fn detect_device(&self, custom_mount: Option<&Path>) -> Option<PathBuf> {
         if let Some(custom) = custom_mount {
             if custom.exists()
-                && custom.join("documents").exists()
-                && (custom.join("system").exists()
-                    || custom
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .contains("Kindle"))
+                && (custom.join("documents").exists() || custom.join("system").exists())
             {
                 return Some(custom.to_path_buf());
             }
@@ -144,9 +154,19 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
         self.default_mount_paths()
             .into_iter()
             .find(|p| p.exists() && p.join("documents").exists())
+            .or_else(|| {
+                if kindle_mtp::is_kindle_usb_connected() {
+                    Some(PathBuf::from(kindle_mtp::MTP_SENTINEL))
+                } else {
+                    None
+                }
+            })
     }
 
     fn list_books(&self, mount_point: &Path) -> VellumResult<Vec<DeviceBookInfo>> {
+        if kindle_mtp::is_mtp_mount(mount_point) {
+            return kindle_mtp::list_mtp_books();
+        }
         let mut books = Vec::new();
         let docs_dir = mount_point.join("documents");
 
@@ -177,7 +197,35 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
         let template_str = config
             .get("namingTemplate")
             .and_then(|v| v.as_str())
-            .unwrap_or(vellum_domain::DEFAULT_NAMING_TEMPLATE);
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("{author_initial}/{author}/{title}");
+
+        let resolved_cover: Option<PathBuf> = config
+            .get("resolvedCoverPath")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .or_else(|| {
+                book.cover_path
+                    .as_deref()
+                    .map(PathBuf::from)
+                    .filter(|p| p.exists())
+            });
+
+        if kindle_mtp::is_mtp_mount(mount_point) {
+            return kindle_mtp::export_mtp_book(
+                book,
+                source_file,
+                target_dir_name,
+                template_str,
+                if gen_thumbnails {
+                    resolved_cover.as_deref()
+                } else {
+                    None
+                },
+            );
+        }
 
         let src_ext = source_file
             .extension()
@@ -203,17 +251,19 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
 
         // Optional Kindle cover thumbnail generation
         if gen_thumbnails {
-            if let Some(ref cov_path_str) = book.cover_path {
-                let cov_path = Path::new(cov_path_str);
-                if cov_path.exists() {
+            if let Some(ref cov_path) = resolved_cover {
+                if let Some(jpeg_bytes) = encode_kindle_thumbnail_jpeg(cov_path) {
                     let thumbs_dir = mount_point.join("system").join("thumbnails");
                     let _ = std::fs::create_dir_all(&thumbs_dir);
 
-                    // Kindle searches thumbnails by hash/ASIN: thumbnail_<UUID>_EBOK_portrait.jpg
-                    let asin_or_uuid = &book.id;
-                    let thumb_dest =
-                        thumbs_dir.join(format!("thumbnail_{asin_or_uuid}_EBOK_portrait.jpg"));
-                    let _ = std::fs::copy(cov_path, thumb_dest);
+                    let thumb_name = kindle_thumbnail_filename(source_file, &book.id);
+                    let thumb_dest = thumbs_dir.join(thumb_name);
+                    if let Err(e) = std::fs::write(&thumb_dest, jpeg_bytes) {
+                        tracing::warn!(
+                            "Miniature Kindle non écrite ({}): {e}",
+                            thumb_dest.display()
+                        );
+                    }
                 }
             }
         }
@@ -224,12 +274,18 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
     fn get_reading_progress(&self, mount_point: &Path) -> VellumResult<Vec<DeviceReadingProgress>> {
         // Kindle does not store reading progress in a simple sqlite DB like Kobo,
         // but recent positions are reflected in My Clippings or .sdr sidecar files.
-        let clippings_file = mount_point.join("documents").join("My Clippings.txt");
-        if !clippings_file.exists() {
-            return Ok(Vec::new());
-        }
-
-        let content = std::fs::read_to_string(&clippings_file).unwrap_or_default();
+        let content = if kindle_mtp::is_mtp_mount(mount_point) {
+            match kindle_mtp::read_mtp_clippings()? {
+                Some(c) => c,
+                None => return Ok(Vec::new()),
+            }
+        } else {
+            let clippings_file = mount_point.join("documents").join("My Clippings.txt");
+            if !clippings_file.exists() {
+                return Ok(Vec::new());
+            }
+            std::fs::read_to_string(&clippings_file).unwrap_or_default()
+        };
         let annotations = clippings::parse_kindle_clippings(&content);
 
         let mut map: HashMap<String, (Option<String>, Option<chrono::DateTime<chrono::Utc>>)> =
@@ -259,15 +315,31 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
     }
 
     fn get_annotations(&self, mount_point: &Path) -> VellumResult<Vec<DeviceAnnotation>> {
-        let clippings_file = mount_point.join("documents").join("My Clippings.txt");
-        if !clippings_file.exists() {
-            return Ok(Vec::new());
-        }
-
-        let content = std::fs::read_to_string(&clippings_file)
-            .map_err(|e| VellumError::Plugin(format!("Erreur lecture My Clippings.txt: {e}")))?;
+        let content = if kindle_mtp::is_mtp_mount(mount_point) {
+            match kindle_mtp::read_mtp_clippings()? {
+                Some(c) => c,
+                None => return Ok(Vec::new()),
+            }
+        } else {
+            let clippings_file = mount_point.join("documents").join("My Clippings.txt");
+            if !clippings_file.exists() {
+                return Ok(Vec::new());
+            }
+            std::fs::read_to_string(&clippings_file)
+                .map_err(|e| VellumError::Plugin(format!("Erreur lecture My Clippings.txt: {e}")))?
+        };
 
         Ok(clippings::parse_kindle_clippings(&content))
+    }
+
+    fn delete_book(&self, mount_point: &Path, relative_path: &Path) -> VellumResult<()> {
+        if kindle_mtp::is_mtp_mount(mount_point) {
+            return kindle_mtp::delete_mtp_book(relative_path);
+        }
+        let target = vellum_domain::plugin::resolve_device_book_path(mount_point, relative_path)?;
+        std::fs::remove_file(&target).map_err(|e| {
+            VellumError::Plugin(format!("Impossible de supprimer {}: {e}", target.display()))
+        })
     }
 }
 
@@ -280,8 +352,11 @@ impl KindleSyncPlugin {
     ) -> VellumResult<()> {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
                 let p = entry.path();
-                if p.is_dir() {
+                if ft.is_dir() {
                     let dir_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     // Skip hidden dirs and sidecar annotation folders (.sdr)
                     if !dir_name.starts_with('.')
@@ -291,9 +366,10 @@ impl KindleSyncPlugin {
                     {
                         let _ = self.scan_documents_dir(&p, mount, out);
                     }
-                } else if p.is_file() {
+                } else if ft.is_file() {
                     let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    if fname.eq_ignore_ascii_case("My Clippings.txt")
+                    if fname.starts_with("._")
+                        || fname.eq_ignore_ascii_case("My Clippings.txt")
                         || fname.to_lowercase().starts_with("my clippings")
                     {
                         continue;
@@ -313,17 +389,13 @@ impl KindleSyncPlugin {
                             .and_then(|s| s.to_str())
                             .unwrap_or("book")
                             .to_string();
-                        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
+                        let size = entry.metadata().map_or(0, |m| m.len());
 
                         out.push(DeviceBookInfo {
                             title: stem,
                             author: "Inconnu".to_string(),
-                            filename: p
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("book")
-                                .to_string(),
+                            filename: fname.to_string(),
                             relative_path: rel,
                             file_size: size,
                             format: ext,
@@ -335,4 +407,101 @@ impl KindleSyncPlugin {
         }
         Ok(())
     }
+}
+
+/// Computes the exact Kindle thumbnail filename (`thumbnail_<EXTH_113>_<EXTH_501>_portrait.jpg`)
+/// by reading the ASIN/CDEKey (`113`) and CDEType (`501`) from the `.azw3`/`.mobi` EXTH header.
+pub(super) fn kindle_thumbnail_filename(book_file: &Path, fallback_id: &str) -> String {
+    if let Ok(data) = std::fs::read(book_file) {
+        if let Some((asin, cde_type)) = extract_kindle_cde_key(&data) {
+            return format!("thumbnail_{asin}_{cde_type}_portrait.jpg");
+        }
+    }
+    format!("thumbnail_{fallback_id}_EBOK_portrait.jpg")
+}
+
+/// Encodes a cover image as a Kindle-compatible portrait JPEG (max 330x500).
+pub(super) fn encode_kindle_thumbnail_jpeg(cover_path: &Path) -> Option<Vec<u8>> {
+    let img = image::open(cover_path).ok()?;
+    let resized = img.thumbnail(330, 500);
+    let mut buf = std::io::Cursor::new(Vec::new());
+    resized
+        .to_rgb8()
+        .write_to(&mut buf, image::ImageFormat::Jpeg)
+        .ok()?;
+    Some(buf.into_inner())
+}
+
+fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
+    if data.len() < 86 {
+        return None;
+    }
+    let num_records = u16::from_be_bytes([data[76], data[77]]) as usize;
+    if num_records == 0 || data.len() < 78 + 8 {
+        return None;
+    }
+    let rec0 = u32::from_be_bytes([data[78], data[79], data[80], data[81]]) as usize;
+    if rec0 + 132 > data.len() {
+        return None;
+    }
+    let mobi_header_len = u32::from_be_bytes([
+        data[rec0 + 20],
+        data[rec0 + 21],
+        data[rec0 + 22],
+        data[rec0 + 23],
+    ]) as usize;
+    let exth_flags = u32::from_be_bytes([
+        data[rec0 + 128],
+        data[rec0 + 129],
+        data[rec0 + 130],
+        data[rec0 + 131],
+    ]);
+    if (exth_flags & 0x40) == 0 {
+        return None;
+    }
+    let exth_offset = rec0 + 16 + mobi_header_len;
+    if exth_offset + 12 > data.len() || &data[exth_offset..exth_offset + 4] != b"EXTH" {
+        return None;
+    }
+    let exth_len = u32::from_be_bytes([
+        data[exth_offset + 4],
+        data[exth_offset + 5],
+        data[exth_offset + 6],
+        data[exth_offset + 7],
+    ]) as usize;
+    let exth_count = u32::from_be_bytes([
+        data[exth_offset + 8],
+        data[exth_offset + 9],
+        data[exth_offset + 10],
+        data[exth_offset + 11],
+    ]) as usize;
+
+    let mut pos = exth_offset + 12;
+    let exth_end = (exth_offset + exth_len).min(data.len());
+    let mut asin: Option<String> = None;
+    let mut cde_type: Option<String> = None;
+
+    for _ in 0..exth_count {
+        if pos + 8 > exth_end {
+            break;
+        }
+        let tag = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
+        let len = u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+            as usize;
+        if len < 8 || pos + len > exth_end {
+            break;
+        }
+        let val = String::from_utf8_lossy(&data[pos + 8..pos + len])
+            .trim_matches('\0')
+            .trim()
+            .to_string();
+        match tag {
+            113 if !val.is_empty() => asin = Some(val),
+            501 if !val.is_empty() => cde_type = Some(val),
+            _ => {}
+        }
+        pos += len;
+    }
+
+    asin.map(|a| (a, cde_type.unwrap_or_else(|| "EBOK".to_string())))
 }

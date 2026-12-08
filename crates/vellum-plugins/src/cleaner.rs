@@ -2,8 +2,9 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookTransformationPlugin, ConfigField, PluginDescriptor, PluginType, VellumError, VellumPlugin,
     VellumResult,
@@ -165,7 +166,7 @@ fn clean_epub(
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("opf"))
         {
             let mut content = String::new();
-            entry.read_to_string(&mut content)?;
+            entry.read_to_string_limited(&mut content)?;
             if remove_para {
                 content = para_re.replace_all(&content, replacement).to_string();
             }
@@ -175,7 +176,7 @@ fn clean_epub(
             zip_out.write_all(content.as_bytes())?;
         } else {
             let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes)?;
+            entry.read_to_end_limited(&mut bytes)?;
             zip_out.write_all(&bytes)?;
         }
     }

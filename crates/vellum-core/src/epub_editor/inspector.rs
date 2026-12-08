@@ -1,7 +1,7 @@
 use roxmltree::Document;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use tempfile::NamedTempFile;
 use vellum_domain::{EpubDiagnostics, EpubIssue, EpubIssueSeverity, VellumError, VellumResult};
@@ -9,6 +9,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use super::{map_zip, normalize_zip_path, EpubEditor};
+use vellum_domain::io::ReadLimitExt;
 
 impl EpubEditor {
     /// Performs deep structural inspection and linting of an EPUB file
@@ -34,7 +35,7 @@ impl EpubEditor {
                     .unwrap_or_default();
                 if name == "mimetype" {
                     let mut content = String::new();
-                    if first_entry.read_to_string(&mut content).is_ok()
+                    if first_entry.read_to_string_limited(&mut content).is_ok()
                         && content.trim() == "application/epub+zip"
                     {
                         has_valid_mimetype = true;
@@ -99,7 +100,7 @@ impl EpubEditor {
         match zip.by_name("META-INF/container.xml") {
             Ok(mut container_file) => {
                 let mut xml = String::new();
-                if container_file.read_to_string(&mut xml).is_ok() {
+                if container_file.read_to_string_limited(&mut xml).is_ok() {
                     if let Ok(doc) = Document::parse(&xml) {
                         if let Some(rf) = doc.descendants().find(|n| n.has_tag_name("rootfile")) {
                             if let Some(fp) = rf.attribute("full-path") {
@@ -190,7 +191,7 @@ impl EpubEditor {
         let mut opf_xml = String::new();
         match zip.by_name(&opf_full_path) {
             Ok(mut opf_file) => {
-                if let Err(e) = opf_file.read_to_string(&mut opf_xml) {
+                if let Err(e) = opf_file.read_to_string_limited(&mut opf_xml) {
                     issues.push(EpubIssue {
                         severity: EpubIssueSeverity::Error,
                         code: "OPF_READ_ERROR".to_string(),
@@ -355,7 +356,7 @@ impl EpubEditor {
         if let Some(ncx) = &ncx_path {
             if let Ok(mut f) = zip.by_name(ncx) {
                 let mut xml = String::new();
-                if f.read_to_string(&mut xml).is_ok() {
+                if f.read_to_string_limited(&mut xml).is_ok() {
                     if let Ok(doc) = Document::parse(&xml) {
                         toc_entries_count = doc
                             .descendants()
@@ -367,7 +368,7 @@ impl EpubEditor {
         } else if let Some(nav) = &nav_path {
             if let Ok(mut f) = zip.by_name(nav) {
                 let mut xml = String::new();
-                if f.read_to_string(&mut xml).is_ok() {
+                if f.read_to_string_limited(&mut xml).is_ok() {
                     if let Ok(doc) = Document::parse(&xml) {
                         toc_entries_count =
                             doc.descendants().filter(|n| n.has_tag_name("li")).count();
@@ -461,7 +462,7 @@ impl EpubEditor {
 
             map_zip(zip_out.start_file(&name, deflated_opt))?;
             let mut buf = Vec::new();
-            entry.read_to_end(&mut buf)?;
+            entry.read_to_end_limited(&mut buf)?;
             zip_out.write_all(&buf)?;
         }
 

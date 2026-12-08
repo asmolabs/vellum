@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lecteur Vellum</title>
   <style>
     :root {
@@ -206,26 +206,26 @@
   </style>
 </head>
 <body class="theme-dark">
-  <div id="toc-backdrop" onclick="toggleToc(false)"></div>
+  <div id="toc-backdrop" data-action="closeToc"></div>
 
   <div id="toc-drawer">
     <div class="drawer-header">
       <span id="toc-heading">📑 Table des matières</span>
-      <button class="btn-icon" onclick="toggleToc(false)">✕</button>
+      <button type="button" class="btn-icon" data-action="closeToc" aria-label="Fermer">✕</button>
     </div>
     <div class="drawer-body" id="toc-list"></div>
   </div>
 
   <header>
     <div class="nav-left">
-      <a class="btn-icon" id="back-library-link" href="/"><span class="label" id="back-library-label">← Bibliothèque</span><span style="font-size:18px">📚</span></a>
-      <button class="btn-icon" onclick="toggleToc(true)">📑 <span class="label" id="toc-btn-label">TOC</span></button>
+      <a class="btn-icon" href="/"><span class="label" id="back-library-label">← Bibliothèque</span><span style="font-size:18px">📚</span></a>
+      <button type="button" class="btn-icon" data-action="openToc">📑 <span class="label" id="toc-btn-label">TOC</span></button>
     </div>
     <div class="chapter-title-header" id="header-chapter-title">Chargement...</div>
     <div class="nav-right">
-      <button class="btn-icon" onclick="changeFontSize(-1)">A-</button>
-      <button class="btn-icon" onclick="changeFontSize(1)">A+</button>
-      <button class="btn-icon" id="theme-btn" onclick="cycleTheme()" title="Changer le thème">🌓</button>
+      <button type="button" class="btn-icon" data-action="fontSize" data-arg="-1" aria-label="Réduire le texte">A-</button>
+      <button type="button" class="btn-icon" data-action="fontSize" data-arg="1" aria-label="Agrandir le texte">A+</button>
+      <button type="button" class="btn-icon" id="theme-btn" data-action="cycleTheme" title="Changer le thème">🌓</button>
     </div>
   </header>
 
@@ -236,25 +236,14 @@
   </main>
 
   <footer>
-    <button class="btn-icon" id="btn-prev" onclick="goToChapter(currentChapter - 1)">◀ <span class="label" id="prev-label">Précédent</span></button>
+    <button type="button" class="btn-icon" id="btn-prev" data-action="prevChapter">◀ <span class="label" id="prev-label">Précédent</span></button>
     <div class="progress-text" id="progress-indicator">- / -</div>
-    <button class="btn-icon" id="btn-next" onclick="goToChapter(currentChapter + 1)"><span class="label" id="next-label">Suivant</span> ▶</button>
+    <button type="button" class="btn-icon" id="btn-next" data-action="nextChapter"><span class="label" id="next-label">Suivant</span> ▶</button>
   </footer>
 
-  <script>
+  <script nonce="__CSP_NONCE__">
     const pathParts = window.location.pathname.split('/');
-    const rawBookId = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2] || '';
-    const bookId = decodeURIComponent(rawBookId);
-    const urlToken = new URLSearchParams(window.location.search).get('token') || '';
-    const authQs = urlToken ? `?token=${encodeURIComponent(urlToken)}` : '';
-    const currentUser = localStorage.getItem('vellum_user') || '';
-
-    function authHeaders(extra = {}) {
-      const h = { ...extra };
-      if (currentUser) h['X-Vellum-User'] = currentUser;
-      if (urlToken) h['Authorization'] = `Bearer ${urlToken}`;
-      return h;
-    }
+    const bookId = decodeURIComponent(pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2]);
 
     let currentChapter = 0;
     let totalChapters = 0;
@@ -286,7 +275,7 @@
 
     async function loadI18n() {
       try {
-        const res = await fetch('/api/i18n', { headers: authHeaders() });
+        const res = await fetch('/api/i18n');
         if (!res.ok) return;
         const data = await res.json();
         if (data && data.locale) {
@@ -333,17 +322,13 @@
     }
 
     async function initReader() {
-      if (authQs) {
-        const backLink = document.getElementById('back-library-link');
-        if (backLink) backLink.href = `/${authQs}`;
-      }
       applyTheme(currentTheme);
       document.documentElement.style.setProperty('--font-size', `${currentFontSize}px`);
       await loadI18n();
 
       try {
         // Load TOC
-        const tocRes = await fetch(`/api/books/${encodeURIComponent(bookId)}/toc`, { headers: authHeaders() });
+        const tocRes = await fetch(`/api/books/${encodeURIComponent(bookId)}/toc`);
         if (tocRes.ok) {
           tocEntries = await tocRes.json();
           renderToc();
@@ -366,14 +351,11 @@
         list.innerHTML = `<p style="padding:16px; color:gray;">${escapeHtml(t('web.toc_empty'))}</p>`;
         return;
       }
-      list.innerHTML = tocEntries.map((item, idx) => {
-        const safeIdx = Number.isInteger(item.index) ? item.index : parseInt(item.index, 10) || 0;
-        return `
-        <div class="toc-item ${idx === currentChapter ? 'active' : ''}" data-ch-idx="${safeIdx}" onclick="goToChapter(Number(this.dataset.chIdx)); toggleToc(false);">
+      list.innerHTML = tocEntries.map((item, idx) => `
+        <div class="toc-item ${idx === currentChapter ? 'active' : ''}" data-action="tocJump" data-arg="${Number(item.index) || 0}" role="button" tabindex="0">
           ${escapeHtml(item.title)}
         </div>
-      `;
-      }).join('');
+      `).join('');
     }
 
     async function goToChapter(idx) {
@@ -385,7 +367,7 @@
       `;
 
       try {
-        const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/chapter/${encodeURIComponent(idx)}`, { headers: authHeaders() });
+        const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/chapter/${Number(idx)}`);
         if (!res.ok) throw new Error(t('web.chapter_not_found'));
         const data = await res.json();
 
@@ -406,7 +388,7 @@
         // Sync progress with backend silently
         fetch(`/api/books/${encodeURIComponent(bookId)}/progress`, {
           method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chapter_index: currentChapter,
             percentage: totalChapters > 0 ? (currentChapter + 1) / totalChapters : 0
@@ -430,8 +412,31 @@
         .replace(/'/g, '&#39;');
     }
 
+    // Event delegation: no inline handlers (blocked by the CSP).
+    const ACTIONS = {
+      closeToc: () => toggleToc(false),
+      openToc: () => toggleToc(true),
+      fontSize: (el) => changeFontSize(parseInt(el.dataset.arg, 10)),
+      cycleTheme: () => cycleTheme(),
+      prevChapter: () => goToChapter(currentChapter - 1),
+      nextChapter: () => goToChapter(currentChapter + 1),
+      tocJump: (el) => { goToChapter(parseInt(el.dataset.arg, 10)); toggleToc(false); },
+    };
+    function dispatchAction(ev) {
+      const el = ev.target.closest('[data-action]');
+      if (!el) return;
+      const fn = ACTIONS[el.dataset.action];
+      if (fn) fn(el, ev);
+    }
+    document.addEventListener('click', dispatchAction);
+
     // Keyboard navigation
     window.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-action][tabindex]')) {
+        e.preventDefault();
+        dispatchAction(e);
+        return;
+      }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         goToChapter(currentChapter + 1);
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {

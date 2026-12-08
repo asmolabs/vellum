@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
+use vellum_core::{translate, Locale};
 
 /// Extrait le bucket alphabétique ('A'..='Z' ou '#') d'un libellé.
 pub fn letter_bucket(text: &str) -> char {
@@ -22,6 +23,7 @@ pub fn letter_bucket(text: &str) -> char {
 #[component]
 pub fn JumpRail(
     available_letters: HashSet<char>,
+    locale: Locale,
     mut active_letter: Signal<Option<char>>,
 ) -> Element {
     let cur = *active_letter.read();
@@ -35,13 +37,12 @@ pub fn JumpRail(
 
     rsx! {
         nav {
-            class: "jump-rail",
-            aria_label: "Navigation par lettre",
-            style: "position: sticky; top: 12px; align-self: flex-start; width: 30px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 3px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: 0 6px 20px rgba(0,0,0,0.2); user-select: none;",
+            class: "jump-rail stack sticky top-12 self-start w-30 shrink-0 items-center gap-1 rounded-pill bg-surface border-subtle shadow-6-20-20 select-none py-6 px-3",
+            aria_label: translate(locale, "jump_rail.aria_label"),
             if cur.is_some() {
                 button {
-                    title: "Tout afficher",
-                    style: "width: 22px; height: 20px; border-radius: 999px; border: none; background: var(--accent-glow); color: var(--accent-primary); font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;",
+                    title: translate(locale, "jump_rail.show_all"),
+                    class: "row w-22 h-20 rounded-pill border-0 bg-accent-glow text-accent fs-2xs font-bold pointer justify-center mb-2",
                     onclick: move |_| active_letter.set(None),
                     "✕"
                 }
@@ -56,19 +57,19 @@ pub fn JumpRail(
                     } else {
                         "•".to_string()
                     };
-                    let btn_style: &'static str = if is_active {
-                        "width: 22px; height: 19px; border-radius: 999px; border: none; background: var(--accent-primary); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center;"
+                    let btn_class: &'static str = if is_active {
+                        "row w-22 h-19 rounded-pill border-0 bg-accent text-on-accent fs-2xs-plus font-bold pointer justify-center"
                     } else if has_items {
-                        "width: 22px; height: 19px; border-radius: 999px; border: none; background: transparent; color: var(--text-primary); font-size: 10.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center;"
+                        "row w-22 h-19 rounded-pill border-0 bg-transparent text-primary fs-2xs-plus font-semibold pointer justify-center"
                     } else {
-                        "width: 22px; height: 15px; border-radius: 999px; border: none; background: transparent; color: var(--text-muted); opacity: 0.35; font-size: 9px; cursor: default; display: flex; align-items: center; justify-content: center;"
+                        "row w-22 h-15 rounded-pill border-0 bg-transparent muted opacity-35 fs-3xs cursor-default justify-center"
                     };
                     rsx! {
                         button {
                             key: "jr-{ch}",
                             disabled: !has_items && !is_active,
                             title: "{ch_str}",
-                            style: btn_style,
+                            class: btn_class,
                             onclick: move |_| {
                                 if is_active {
                                     active_letter.set(None);

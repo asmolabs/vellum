@@ -182,6 +182,21 @@ async fn test_update_book_metadata_and_cover() {
     assert_eq!(with_isbn.publish_date.as_deref(), Some("1965"));
     assert_eq!(with_isbn.series.as_deref(), Some("Cycle de Dune"));
     assert_eq!(with_isbn.series_index, Some(1.0));
+    assert_eq!(with_isbn.title, "[Cycle de Dune-01] Le Nouveau Titre");
+
+    // 3b. The simple update (no series fields) must keep the series index and title prefix
+    let author_only = book_service
+        .update_book_metadata(
+            &book.id,
+            &with_isbn.title,
+            "Frank Herbert",
+            Some("Éditions Galaxie"),
+            Some("Un synopsis incroyable."),
+            vec!["Space Opera".to_string()],
+        )
+        .unwrap();
+    assert_eq!(author_only.series_index, Some(1.0));
+    assert_eq!(author_only.title, "[Cycle de Dune-01] Le Nouveau Titre");
 
     // 4. Enrich book
     let enriched = book_service.enrich_book(&book.id).unwrap();
@@ -240,9 +255,11 @@ async fn test_bulk_update_and_bulk_delete_books() {
     }
 
     // 3. Bulk delete
-    book_service
+    let report = book_service
         .bulk_delete_books(&book_ids, true)
         .expect("bulk delete");
+    assert_eq!(report.deleted, book_ids.len());
+    assert!(report.failed.is_empty());
 
     for id in &book_ids {
         let found = book_service.book_repo().find_by_id(id).unwrap();
@@ -892,12 +909,15 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
         .save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
         .unwrap();
 
-    let scan = book_service.scan_bracket_series().unwrap();
+    let scan = book_service.series().scan_bracket_series().unwrap();
     assert_eq!(scan.total_books, 4);
     assert_eq!(scan.matched_count, 3);
 
     // Apply
-    let updated = book_service.apply_bracket_series(&scan.candidates).unwrap();
+    let updated = book_service
+        .series()
+        .apply_bracket_series(&scan.candidates)
+        .unwrap();
     assert_eq!(updated, 3);
 
     // Verify: titles are UNCHANGED, series and series_index are populated!
@@ -919,4 +939,113 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
     let r4 = book_service.get_book_by_id(&b4.id).unwrap().unwrap();
     assert_eq!(r4.title, "Fondation");
     assert_eq!(r4.series, None);
+}
+
+#[test]
+fn test_plugin_api_keys_are_kept_out_of_sqlite() {
+    let tmp = TempDir::new().expect("tempdir");
+    let db = vellum_storage::Database::open_in_memory().unwrap();
+    let param_repo = vellum_storage::ParamRepository::new(db);
+    let store = vellum_core::SecretStore::file_only(tmp.path().join("secrets.json"));
+
+    // A key saved in clear by an older version is migrated on first read
+    param_repo
+        .set_value("plugin.comicvine-enricher.api_key", "legacy-key")
+        .unwrap();
+    let plugins = vellum_core::PluginService::new(param_repo.clone(), Some(tmp.path().join("p")))
+        .with_secret_store(store.clone());
+    let cfg = plugins.get_plugin_config("comicvine-enricher").unwrap();
+    assert_eq!(cfg["api_key"], serde_json::json!("legacy-key"));
+    assert_eq!(
+        param_repo
+            .get_value("plugin.comicvine-enricher.api_key")
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+
+    // New keys go straight to the secret store
+    let mut update = std::collections::HashMap::new();
+    update.insert("api_key".to_string(), serde_json::json!("new-key"));
+    plugins
+        .save_plugin_config("comicvine-enricher", &update)
+        .unwrap();
+    assert_eq!(
+        store
+            .get_secret("plugin.comicvine-enricher.api_key")
+            .as_deref(),
+        Some("new-key")
+    );
+    assert_eq!(
+        param_repo
+            .get_value("plugin.comicvine-enricher.api_key")
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+}
+
+#[tokio::test]
+async fn test_reading_status_and_rating_rules() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+    let txt_path = temp.path().join("status.txt");
+    std::fs::write(&txt_path, "Contenu.").unwrap();
+    let book = book_service.import_book(&txt_path).unwrap();
+
+    let reading = book_service
+        .set_reading_status(&book.id, vellum_core::ReadingStatus::Reading)
+        .unwrap();
+    assert_eq!(reading.progress_percent, 5.0);
+    assert!(!reading.is_finished);
+
+    let finished = book_service
+        .set_reading_status(&book.id, vellum_core::ReadingStatus::Finished)
+        .unwrap();
+    assert_eq!(finished.progress_percent, 100.0);
+    assert!(finished.is_finished);
+
+    let fav = book_service
+        .set_reading_status(
+            &book.id,
+            vellum_core::ReadingStatus::Favorite {
+                tag_name: "Favoris".to_string(),
+            },
+        )
+        .unwrap();
+    assert_eq!(fav.rating, Some(5));
+    assert!(fav.tags.iter().any(|t| t.name == "Favoris"));
+
+    assert_eq!(
+        book_service.set_rating(&book.id, Some(3)).unwrap().rating,
+        Some(3)
+    );
+    assert!(book_service.set_rating(&book.id, Some(9)).is_err());
+}
+
+#[tokio::test]
+async fn test_renaming_a_book_stored_at_library_root_does_not_move_the_library() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+    let library = book_service.library_path().to_path_buf();
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(library.join("loose.epub"), b"epub").unwrap();
+    std::fs::write(library.join("other.epub"), b"other").unwrap();
+
+    let mut book = vellum_domain::Book::new("Ancien titre", "Auteur");
+    book.add_format(vellum_domain::BookFormat::new(
+        "epub",
+        "loose.epub".to_string(),
+        "loose.epub".to_string(),
+        4,
+    ));
+    let book = book_service.book_repo().save(&book).unwrap();
+
+    let mut renamed = book.clone();
+    renamed.title = "Nouveau titre".to_string();
+    let saved = book_service.update_book(&renamed).unwrap();
+
+    assert_eq!(saved.formats[0].filepath, "loose.epub");
+    assert!(library.join("loose.epub").exists());
+    assert!(library.join("other.epub").exists());
 }

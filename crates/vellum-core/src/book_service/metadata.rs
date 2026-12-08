@@ -23,6 +23,8 @@ impl BookService {
         let mut updated_list = Vec::new();
         for (idx, id) in book_ids.iter().enumerate() {
             if let Some(mut book) = self.book_repo.find_by_id(id)? {
+                let prev_series = book.series.clone();
+                let prev_series_index = book.series_index;
                 if let Some(a) = author {
                     if !a.trim().is_empty() {
                         book.author = a.trim().to_string();
@@ -38,11 +40,19 @@ impl BookService {
                 if auto_index_series && book.series.is_some() {
                     book.series_index = Some((idx + 1) as f64);
                 }
+                if book.series != prev_series || book.series_index != prev_series_index {
+                    book.title = crate::series_service::retitle_for_series_change(
+                        &book.title,
+                        prev_series.as_deref(),
+                        book.series.as_deref(),
+                        book.series_index,
+                    );
+                }
                 for t in add_tags {
                     let clean = t.trim();
                     if !clean.is_empty() {
                         let tag = Tag::new(clean);
-                        let _ = self.tag_repo.save(&tag);
+                        self.tag_repo.save(&tag)?;
                         book.add_tag(tag);
                     }
                 }
@@ -50,27 +60,33 @@ impl BookService {
                     book.tags.retain(|t| !t.name.eq_ignore_ascii_case(r.trim()));
                 }
                 let saved = self.book_repo.save(&book)?;
-                if let Some(ref sr) = self.sync_repo {
-                    let event = vellum_domain::SyncEvent::new(
-                        &self.client_id,
-                        vellum_domain::SyncAction::BookUpdated {
-                            book: saved.clone(),
-                            tags: saved.tags.clone(),
-                        },
-                    );
-                    let _ = sr.record_event(&event);
-                }
+                self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+                    book: saved.clone(),
+                    tags: saved.tags.clone(),
+                });
                 updated_list.push(saved);
             }
         }
         Ok(updated_list)
     }
 
-    pub fn bulk_delete_books(&self, book_ids: &[String], delete_files: bool) -> VellumResult<()> {
+    /// Deletes several books and reports, book by book, those that could not be deleted.
+    pub fn bulk_delete_books(
+        &self,
+        book_ids: &[String],
+        delete_files: bool,
+    ) -> VellumResult<super::BulkDeleteReport> {
+        let mut report = super::BulkDeleteReport::default();
         for id in book_ids {
-            let _ = self.delete_book(id, delete_files);
+            match self.delete_book(id, delete_files) {
+                Ok(()) => report.deleted += 1,
+                Err(e) => {
+                    tracing::warn!("Suppression du livre {id} impossible : {e}");
+                    report.failed.push((id.clone(), e.to_string()));
+                }
+            }
         }
-        Ok(())
+        Ok(report)
     }
 
     pub fn update_book_metadata(
@@ -97,7 +113,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(req.book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {}", req.book_id)))?;
+            .ok_or_else(|| VellumError::BookNotFound(req.book_id.to_string()))?;
 
         if !req.title.trim().is_empty() {
             book.title = req.title.trim().to_string();
@@ -127,6 +143,8 @@ impl BookService {
                 Some(pd.trim().to_string())
             };
         }
+        let prev_series = book.series.clone();
+        let prev_series_index = book.series_index;
         if let Some(s) = req.series {
             book.series = if s.trim().is_empty() {
                 None
@@ -134,14 +152,28 @@ impl BookService {
                 Some(s.trim().to_string())
             };
         }
-        book.series_index = req.series_index;
+        // Series and index travel together: a request that omits both leaves them untouched.
+        if req.series.is_some() || req.series_index.is_some() {
+            book.series_index = req.series_index;
+        }
+        if book.series.is_none() {
+            book.series_index = None;
+        }
+        if book.series != prev_series || book.series_index != prev_series_index {
+            book.title = crate::series_service::retitle_for_series_change(
+                &book.title,
+                prev_series.as_deref(),
+                book.series.as_deref(),
+                book.series_index,
+            );
+        }
 
         book.tags.clear();
         for t_name in req.tag_names {
             let clean = t_name.trim();
             if !clean.is_empty() {
                 let tag = Tag::new(clean);
-                let _ = self.tag_repo.save(&tag);
+                self.tag_repo.save(&tag)?;
                 book.add_tag(tag);
             }
         }
@@ -149,16 +181,10 @@ impl BookService {
         let saved = self.book_repo.save(&book)?;
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -167,10 +193,15 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
+        // Query enrichers with the bare title, without the automatic `[Series-NN]` prefix
+        let bare_title = match book.series.as_deref() {
+            Some(series) => crate::series_service::strip_series_title_prefix(&book.title, series),
+            None => book.title.clone(),
+        };
         let mut input_meta: HashMap<String, serde_json::Value> = HashMap::new();
-        input_meta.insert("title".to_string(), serde_json::json!(book.title));
+        input_meta.insert("title".to_string(), serde_json::json!(bare_title));
         input_meta.insert("author".to_string(), serde_json::json!(book.author));
         if let Some(ref publ) = book.publisher {
             input_meta.insert("publisher".to_string(), serde_json::json!(publ));
@@ -198,7 +229,12 @@ impl BookService {
 
         if let Some(t) = enriched.get("title").and_then(|v| v.as_str()) {
             if !t.trim().is_empty() {
-                book.title = t.trim().to_string();
+                book.title = crate::series_service::apply_series_title_prefix(
+                    t,
+                    book.series.as_deref(),
+                    book.series_index,
+                    false,
+                );
             }
         }
         if let Some(a) = enriched.get("author").and_then(|v| v.as_str()) {
@@ -232,7 +268,7 @@ impl BookService {
                 if let Some(t_str) = tv.as_str().map(str::trim).filter(|s| !s.is_empty()) {
                     if !book.tags.iter().any(|t| t.name.eq_ignore_ascii_case(t_str)) {
                         let tag = Tag::new(t_str);
-                        let _ = self.tag_repo.save(&tag);
+                        self.tag_repo.save(&tag)?;
                         book.add_tag(tag);
                     }
                 }
@@ -272,16 +308,10 @@ impl BookService {
         self.invalidate_book_thumbnail(book_id);
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }
@@ -290,7 +320,7 @@ impl BookService {
         let mut book = self
             .book_repo
             .find_by_id(book_id)?
-            .ok_or_else(|| VellumError::NotFound(format!("Livre introuvable: {book_id}")))?;
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
 
         if !new_cover_path.exists() {
             return Err(VellumError::NotFound(format!(
@@ -329,16 +359,10 @@ impl BookService {
         self.invalidate_book_thumbnail(book_id);
         let _ = self.ensure_book_thumbnail(&saved);
 
-        if let Some(ref sr) = self.sync_repo {
-            let event = vellum_domain::SyncEvent::new(
-                &self.client_id,
-                vellum_domain::SyncAction::BookUpdated {
-                    book: saved.clone(),
-                    tags: saved.tags.clone(),
-                },
-            );
-            let _ = sr.record_event(&event);
-        }
+        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+            book: saved.clone(),
+            tags: saved.tags.clone(),
+        });
 
         Ok(saved)
     }

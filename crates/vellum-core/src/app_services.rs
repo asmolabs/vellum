@@ -30,6 +30,43 @@ pub struct AppServices {
     pub smtp_config: SmtpConfig,
     pub opds_port: u16,
     pub opds_running: bool,
+    /// Access token required by the OPDS / Web Companion server.
+    pub opds_token: String,
+    /// Whether the server listens on the LAN (`0.0.0.0`) instead of loopback only.
+    pub opds_lan_enabled: bool,
+}
+
+impl AppServices {
+    pub fn opds_access(&self) -> crate::opds_server::OpdsAccess {
+        crate::opds_server::OpdsAccess {
+            port: self.opds_port,
+            token: self.opds_token.clone(),
+            lan_enabled: self.opds_lan_enabled,
+        }
+    }
+}
+
+/// Returns the OPDS access token: `VELLUM_OPDS_TOKEN` when set, otherwise a random token
+/// generated on first launch and persisted in the secret store.
+pub fn resolve_opds_token(secret_store: &crate::SecretStore) -> String {
+    if let Some(t) = std::env::var("VELLUM_OPDS_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    {
+        return t;
+    }
+    if let Some(t) = secret_store
+        .get_secret("opds_token")
+        .filter(|t| !t.trim().is_empty())
+    {
+        return t;
+    }
+    let token = crate::opds_server::generate_access_token();
+    if let Err(e) = secret_store.set_secret("opds_token", &token) {
+        tracing::warn!("Impossible d'enregistrer le jeton OPDS : {e}");
+    }
+    token
 }
 
 /// Initialise la base SQLite WAL, les services métier et les tâches d'arrière-plan (sync, OPDS).
@@ -111,7 +148,8 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
         app_cfg.library_path.clone(),
     ));
 
-    let plugin_service = PluginService::new(param_repo.clone(), Some(app_cfg.plugins_path.clone()));
+    let plugin_service = PluginService::new(param_repo.clone(), Some(app_cfg.plugins_path.clone()))
+        .with_secret_store(crate::SecretStore::default());
     let metadata_service = MetadataService::new(plugin_service.clone());
     let conversion_service = ConversionService::new(plugin_service.clone());
 
@@ -215,22 +253,39 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
 
     let opds_port = app_cfg.opds_port;
     let opds_running = spawn_opds && opds_enabled_pref;
+    let opds_token = resolve_opds_token(&secret_store);
+    let opds_lan_enabled = param_repo
+        .get_value("opds_lan_enabled")
+        .ok()
+        .flatten()
+        .is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
     if opds_running {
         let opds_bs = book_service.clone();
         let opds_sync = sync_service.clone();
+        let token = opds_token.clone();
+        let host = if opds_lan_enabled {
+            crate::opds_server::LAN_BIND_HOST
+        } else {
+            crate::opds_server::DEFAULT_BIND_HOST
+        };
         tokio::spawn(async move {
-            let token = std::env::var("VELLUM_OPDS_TOKEN")
-                .ok()
-                .filter(|t| !t.trim().is_empty());
-            info!("Starting OPDS server on port {}", opds_port);
-            let _ = OpdsServer::run_server_with_services_on(
+            info!("Starting OPDS server on {host}:{opds_port}");
+            if let Err(e) = OpdsServer::run_server_with_services_on(
                 (*opds_bs).clone(),
                 Some(opds_sync),
-                "0.0.0.0",
+                host,
                 opds_port,
-                token,
+                Some(token),
             )
-            .await;
+            .await
+            {
+                tracing::error!("Serveur OPDS arrêté : {e}");
+            }
         });
     } else {
         info!("OPDS server disabled (standalone/headless mode)");
@@ -278,6 +333,8 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
         smtp_config: smtp_cfg,
         opds_port,
         opds_running,
+        opds_token,
+        opds_lan_enabled,
     }
 }
 
@@ -369,7 +426,13 @@ pub fn scan_and_index_library(book_service: &BookService) {
                                                 book.cover_path = cover_path;
                                                 for t in meta.tags {
                                                     let tag = vellum_domain::Tag::new(t);
-                                                    let _ = book_service.tag_repo().save(&tag);
+                                                    if let Err(e) =
+                                                        book_service.tag_repo().save(&tag)
+                                                    {
+                                                        tracing::warn!(
+                                                            "Indexation : tag non enregistré : {e}"
+                                                        );
+                                                    }
                                                     book.add_tag(tag);
                                                 }
                                                 let fmt = vellum_domain::BookFormat::new(
@@ -383,7 +446,13 @@ pub fn scan_and_index_library(book_service: &BookService) {
                                                     file_size,
                                                 );
                                                 book.add_format(fmt);
-                                                let _ = book_service.book_repo().save(&book);
+                                                if let Err(e) = book_service.book_repo().save(&book)
+                                                {
+                                                    tracing::warn!(
+                                                        "Indexation : {} non enregistré : {e}",
+                                                        file_p.display()
+                                                    );
+                                                }
                                                 break;
                                             }
                                         }

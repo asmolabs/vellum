@@ -1,6 +1,5 @@
 //! Service principal de gestion de la bibliothèque (import, métadonnées, conversion, audit).
 
-mod bracket_series;
 mod bulk_regex;
 mod conversion;
 mod epub_and_audit;
@@ -10,12 +9,19 @@ mod lifecycle;
 mod metadata;
 pub mod thumbnails;
 
-pub use bracket_series::{
-    format_bracket_title, parse_bracket_series, BracketSeriesCandidate, BracketSeriesScanReport,
-    BracketTitleCandidate, BracketTitleScanReport,
+pub use crate::series_service::{
+    apply_series_title_prefix, format_bracket_title, parse_bracket_series, parse_series_inside,
+    retitle_for_series_change, strip_series_title_prefix, BracketSeriesCandidate,
+    BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport,
 };
+pub use crate::series_service::{
+    extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
+    SeriesSuggestionSource, TitleSeriesRule,
+};
+pub use crate::settings_service::AppSetting;
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
 pub use conversion::BulkConvertReport;
+pub use formats_progress::ReadingStatus;
 pub use language::{
     detect_book_language, detect_language_from_text, detect_series_language,
     effective_book_language, language_flag, language_flag_and_name, normalize_language_code,
@@ -30,8 +36,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use std::sync::Arc;
 use vellum_domain::{Book, VellumResult};
-use vellum_storage::{BookRepository, ParamRepository, SyncRepository, TagRepository};
+use vellum_domain::{BookStore, ParamStore, SyncStore, TagStore};
 
 use crate::conversion_service::ConversionService;
 use crate::metadata_service::MetadataService;
@@ -58,6 +65,13 @@ pub struct UpdateMetadataRequest<'a> {
     pub tag_names: Vec<String>,
 }
 
+/// Résultat d'une suppression groupée : nombre de livres supprimés et échecs `(id, erreur)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BulkDeleteReport {
+    pub deleted: usize,
+    pub failed: Vec<(String, String)>,
+}
+
 /// Requête DTO pour la traduction d'un livre vers une langue cible.
 #[derive(Debug, Clone)]
 pub struct TranslateBookRequest<'a> {
@@ -72,12 +86,11 @@ pub struct TranslateBookRequest<'a> {
 
 #[derive(Clone)]
 pub struct BookService {
-    pub(super) book_repo: BookRepository,
-    pub(super) param_repo: ParamRepository,
-    pub(super) tag_repo: TagRepository,
-    pub(super) sync_repo: Option<SyncRepository>,
+    pub(super) book_repo: Arc<dyn BookStore>,
+    pub(super) param_repo: Arc<dyn ParamStore>,
+    pub(super) tag_repo: Arc<dyn TagStore>,
+    pub(super) sync: SyncRecorder,
     pub(super) remote_client: Option<crate::RemoteServerClient>,
-    pub(super) client_id: String,
     pub(super) metadata_service: MetadataService,
     pub(super) plugin_service: PluginService,
     pub(super) conversion_service: ConversionService,
@@ -86,27 +99,98 @@ pub struct BookService {
 
 impl PartialEq for BookService {
     fn eq(&self, other: &Self) -> bool {
-        self.client_id == other.client_id && self.library_path == other.library_path
+        self.sync.client_id == other.sync.client_id && self.library_path == other.library_path
+    }
+}
+
+/// Records sync events for other clients; a failure is logged, never silently dropped
+/// (a missing event means the other devices would never see the change).
+#[derive(Clone)]
+pub(crate) struct SyncRecorder {
+    pub(crate) repo: Option<Arc<dyn SyncStore>>,
+    pub(crate) client_id: String,
+}
+
+impl Default for SyncRecorder {
+    fn default() -> Self {
+        Self {
+            repo: None,
+            client_id: "default-client".to_string(),
+        }
+    }
+}
+
+impl SyncRecorder {
+    pub(crate) fn record(&self, action: vellum_domain::SyncAction) {
+        if let Some(ref repo) = self.repo {
+            let event = vellum_domain::SyncEvent::new(&self.client_id, action);
+            if let Err(e) = repo.record_event(&event) {
+                tracing::warn!("Événement de synchronisation non enregistré : {e}");
+            }
+        }
     }
 }
 
 impl BookService {
+    /// Records a sync event for other clients (see [`SyncRecorder`]).
+    pub(crate) fn record_sync_action(&self, action: vellum_domain::SyncAction) {
+        self.sync.record(action);
+    }
+
+    /// Series detection, suggestions and `[Series-NN]` title prefixes.
+    pub fn series(&self) -> crate::series_service::SeriesService {
+        crate::series_service::SeriesService::new(
+            self.book_repo.clone(),
+            self.param_repo.clone(),
+            self.sync.clone(),
+        )
+    }
+
+    /// Application settings (UI preferences, server flags, sync / SMTP configuration).
+    pub fn settings(&self) -> crate::settings_service::SettingsService {
+        crate::settings_service::SettingsService::new(self.param_repo.clone())
+    }
+
+    /// Applique les titres générés avec crochets sur les livres sélectionnés (met à jour DB et fichiers sur disque).
+    pub fn apply_generate_bracket_titles(
+        &self,
+        candidates: &[BracketTitleCandidate],
+    ) -> VellumResult<usize> {
+        let mut count = 0;
+        for c in candidates {
+            if let Some(mut book) = self.book_repo.find_by_id(&c.book_id)? {
+                if book.title != c.proposed_title {
+                    book.title.clone_from(&c.proposed_title);
+                    self.update_book(&book)?;
+                    count += 1;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    /// Every book of the library (used to fill the library view).
+    pub fn all_books(&self) -> VellumResult<Vec<Book>> {
+        self.book_repo.find_all()
+    }
+
+    /// Builds the service on any persistence implementing the domain ports
+    /// (`vellum_storage` repositories in the app, in-memory fakes in tests).
     pub fn new(
-        book_repo: BookRepository,
-        param_repo: ParamRepository,
-        tag_repo: TagRepository,
+        book_repo: impl BookStore + 'static,
+        param_repo: impl ParamStore + 'static,
+        tag_repo: impl TagStore + 'static,
         metadata_service: MetadataService,
         plugin_service: PluginService,
         conversion_service: ConversionService,
         library_path: PathBuf,
     ) -> Self {
         let service = Self {
-            book_repo,
-            param_repo,
-            tag_repo,
-            sync_repo: None,
+            book_repo: Arc::new(book_repo),
+            param_repo: Arc::new(param_repo),
+            tag_repo: Arc::new(tag_repo),
+            sync: SyncRecorder::default(),
             remote_client: None,
-            client_id: "default-client".to_string(),
             metadata_service,
             plugin_service,
             conversion_service,
@@ -118,11 +202,13 @@ impl BookService {
 
     pub fn with_sync_repo(
         mut self,
-        sync_repo: SyncRepository,
+        sync_repo: impl SyncStore + 'static,
         client_id: impl Into<String>,
     ) -> Self {
-        self.sync_repo = Some(sync_repo);
-        self.client_id = client_id.into();
+        self.sync = SyncRecorder {
+            repo: Some(Arc::new(sync_repo)),
+            client_id: client_id.into(),
+        };
         self
     }
 
@@ -173,16 +259,21 @@ impl BookService {
         &self.library_path
     }
 
-    pub fn book_repo(&self) -> &BookRepository {
-        &self.book_repo
+    pub fn book_repo(&self) -> &dyn BookStore {
+        self.book_repo.as_ref()
     }
 
-    pub fn param_repo(&self) -> &ParamRepository {
-        &self.param_repo
+    pub fn param_repo(&self) -> &dyn ParamStore {
+        self.param_repo.as_ref()
     }
 
-    pub fn tag_repo(&self) -> &TagRepository {
-        &self.tag_repo
+    /// Shared handle on the parameter store, for services built on top of `BookService`.
+    pub fn param_store(&self) -> Arc<dyn ParamStore> {
+        self.param_repo.clone()
+    }
+
+    pub fn tag_repo(&self) -> &dyn TagStore {
+        self.tag_repo.as_ref()
     }
 
     pub fn conversion_service(&self) -> &ConversionService {
@@ -250,54 +341,12 @@ impl BookService {
         self.book_repo.search_fts(query, tag)
     }
 
-    pub fn get_books_filtered(
-        &self,
-        search: Option<&str>,
-        tag: Option<&str>,
-        status: Option<&str>,
-    ) -> VellumResult<Vec<Book>> {
-        let mut books = self.book_repo.search_books(search, tag)?;
-
-        if let Some(st) = status {
-            let filter = st.trim();
-            if !filter.is_empty() && !filter.eq_ignore_ascii_case("Tous") {
-                books.retain(|b| {
-                    if filter.eq_ignore_ascii_case("En cours") || filter.contains("cours") {
-                        b.progress_percent > 0.0 && !b.is_finished
-                    } else if filter.eq_ignore_ascii_case("Terminés") || filter.contains("Terminé")
-                    {
-                        b.is_finished
-                    } else if filter.eq_ignore_ascii_case("À lire") || filter.contains("lire") {
-                        b.progress_percent <= 0.0 && !b.is_finished
-                    } else {
-                        true
-                    }
-                });
-            }
-        }
-
-        Ok(books)
-    }
-
     pub fn get_book_by_id(&self, id: &str) -> VellumResult<Option<Book>> {
         self.book_repo.find_by_id(id)
     }
 
     pub fn get_total_books_count(&self) -> VellumResult<usize> {
         self.book_repo.count()
-    }
-
-    /// Retourne la locale UI persistée dans `ParamRepository`, ou la locale système par défaut.
-    pub fn get_ui_locale(&self) -> crate::i18n::Locale {
-        match self.param_repo.get_value("ui_locale") {
-            Ok(Some(code)) => crate::i18n::Locale::parse_code(&code),
-            _ => crate::i18n::Locale::detect_system(),
-        }
-    }
-
-    /// Persiste la locale UI choisie par l'utilisateur (`"fr"` ou `"en"`).
-    pub fn set_ui_locale(&self, locale: crate::i18n::Locale) -> VellumResult<()> {
-        self.param_repo.set_value("ui_locale", locale.as_code())
     }
 
     pub fn get_tags_with_counts(&self) -> VellumResult<BTreeMap<String, usize>> {
@@ -419,9 +468,10 @@ impl BookService {
         book_id: &str,
         dest: Option<&Path>,
     ) -> VellumResult<String> {
-        let book = self.book_repo.find_by_id(book_id)?.ok_or_else(|| {
-            vellum_domain::VellumError::NotFound(format!("Livre introuvable: {book_id}"))
-        })?;
+        let book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| vellum_domain::VellumError::BookNotFound(book_id.to_string()))?;
         let vellum_dir = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".vellum");
@@ -435,9 +485,10 @@ impl BookService {
 
     /// Indexe le texte brut de tous les chapitres d'un livre dans `book_content_fts`.
     pub fn index_book_content(&self, book_id: &str) -> VellumResult<usize> {
-        let book = self.book_repo.find_by_id(book_id)?.ok_or_else(|| {
-            vellum_domain::VellumError::NotFound(format!("Livre introuvable: {book_id}"))
-        })?;
+        let book = self
+            .book_repo
+            .find_by_id(book_id)?
+            .ok_or_else(|| vellum_domain::VellumError::BookNotFound(book_id.to_string()))?;
         let fmt = book
             .formats
             .iter()

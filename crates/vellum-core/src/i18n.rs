@@ -98,6 +98,16 @@ pub fn translate_fmt(locale: Locale, key: &str, args: &[(&str, &str)]) -> String
     out
 }
 
+/// Message d'erreur traduit pour l'utilisateur : la catégorie (`error.<code>`) est traduite,
+/// le détail (identifiant, chemin, cause) est inséré tel quel.
+pub fn localized_error(locale: Locale, error: &vellum_domain::VellumError) -> String {
+    translate_fmt(
+        locale,
+        &format!("error.{}", error.code()),
+        &[("detail", &error.detail())],
+    )
+}
+
 /// Retourne le dictionnaire complet de la locale (utile pour le Web Companion).
 pub fn catalog_for(locale: Locale) -> &'static HashMap<String, String> {
     match locale {
@@ -126,6 +136,41 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn test_localized_error_translates_kind_and_keeps_detail() {
+        let err = vellum_domain::VellumError::BookNotFound("abc".to_string());
+        assert_eq!(
+            localized_error(Locale::En, &err),
+            "Book not found (abc). Refresh the library."
+        );
+        let err = vellum_domain::VellumError::DeviceNotConnected("Kobo".to_string());
+        assert_eq!(
+            localized_error(Locale::Fr, &err),
+            "La liseuse Kobo n'est pas connectée."
+        );
+        // Every error code has a translation in both locales
+        for code in [
+            "not_found",
+            "invalid_argument",
+            "invalid_state",
+            "unsupported",
+            "io",
+            "zip",
+            "json",
+            "database",
+            "plugin",
+            "external_command",
+            "system",
+            "book_not_found",
+            "device_not_connected",
+            "device_plugin_not_found",
+        ] {
+            let key = format!("error.{code}");
+            assert_ne!(translate(Locale::Fr, &key), key);
+            assert_ne!(translate(Locale::En, &key), key);
+        }
     }
 
     #[test]

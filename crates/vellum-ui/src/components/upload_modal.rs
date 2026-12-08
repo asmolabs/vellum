@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use vellum_core::BookService;
+use vellum_core::{translate, translate_fmt, BookService, Locale};
 
 use crate::components::{IconKind, LucideIcon};
 
 #[component]
 pub fn UploadModal(
     book_service: Arc<BookService>,
-    opds_port: u16,
+    locale: Locale,
+    opds: vellum_core::OpdsAccess,
     on_close: EventHandler<()>,
     on_pick_files: EventHandler<()>,
     on_pick_folder: EventHandler<()>,
@@ -27,7 +28,7 @@ pub fn UploadModal(
             "frankenstein",
             "EPUB",
             "Frankenstein — Mary Shelley",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/84.epub3.images",
             "Frankenstein.epub",
         ),
@@ -35,7 +36,7 @@ pub fn UploadModal(
             "dracula",
             "EPUB",
             "Dracula — Bram Stoker",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/345.epub3.images",
             "Dracula.epub",
         ),
@@ -43,7 +44,7 @@ pub fn UploadModal(
             "sherlock",
             "EPUB",
             "The Adventures of Sherlock Holmes",
-            "Gutenberg • Livre classique",
+            translate(locale, "upload.catalog_gutenberg"),
             "https://www.gutenberg.org/ebooks/1661.epub3.images",
             "Sherlock_Holmes.epub",
         ),
@@ -51,7 +52,7 @@ pub fn UploadModal(
             "alice_audio",
             "MP3",
             "Alice's Adventures in Wonderland (Ch. 1)",
-            "LibriVox • Livre audio libre",
+            translate(locale, "upload.catalog_librivox"),
             "https://archive.org/download/alice_wonderland_0711_librivox/wonderland_ch_01_64kb.mp3",
             "Alice_Wonderland_Ch01.mp3",
         ),
@@ -62,19 +63,19 @@ pub fn UploadModal(
             class: "modal-overlay",
             onclick: move |_| on_close.call(()),
             div {
-                style: "width: min(620px, 94vw); background: var(--bg-surface); border: 1px solid var(--border-active); border-radius: 14px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 16px;",
+                class: "stack w-min-620-94vw bg-surface border-active rounded-2xl shadow-24-64-60 gap-16 p-20",
                 onclick: move |e| e.stop_propagation(),
 
                 // Header
-                div { style: "display: flex; align-items: center; justify-content: space-between;",
-                    div { style: "display: flex; align-items: center; gap: 10px;",
+                div { class: "row justify-between",
+                    div { class: "row gap-10",
                         span {
-                            style: "width: 32px; height: 32px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary); display: inline-flex; align-items: center; justify-content: center;",
+                            class: "w-32 h-32 rounded-lg bg-accent-glow text-accent inline-flex items-center justify-center",
                             LucideIcon { kind: IconKind::Upload, size: 17 }
                         }
                         div {
-                            h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);", "Importer / Télécharger des médias" }
-                            div { style: "font-size: 12px; color: var(--text-muted);", "Livres (EPUB, PDF), Livres audio (M4B, MP3) et Comics (CBZ, CBR)" }
+                            h3 { class: "fs-lg font-bold text-primary m-0", {translate(locale, "upload.title")} }
+                            div { class: "fs-sm muted", {translate(locale, "upload.subtitle")} }
                         }
                     }
                     button {
@@ -85,21 +86,21 @@ pub fn UploadModal(
                 }
 
                 // Tabs
-                div { style: "display: flex; gap: 6px; padding: 4px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle);",
+                div { class: "flex gap-6 rounded-card bg-base border-subtle p-4",
                     for (id, label, icon) in [
-                        ("files", "Fichiers locaux", IconKind::Upload),
-                        ("folder", "Dossier Audio / Comics", IconKind::FolderPlus),
-                        ("url", "Télécharger (URL / Libre)", IconKind::Download),
-                        ("network", "Réseau / Liseuses", IconKind::Cloud),
+                        ("files", translate(locale, "upload.tab_files"), IconKind::Upload),
+                        ("folder", translate(locale, "upload.tab_folder"), IconKind::FolderPlus),
+                        ("url", translate(locale, "upload.tab_url"), IconKind::Download),
+                        ("network", translate(locale, "upload.tab_network"), IconKind::Cloud),
                     ] {
                         {
                             let active = *tab.read() == id;
                             rsx! {
                                 button {
-                                    style: if active {
-                                        "flex: 1; padding: 7px 10px; border-radius: 7px; border: none; background: var(--accent-primary); color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;"
+                                    class: if active {
+                                        "row flex-1 rounded-md border-0 bg-accent text-on-accent fs-sm font-semibold justify-center gap-6 pointer py-7 px-10"
                                     } else {
-                                        "flex: 1; padding: 7px 10px; border-radius: 7px; border: none; background: transparent; color: var(--text-secondary); font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;"
+                                        "row flex-1 rounded-md border-0 bg-transparent text-secondary fs-sm justify-center gap-6 pointer py-7 px-10"
                                     },
                                     onclick: move |_| tab.set(id),
                                     LucideIcon { kind: icon, size: 14 }
@@ -112,71 +113,68 @@ pub fn UploadModal(
 
                 if *tab.read() == "files" {
                     div {
-                        style: "padding: 28px 20px; border-radius: 12px; border: 2px dashed var(--border-active); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;",
+                        class: "stack rounded-xl border-2-dashed-active bg-base items-center text-center gap-10 py-28 px-20",
                         LucideIcon { kind: IconKind::Upload, size: 28 }
-                        div { style: "font-size: 14px; font-weight: 600; color: var(--text-primary);", "Sélectionner un ou plusieurs fichiers" }
-                        div { style: "font-size: 12px; color: var(--text-muted); max-width: 420px;",
-                            "Livres : EPUB, PDF, MOBI, AZW3, TXT  •  Audio : M4B, MP3, M4A, FLAC, OPUS  •  Comics : CBZ, CBR, CB7"
+                        div { class: "fs-base font-semibold text-primary", {translate(locale, "upload.files_title")} }
+                        div { class: "fs-sm muted max-w-420",
+                            {translate(locale, "upload.files_formats")}
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "margin-top: 6px; padding: 8px 18px;",
+                            class: "btn btn-primary py-8 px-18 mt-6",
                             onclick: move |_| {
                                 on_pick_files.call(());
                                 on_close.call(());
                             },
                             LucideIcon { kind: IconKind::Plus, size: 15 }
-                            span { "Choisir des fichiers..." }
+                            span { {translate(locale, "upload.pick_files")} }
                         }
                     }
                 } else if *tab.read() == "folder" {
                     div {
-                        style: "padding: 24px 20px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-primary); display: flex; flex-direction: column; gap: 12px;",
-                        div { style: "display: flex; align-items: flex-start; gap: 12px;",
-                            span { style: "padding: 8px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary);",
+                        class: "stack rounded-xl border-subtle bg-base gap-12 py-24 px-20",
+                        div { class: "flex items-start gap-12",
+                            span { class: "rounded-lg bg-accent-glow text-accent p-8",
                                 LucideIcon { kind: IconKind::Headphones, size: 18 }
                             }
                             div {
-                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", "Dossier de Livre audio multi-pistes" }
-                                div { style: "font-size: 12px; color: var(--text-muted);", "Regroupe automatiquement toutes les pistes MP3/M4A + cover.jpg en un seul livre audio." }
+                                div { class: "fs-md-plus font-bold text-primary", {translate(locale, "upload.folder_audio_title")} }
+                                div { class: "fs-sm muted", {translate(locale, "upload.folder_audio_desc")} }
                             }
                         }
-                        div { style: "display: flex; align-items: flex-start; gap: 12px;",
-                            span { style: "padding: 8px; border-radius: 8px; background: var(--accent-glow); color: var(--accent-primary);",
+                        div { class: "flex items-start gap-12",
+                            span { class: "rounded-lg bg-accent-glow text-accent p-8",
                                 LucideIcon { kind: IconKind::Image, size: 18 }
                             }
                             div {
-                                div { style: "font-size: 13.5px; font-weight: 700; color: var(--text-primary);", "Dossier de Série Comics / Manga" }
-                                div { style: "font-size: 12px; color: var(--text-muted);", "Importe tous les CBZ/CBR du dossier et associe automatiquement le nom du dossier comme série." }
+                                div { class: "fs-md-plus font-bold text-primary", {translate(locale, "upload.folder_comics_title")} }
+                                div { class: "fs-sm muted", {translate(locale, "upload.folder_comics_desc")} }
                             }
                         }
                         button {
-                            class: "btn btn-primary",
-                            style: "justify-content: center; padding: 9px 16px; margin-top: 4px;",
+                            class: "btn btn-primary justify-center py-9 px-16 mt-4",
                             onclick: move |_| {
                                 on_pick_folder.call(());
                                 on_close.call(());
                             },
                             LucideIcon { kind: IconKind::FolderPlus, size: 15 }
-                            span { "Choisir un dossier à importer..." }
+                            span { {translate(locale, "upload.pick_folder")} }
                         }
                     }
                 } else if *tab.read() == "url" {
-                    div { style: "display: flex; flex-direction: column; gap: 12px;",
+                    div { class: "stack gap-12",
                         // URL directe
-                        div { style: "display: flex; gap: 8px;",
+                        div { class: "flex gap-8",
                             input {
                                 class: "form-input",
                                 r#type: "text",
-                                placeholder: "URL directe (.epub, .pdf, .cbz, .m4b, .mp3)...",
+                                placeholder: translate(locale, "upload.url_placeholder"),
                                 value: "{custom_url}",
                                 oninput: move |e| custom_url.set(e.value()),
                             }
                             input {
-                                class: "form-input",
-                                style: "width: 150px;",
+                                class: "form-input w-150",
                                 r#type: "text",
-                                placeholder: "Nom.ext",
+                                placeholder: translate(locale, "upload.filename_placeholder"),
                                 value: "{custom_name}",
                                 oninput: move |e| custom_name.set(e.value()),
                             }
@@ -196,7 +194,7 @@ pub fn UploadModal(
                                             downloading_key.set(None);
                                             match res {
                                                 Ok(Ok(b)) => {
-                                                    status_msg.set(Some((true, format!("Téléchargé : {}", b.title))));
+                                                    status_msg.set(Some((true, translate_fmt(locale, "upload.downloaded", &[("title", &b.title)]))));
                                                     on_imported.call(b.title);
                                                 }
                                                 Ok(Err(e)) => status_msg.set(Some((false, e.to_string()))),
@@ -206,14 +204,14 @@ pub fn UploadModal(
                                     }
                                 },
                                 LucideIcon { kind: IconKind::Download, size: 14 }
-                                span { "Importer" }
+                                span { {translate(locale, "action.import")} }
                             }
                         }
 
-                        div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted);",
-                            "Catalogue Domaine Public (1 clic)"
+                        div { class: "fs-xs font-bold uppercase tracking-wider muted",
+                            {translate(locale, "upload.catalog_title")}
                         }
-                        div { style: "display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto;",
+                        div { class: "stack gap-6 max-h-220 overflow-y-auto",
                             for (key, fmt, title, sub, url, fname) in catalog {
                                 {
                                     let is_busy = downloading_key.read().as_deref() == Some(key);
@@ -221,17 +219,16 @@ pub fn UploadModal(
                                     rsx! {
                                         div {
                                             key: "{key}",
-                                            style: "display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border-subtle);",
-                                            div { style: "min-width: 0; flex: 1;",
-                                                div { style: "font-size: 12.5px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 6px;",
-                                                    span { class: "format-pill", style: "position: static;", "{fmt}" }
-                                                    span { style: "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
+                                            class: "row justify-between gap-10 rounded-lg bg-base border-subtle py-8 px-12",
+                                            div { class: "min-w-0 flex-1",
+                                                div { class: "row fs-sm-plus font-semibold text-primary gap-6",
+                                                    span { class: "format-pill static", "{fmt}" }
+                                                    span { class: "nowrap overflow-hidden text-ellipsis", "{title}" }
                                                 }
-                                                div { style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;", "{sub}" }
+                                                div { class: "fs-xs muted mt-2", "{sub}" }
                                             }
                                             button {
-                                                class: "btn btn-secondary",
-                                                style: "padding: 5px 10px; font-size: 11.5px;",
+                                                class: "btn btn-secondary fs-xs-plus py-5 px-10",
                                                 disabled: downloading_key.read().is_some(),
                                                 onclick: move |_| {
                                                     downloading_key.set(Some(key.to_string()));
@@ -243,7 +240,7 @@ pub fn UploadModal(
                                                         downloading_key.set(None);
                                                         match res {
                                                             Ok(Ok(b)) => {
-                                                                status_msg.set(Some((true, format!("Téléchargé : {}", b.title))));
+                                                                status_msg.set(Some((true, translate_fmt(locale, "upload.downloaded", &[("title", &b.title)]))));
                                                                 on_imported.call(b.title);
                                                             }
                                                             Ok(Err(e)) => status_msg.set(Some((false, e.to_string()))),
@@ -251,7 +248,7 @@ pub fn UploadModal(
                                                         }
                                                     });
                                                 },
-                                                if is_busy { "⏳" } else { "Télécharger" }
+                                                if is_busy { "⏳" } else { {translate(locale, "common.download")} }
                                             }
                                         }
                                     }
@@ -260,53 +257,57 @@ pub fn UploadModal(
                         }
                     }
                 } else {
-                    div { style: "display: flex; flex-direction: column; gap: 10px;",
+                    div { class: "stack gap-10",
                         for (title, sub, url, openable) in [
                             (
-                                "Web Companion (Upload & Lecture navigateur)",
-                                "Téléversez des livres, comics ou audio depuis un navigateur mobile/PC.",
-                                format!("http://localhost:{opds_port}"),
+                                translate(locale, "upload.net_web_title"),
+                                translate(locale, "upload.net_web_desc"),
+                                opds.web_url(),
                                 true,
                             ),
                             (
-                                "Catalogue OPDS (KOReader, Kobo, Moon+ Reader)",
-                                "Ajoutez cette adresse dans votre liseuse pour parcourir et télécharger.",
-                                format!("http://localhost:{opds_port}/opds"),
+                                translate(locale, "upload.net_opds_title"),
+                                translate(locale, "upload.net_opds_desc"),
+                                opds.opds_url(),
                                 false,
                             ),
                             (
-                                "Synchronisation KOReader",
-                                "Serveur de progression compatible KOReader Progress Sync.",
-                                format!("http://localhost:{opds_port}/koreader"),
+                                translate(locale, "upload.net_koreader_title"),
+                                translate(locale, "upload.net_koreader_desc"),
+                                opds.base_url(),
                                 false,
                             ),
                         ] {
                             div {
-                                style: "padding: 12px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; gap: 12px;",
-                                div { style: "min-width: 0; flex: 1;",
-                                    div { style: "font-size: 13px; font-weight: 600; color: var(--text-primary);", "{title}" }
-                                    div { style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;", "{sub}" }
-                                    code { style: "display: inline-block; margin-top: 4px; font-size: 11.5px; color: var(--accent-primary);", "{url}" }
+                                class: "row rounded-card bg-base border-subtle justify-between gap-12 p-12",
+                                div { class: "min-w-0 flex-1",
+                                    div { class: "fs-md font-semibold text-primary", "{title}" }
+                                    div { class: "fs-xs muted mt-2", "{sub}" }
+                                    code { class: "inline-block fs-xs-plus text-accent mt-4", "{url}" }
                                 }
                                 if openable {
                                     button {
-                                        class: "btn btn-primary",
-                                        style: "font-size: 11.5px; padding: 6px 12px;",
+                                        class: "btn btn-primary fs-xs-plus py-6 px-12",
                                         onclick: move |_| crate::platform::open_url(&url),
-                                        "Ouvrir"
+                                        {translate(locale, "browse.open")}
                                     }
                                 }
                             }
+                        }
+                        div {
+                            class: "rounded-card bg-base border-subtle fs-sm flex justify-between gap-12 py-10 px-12",
+                            span { class: "text-secondary", {translate(locale, "upload.access_token")} }
+                            code { class: "select-all text-accent", "{opds.token}" }
                         }
                     }
                 }
 
                 if let Some((ok, ref msg)) = *status_msg.read() {
                     div {
-                        style: if ok {
-                            "padding: 8px 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: var(--success); font-size: 12px;"
+                        class: if ok {
+                            "rounded-lg bg-success-15 border-success-40 text-success fs-sm py-8 px-12"
                         } else {
-                            "padding: 8px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: var(--danger); font-size: 12px;"
+                            "rounded-lg bg-danger-15 border-danger-40 text-danger fs-sm py-8 px-12"
                         },
                         "{msg}"
                     }

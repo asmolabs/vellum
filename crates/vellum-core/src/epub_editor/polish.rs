@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 
 use regex::Regex;
@@ -11,6 +11,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::{escape_xml, map_zip, EpubEditor};
+use vellum_domain::io::ReadLimitExt;
 
 /// Options pour l'opération « Polish Book » sur un EPUB.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +140,7 @@ impl EpubEditor {
                 continue;
             }
             let mut buf = Vec::new();
-            entry.read_to_end(&mut buf)?;
+            entry.read_to_end_limited(&mut buf)?;
 
             if name == opf_path && (options.embed_metadata || cover_bytes_and_ext.is_some()) {
                 let mut xml = String::from_utf8_lossy(&buf).to_string();

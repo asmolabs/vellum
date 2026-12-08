@@ -2,8 +2,8 @@ use roxmltree::Document;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
+use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
     BookFormatPlugin, ExtractedMetadata, PluginDescriptor, PluginType, VellumError, VellumPlugin,
     VellumResult,
@@ -68,7 +68,7 @@ impl BookFormatPlugin for EpubFormatPlugin {
                     "Invalid EPUB: missing META-INF/container.xml".to_string(),
                 )
             })?;
-            entry.read_to_string(&mut container_xml)?;
+            entry.read_to_string_limited(&mut container_xml)?;
         }
 
         let container_doc = Document::parse(&container_xml)
@@ -88,7 +88,7 @@ impl BookFormatPlugin for EpubFormatPlugin {
             let mut entry = zip.by_name(&opf_path).map_err(|_| {
                 VellumError::InvalidArgument(format!("OPF file not found at {opf_path}"))
             })?;
-            entry.read_to_string(&mut opf_xml)?;
+            entry.read_to_string_limited(&mut opf_xml)?;
         }
 
         let opf_doc =
