@@ -306,6 +306,21 @@ pub struct TableWindow {
 #[cfg(test)]
 const TABLE_ROW_HEIGHT_PX: f64 = 57.0;
 
+/// Rendered range `[start, end)` for a virtualized list: one viewport of margin on each side,
+/// aligned on blocks so the rendered rows only change once every `block` rows of scrolling, and
+/// always off-screen (replacing rows at the viewport edge makes the list flicker).
+fn snapped_row_range(
+    total_rows: usize,
+    first_visible: usize,
+    visible_rows: usize,
+    block: usize,
+) -> (usize, usize) {
+    let block = block.max(1);
+    let start = first_visible.saturating_sub(visible_rows) / block * block;
+    let end = (first_visible + 2 * visible_rows).div_ceil(block) * block;
+    (start.min(total_rows), end.min(total_rows))
+}
+
 /// Calcule la plage visible `[start_idx..end_idx]` et les espaces haut/bas pour le tableau virtualisé.
 pub fn compute_table_window(
     total_rows: usize,
@@ -313,7 +328,7 @@ pub fn compute_table_window(
     viewport_height_px: f64,
     row_height_px: f64,
 ) -> TableWindow {
-    const OVERSCAN_ROWS: usize = 8;
+    const BLOCK_ROWS: usize = 20;
 
     if total_rows == 0 {
         return TableWindow {
@@ -328,9 +343,9 @@ pub fn compute_table_window(
     let view_h = viewport_height_px.max(row_h);
     let first_visible =
         ((scroll_top_px.max(0.0) / row_h).floor() as usize).min(total_rows.saturating_sub(1));
-    let start_idx = first_visible.saturating_sub(OVERSCAN_ROWS);
     let visible_rows = (view_h / row_h).ceil().max(1.0) as usize + 1;
-    let end_idx = (first_visible + visible_rows + OVERSCAN_ROWS).min(total_rows);
+    let (start_idx, end_idx) =
+        snapped_row_range(total_rows, first_visible, visible_rows, BLOCK_ROWS);
 
     TableWindow {
         start_idx,
@@ -549,10 +564,10 @@ mod tests {
         };
         let top = grid_window_from_metrics(1000, &m);
         assert_eq!((top.start_idx, top.top_spacer_px), (0, 0.0));
-        // 3 visible rows + 1 + 3 overscan = 7 rows of 6 cards
-        assert_eq!(top.end_idx, 42);
+        // 4 visible rows + one screen of margin, rounded up to a block of 6 rows = 12 rows
+        assert_eq!(top.end_idx, 72);
         let total_rows = 1000_usize.div_ceil(6) as f64;
-        assert_eq!(top.bottom_spacer_px, (total_rows - 7.0) * 300.0);
+        assert_eq!(top.bottom_spacer_px, (total_rows - 12.0) * 300.0);
 
         let mid = grid_window_from_metrics(
             1000,
@@ -561,9 +576,21 @@ mod tests {
                 ..m
             },
         );
-        // first visible row 100, minus 3 overscan rows
-        assert_eq!(mid.start_idx, 97 * 6);
-        assert_eq!(mid.top_spacer_px, 97.0 * 300.0);
+        // first visible row 100, minus one screen (4 rows), rounded down to a block of 6 rows
+        assert_eq!(mid.start_idx, 96 * 6);
+        assert_eq!(mid.top_spacer_px, 96.0 * 300.0);
+        // scrolling a little stays in the same block: no rows are swapped
+        let nudged = grid_window_from_metrics(
+            1000,
+            &GridMetrics {
+                scroll_px: 30_150.0,
+                ..m
+            },
+        );
+        assert_eq!(
+            (nudged.start_idx, nudged.end_idx),
+            (mid.start_idx, mid.end_idx)
+        );
         // spacers + rendered rows always add up to the full height
         let rendered_rows = (mid.end_idx - mid.start_idx).div_ceil(6) as f64;
         assert_eq!(
@@ -583,13 +610,14 @@ mod tests {
 
         let top = compute_table_window(2000, 0.0, 570.0, TABLE_ROW_HEIGHT_PX);
         assert_eq!(top.start_idx, 0);
-        assert!(top.end_idx <= 25);
+        assert_eq!(top.end_idx, 40);
         assert_eq!(top.top_spacer_px, 0.0);
         assert!(top.bottom_spacer_px > 0.0);
 
         let scrolled = compute_table_window(2000, 5700.0, 570.0, TABLE_ROW_HEIGHT_PX);
-        assert_eq!(scrolled.start_idx, 92);
-        assert!(scrolled.end_idx > 100 && scrolled.end_idx < 130);
+        // first visible row 100, minus one screen (11 rows), rounded down to a block of 20 rows
+        assert_eq!(scrolled.start_idx, 80);
+        assert_eq!(scrolled.end_idx, 140);
         assert!(scrolled.top_spacer_px > 0.0);
         assert!(scrolled.bottom_spacer_px > 0.0);
     }
@@ -609,9 +637,9 @@ pub struct GridMetrics {
 }
 
 /// Fenêtre de rendu à partir de mesures réelles du DOM (et non de dimensions supposées) :
-/// rangées visibles plus une marge de 3 rangées de chaque côté.
+/// rangées visibles plus un écran de marge de chaque côté, par blocs (voir `snapped_row_range`).
 pub fn grid_window_from_metrics(total_items: usize, m: &GridMetrics) -> GridWindow {
-    const OVERSCAN_ROWS: usize = 3;
+    const BLOCK_ROWS: usize = 6;
     let cols = m.cols.max(1);
     if total_items == 0 || m.row_px <= 0.0 {
         return GridWindow {
@@ -625,8 +653,8 @@ pub fn grid_window_from_metrics(total_items: usize, m: &GridMetrics) -> GridWind
     let first_visible =
         ((m.scroll_px.max(0.0) / m.row_px).floor() as usize).min(total_rows.saturating_sub(1));
     let visible_rows = (m.viewport_px.max(m.row_px) / m.row_px).ceil() as usize + 1;
-    let start_row = first_visible.saturating_sub(OVERSCAN_ROWS);
-    let end_row = (first_visible + visible_rows + OVERSCAN_ROWS).min(total_rows);
+    let (start_row, end_row) =
+        snapped_row_range(total_rows, first_visible, visible_rows, BLOCK_ROWS);
     GridWindow {
         start_idx: start_row * cols,
         end_idx: (end_row * cols).min(total_items),
