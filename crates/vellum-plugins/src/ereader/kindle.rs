@@ -70,6 +70,14 @@ impl KindleSyncPlugin {
                     Value::Bool(true),
                     "Injecte les miniatures dans system/thumbnails pour affichage sur l'écran d'accueil du Kindle",
                 ),
+                ConfigField::new(
+                    "documentType",
+                    "Type de document Kindle",
+                    "select",
+                    Value::String("auto".to_string()),
+                    "auto : document personnel (PDOC) sur les Kindle MTP récentes, qui fabriquent alors la couverture à partir du livre, livre (EBOK) sinon ; EBOK : rangé dans Livres, couverture via system/thumbnails ; PDOC : document personnel",
+                )
+                .with_options(vec!["auto", "EBOK", "PDOC"]),
             ],
         };
 
@@ -213,10 +221,16 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
                     .filter(|p| p.exists())
             });
 
-        if kindle_mtp::is_mtp_mount(mount_point) {
+        let is_mtp = kindle_mtp::is_mtp_mount(mount_point);
+        let mut bytes = std::fs::read(source_file)
+            .map_err(|e| VellumError::Plugin(format!("Erreur lecture fichier source: {e}")))?;
+        set_kindle_cde_type(&mut bytes, wanted_cde_type(config, is_mtp));
+
+        if is_mtp {
             return kindle_mtp::export_mtp_book(
                 book,
                 source_file,
+                bytes,
                 target_dir_name,
                 template_str,
                 if gen_thumbnails {
@@ -245,7 +259,7 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
             })?;
         }
 
-        std::fs::copy(source_file, &dest_file).map_err(|e| {
+        std::fs::write(&dest_file, &bytes).map_err(|e| {
             VellumError::Plugin(format!("Erreur lors de la copie sur le Kindle: {e}"))
         })?;
 
@@ -256,7 +270,7 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
                     let thumbs_dir = mount_point.join("system").join("thumbnails");
                     let _ = std::fs::create_dir_all(&thumbs_dir);
 
-                    let thumb_name = kindle_thumbnail_filename(source_file, &book.id);
+                    let thumb_name = kindle_thumbnail_filename(&bytes, &book.id);
                     let thumb_dest = thumbs_dir.join(thumb_name);
                     if let Err(e) = std::fs::write(&thumb_dest, jpeg_bytes) {
                         tracing::warn!(
@@ -410,14 +424,75 @@ impl KindleSyncPlugin {
 }
 
 /// Computes the exact Kindle thumbnail filename (`thumbnail_<EXTH_113>_<EXTH_501>_portrait.jpg`)
-/// by reading the ASIN/CDEKey (`113`) and CDEType (`501`) from the `.azw3`/`.mobi` EXTH header.
-pub(super) fn kindle_thumbnail_filename(book_file: &Path, fallback_id: &str) -> String {
-    if let Ok(data) = std::fs::read(book_file) {
-        if let Some((asin, cde_type)) = extract_kindle_cde_key(&data) {
-            return format!("thumbnail_{asin}_{cde_type}_portrait.jpg");
-        }
+/// by reading the ASIN/`CDEKey` (`113`) and `CDEType` (`501`) from the `.azw3`/`.mobi` `EXTH` header.
+pub(super) fn kindle_thumbnail_filename(book_bytes: &[u8], fallback_id: &str) -> String {
+    if let Some((asin, cde_type)) = extract_kindle_cde_key(book_bytes) {
+        return format!("thumbnail_{asin}_{cde_type}_portrait.jpg");
     }
     format!("thumbnail_{fallback_id}_EBOK_portrait.jpg")
+}
+
+/// CDE type to write in EXTH 501. Kindles reached over MTP do not expose `system/thumbnails`,
+/// and an `EBOK` whose ASIN Amazon does not know then shows a blank cover; as a personal
+/// document (`PDOC`) the Kindle builds the thumbnail itself from the embedded cover.
+fn wanted_cde_type(config: &HashMap<String, Value>, is_mtp: bool) -> [u8; 4] {
+    match config
+        .get("documentType")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_uppercase())
+        .as_deref()
+    {
+        Some("EBOK") => *b"EBOK",
+        Some("PDOC") => *b"PDOC",
+        _ if is_mtp => *b"PDOC",
+        _ => *b"EBOK",
+    }
+}
+
+/// Byte range `[start, end)` of record 0's EXTH block, and its record count.
+fn exth_block(data: &[u8]) -> Option<(usize, usize, usize)> {
+    let be32 = |at: usize| -> Option<usize> {
+        let b = data.get(at..at + 4)?;
+        Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    if data.len() < 86 || u16::from_be_bytes([data[76], data[77]]) == 0 {
+        return None;
+    }
+    let rec0 = be32(78)?;
+    let mobi_header_len = be32(rec0 + 20)?;
+    if be32(rec0 + 128)? & 0x40 == 0 {
+        return None;
+    }
+    let exth = rec0 + 16 + mobi_header_len;
+    if data.get(exth..exth + 4)? != b"EXTH" {
+        return None;
+    }
+    let end = (exth + be32(exth + 4)?).min(data.len());
+    Some((exth + 12, end, be32(exth + 8)?))
+}
+
+/// Rewrites the 4-byte CDE type (EXTH 501) in place; returns false when the file has none.
+fn set_kindle_cde_type(data: &mut [u8], cde_type: [u8; 4]) -> bool {
+    let Some((mut pos, end, count)) = exth_block(data) else {
+        return false;
+    };
+    for _ in 0..count {
+        if pos + 8 > end {
+            break;
+        }
+        let tag = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
+        let len = u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+            as usize;
+        if len < 8 || pos + len > end {
+            break;
+        }
+        if tag == 501 && len == 12 {
+            data[pos + 8..pos + 12].copy_from_slice(&cde_type);
+            return true;
+        }
+        pos += len;
+    }
+    false
 }
 
 /// Encodes a cover image as a Kindle-compatible portrait JPEG (max 330x500).
@@ -504,4 +579,63 @@ fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
     }
 
     asin.map(|a| (a, cde_type.unwrap_or_else(|| "EBOK".to_string())))
+}
+
+#[cfg(test)]
+mod cde_type_tests {
+    use super::*;
+
+    /// Minimal `PalmDB` with record 0 holding a MOBI header and an `EXTH` with 113 and 501.
+    fn sample_book(cde: [u8; 4]) -> Vec<u8> {
+        let mut data = vec![0u8; 78];
+        data[76..78].copy_from_slice(&1u16.to_be_bytes());
+        let rec0 = 86u32;
+        data.extend_from_slice(&rec0.to_be_bytes());
+        data.extend_from_slice(&[0; 4]);
+        let mut header = vec![0u8; 16 + 232];
+        header[16..20].copy_from_slice(b"MOBI");
+        header[20..24].copy_from_slice(&232u32.to_be_bytes());
+        header[128..132].copy_from_slice(&0x40u32.to_be_bytes());
+        data.extend_from_slice(&header);
+        let records: [(u32, &[u8]); 2] = [(113, b"uuid-1"), (501, &cde)];
+        let body: Vec<u8> = records
+            .iter()
+            .flat_map(|(tag, val)| {
+                let mut r = tag.to_be_bytes().to_vec();
+                r.extend_from_slice(&(8 + val.len() as u32).to_be_bytes());
+                r.extend_from_slice(val);
+                r
+            })
+            .collect();
+        data.extend_from_slice(b"EXTH");
+        data.extend_from_slice(&(12 + body.len() as u32).to_be_bytes());
+        data.extend_from_slice(&2u32.to_be_bytes());
+        data.extend_from_slice(&body);
+        data
+    }
+
+    #[test]
+    fn cde_type_is_rewritten_in_place() {
+        let mut data = sample_book(*b"EBOK");
+        let len = data.len();
+        assert!(set_kindle_cde_type(&mut data, *b"PDOC"));
+        assert_eq!(data.len(), len);
+        assert_eq!(
+            kindle_thumbnail_filename(&data, "x"),
+            "thumbnail_uuid-1_PDOC_portrait.jpg"
+        );
+        assert!(!set_kindle_cde_type(&mut [0u8; 10], *b"PDOC"));
+    }
+
+    #[test]
+    fn document_type_defaults_to_pdoc_over_mtp_only() {
+        let mut config = HashMap::new();
+        assert_eq!(wanted_cde_type(&config, true), *b"PDOC");
+        assert_eq!(wanted_cde_type(&config, false), *b"EBOK");
+        config.insert(
+            "documentType".to_string(),
+            Value::String("EBOK".to_string()),
+        );
+        assert_eq!(wanted_cde_type(&config, true), *b"EBOK");
+    }
 }

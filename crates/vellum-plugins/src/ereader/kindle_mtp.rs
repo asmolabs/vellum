@@ -451,6 +451,27 @@ impl MtpSession {
         ))
     }
 
+    /// Handle of an existing folder path, without creating anything.
+    fn find_folder_path(&mut self, parts: &[&str]) -> VellumResult<Option<u32>> {
+        let mut parent = ROOT_PARENT;
+        for part in parts {
+            let mut found = None;
+            for h in self.get_object_handles(parent)? {
+                if let Ok(info) = self.get_object_info(h) {
+                    if info.format == FMT_ASSOCIATION && info.filename.eq_ignore_ascii_case(part) {
+                        found = Some(h);
+                        break;
+                    }
+                }
+            }
+            match found {
+                Some(h) => parent = h,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(parent))
+    }
+
     fn ensure_folder_path(&mut self, parts: &[String]) -> VellumResult<u32> {
         let mut parent = ROOT_PARENT;
         for part in parts {
@@ -646,6 +667,7 @@ pub fn list_mtp_books() -> VellumResult<Vec<DeviceBookInfo>> {
 pub fn export_mtp_book(
     book: &Book,
     source_file: &Path,
+    bytes: Vec<u8>,
     target_dir_name: &str,
     template_str: &str,
     cover_path: Option<&Path>,
@@ -674,11 +696,8 @@ pub fn export_mtp_book(
         .and_then(|n| n.to_str())
         .unwrap_or("book.azw3")
         .to_string();
-    let bytes = std::fs::read(source_file)
-        .map_err(|e| VellumError::Plugin(format!("Erreur lecture fichier source: {e}")))?;
-
     let cover_bytes = cover_path.and_then(super::kindle::encode_kindle_thumbnail_jpeg);
-    let thumb_filename = super::kindle::kindle_thumbnail_filename(source_file, &book.id);
+    let thumb_filename = super::kindle::kindle_thumbnail_filename(&bytes, &book.id);
     let target_dir_name = target_dir_name.to_string();
 
     with_session(move |sess| {
@@ -687,12 +706,17 @@ pub fn export_mtp_book(
         let rel_path = PathBuf::from(&target_dir_name).join(&relative_dest);
         sess.file_handle_cache.insert(rel_path, file_handle);
 
+        // Recent Kindles do not expose `system/` over MTP (they build thumbnails themselves from
+        // the embedded cover of personal documents): only write the thumbnail where it exists.
         if let Some(ref cov) = cover_bytes {
-            let thumb_parts = vec!["system".to_string(), "thumbnails".to_string()];
-            if let Ok(thumb_folder) = sess.ensure_folder_path(&thumb_parts) {
-                if let Err(e) = sess.replace_file(thumb_folder, &thumb_filename, cov) {
-                    tracing::warn!("Miniature Kindle MTP non envoyée : {e}");
+            match sess.find_folder_path(&["system", "thumbnails"]) {
+                Ok(Some(thumb_folder)) => {
+                    if let Err(e) = sess.replace_file(thumb_folder, &thumb_filename, cov) {
+                        tracing::warn!("Miniature Kindle MTP non envoyée : {e}");
+                    }
                 }
+                Ok(None) => tracing::debug!("Kindle MTP sans dossier system/thumbnails"),
+                Err(e) => tracing::warn!("Recherche de system/thumbnails impossible : {e}"),
             }
         }
 
