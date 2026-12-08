@@ -61,15 +61,16 @@ impl EpubToAzw3ConverterPlugin {
             "/opt/homebrew/bin/ebook-convert",
             "/usr/local/bin/ebook-convert",
             "/usr/bin/ebook-convert",
-            "ebook-convert",
         ];
-        for c in candidates {
-            let p = Path::new(c);
-            if c == "ebook-convert" || p.exists() {
-                return Some(p.to_path_buf());
-            }
+        if let Some(p) = candidates.iter().map(Path::new).find(|p| p.exists()) {
+            return Some(p.to_path_buf());
         }
-        None
+        // Only fall back to PATH when the tool is really there, so a missing Calibre gives a clear error
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|dir| dir.join("ebook-convert"))
+                .find(|p| p.is_file())
+        })
     }
 }
 
@@ -80,10 +81,7 @@ impl VellumPlugin for EpubToAzw3ConverterPlugin {
 
     fn test_configuration(&self, config: &HashMap<String, Value>) -> TestResult {
         match Self::resolve_ebook_convert(config) {
-            Some(bin) if bin.as_os_str() != "ebook-convert" => {
-                TestResult::ok(format!("ebook-convert détecté : {}", bin.display()))
-            }
-            Some(_) => TestResult::ok("ebook-convert configuré via PATH."),
+            Some(bin) => TestResult::ok(format!("ebook-convert détecté : {}", bin.display())),
             None => TestResult::error(
                 "Calibre ebook-convert introuvable. Installez Calibre pour convertir vers AZW3.",
             ),
@@ -112,7 +110,7 @@ impl BookConverterPlugin for EpubToAzw3ConverterPlugin {
     ) -> VellumResult<PathBuf> {
         let bin = Self::resolve_ebook_convert(config).ok_or_else(|| {
             VellumError::Unsupported(
-                "Conversion EPUB ➔ AZW3 impossible : ebook-convert (Calibre) introuvable."
+                "Conversion EPUB ➔ AZW3 impossible : Calibre (ebook-convert) n'est pas installé. Installez Calibre (calibre-ebook.com) ou indiquez le chemin d'ebook-convert dans les réglages du plugin."
                     .to_string(),
             )
         })?;
