@@ -73,11 +73,11 @@ unwrap_used = "warn"
 
 # Optimisations d'espace disque et de mémoire pour Dev & Tests
 [profile.dev]
-debug = 1 # Conserve les numéros de ligne pour les backtraces tout en divisant la taille par 4
+debug = "line-tables-only" # Numéros de ligne pour les backtraces avec un minimum d'espace disque
 split-debuginfo = "unpacked"
 
 [profile.test]
-debug = 1
+debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
 # Zéro symbole de debug pour les dépendances externes tierces (Tokio, Dioxus, Wry...)

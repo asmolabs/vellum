@@ -85,7 +85,9 @@ fn main() {
         #[cfg(target_os = "linux")]
         let window = window.with_decorations(false);
 
-        let cfg = Config::new().with_menu(None).with_window(window);
+        let cfg = Config::new().with_window(window);
+        #[cfg(not(target_os = "macos"))]
+        let cfg = cfg.with_menu(None);
 
         dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
     }
