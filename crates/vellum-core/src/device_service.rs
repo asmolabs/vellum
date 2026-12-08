@@ -488,27 +488,34 @@ impl DeviceService {
         let mut in_vellum_not_on_device = Vec::new();
         let mut matched_device_indices = std::collections::HashSet::new();
 
-        let normalized_device: Vec<(String, String, String, String)> = device_books
+        let normalized_device: Vec<(String, String, String, String, String)> = device_books
             .iter()
             .map(|d_book| {
-                let norm_d_title = normalize_for_match(&d_book.title);
+                let norm_d_title = normalize_title_for_match(&d_book.title);
                 let norm_d_stripped =
-                    normalize_for_match(&strip_brackets_and_parens(&d_book.title));
+                    normalize_title_for_match(&strip_brackets_and_parens(&d_book.title));
                 let raw_stem = Path::new(&d_book.filename)
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("");
                 let clean_stem = raw_stem.strip_suffix(".kepub").unwrap_or(raw_stem);
-                let norm_d_stem = normalize_for_match(&strip_brackets_and_parens(clean_stem));
+                let norm_d_stem = normalize_title_for_match(&strip_brackets_and_parens(clean_stem));
                 let norm_d_author = normalize_for_match(&d_book.author);
-                (norm_d_title, norm_d_stripped, norm_d_stem, norm_d_author)
+                let d_volume = volume_digits(&strip_brackets_and_parens(&d_book.title));
+                (
+                    norm_d_title,
+                    norm_d_stripped,
+                    norm_d_stem,
+                    norm_d_author,
+                    d_volume,
+                )
             })
             .collect();
 
         // Build O(1) lookup index from normalized title / stripped title / filename stem -> device indices
         let mut device_index: std::collections::HashMap<String, Vec<usize>> =
             std::collections::HashMap::with_capacity(normalized_device.len() * 2);
-        for (idx, (t, ts, stem, _)) in normalized_device.iter().enumerate() {
+        for (idx, (t, ts, stem, _, _)) in normalized_device.iter().enumerate() {
             for key in [t, ts, stem] {
                 if !key.is_empty() {
                     device_index.entry(key.clone()).or_default().push(idx);
@@ -518,11 +525,15 @@ impl DeviceService {
 
         let mut unmatched_books = Vec::new();
         for book in all_books {
-            let norm_title = normalize_for_match(&book.title);
-            let norm_stripped = normalize_for_match(&strip_brackets_and_parens(&book.title));
+            let norm_title = normalize_title_for_match(&book.title);
+            let norm_stripped = normalize_title_for_match(&strip_brackets_and_parens(&book.title));
             let norm_author = normalize_for_match(&book.author);
+            let volume = volume_digits(&strip_brackets_and_parens(&book.title));
             let mut matched_any = false;
 
+            // A full title carrying a `[Series-NN]` prefix is specific enough to pair even when
+            // the device credits someone else (e.g. the translator)
+            let has_series_prefix = book.title.trim_start().starts_with('[');
             for key in [&norm_title, &norm_stripped] {
                 if key.is_empty() {
                     continue;
@@ -530,7 +541,16 @@ impl DeviceService {
                 if let Some(indices) = device_index.get(key) {
                     for &idx in indices {
                         let d_author = &normalized_device[idx].3;
-                        if authors_compatible(&norm_author, d_author) {
+                        if volumes_conflict(&volume, &normalized_device[idx].4) {
+                            continue;
+                        }
+                        let same_full_title = has_series_prefix
+                            && key == &norm_title
+                            && normalized_device[idx].0 == *key;
+                        if same_full_title
+                            || authors_compatible(&norm_author, d_author)
+                            || authors_match(&book.author, &device_books[idx].author)
+                        {
                             matched_device_indices.insert(idx);
                             matched_any = true;
                         }
@@ -539,12 +559,12 @@ impl DeviceService {
             }
 
             if !matched_any {
-                unmatched_books.push((book, norm_title, norm_stripped));
+                unmatched_books.push((book, norm_title, norm_stripped, volume));
             }
         }
 
         // Pass 2: tolerant substring fallback for remaining unmatched books (min 12 chars & >= 75% length overlap to avoid collisions like "Atlantis" vs "Les Dieux d'Atlantis")
-        for (book, norm_title, norm_stripped) in unmatched_books {
+        for (book, norm_title, norm_stripped, volume) in unmatched_books {
             let key = if !norm_stripped.is_empty() {
                 &norm_stripped
             } else {
@@ -555,7 +575,9 @@ impl DeviceService {
             let key_len = key.chars().count();
 
             if key_len >= 12 {
-                for (idx, (d_t, d_ts, d_stem, d_author)) in normalized_device.iter().enumerate() {
+                for (idx, (d_t, d_ts, d_stem, d_author, d_volume)) in
+                    normalized_device.iter().enumerate()
+                {
                     if matched_device_indices.contains(&idx) {
                         continue;
                     }
@@ -569,7 +591,11 @@ impl DeviceService {
                             && key_len.min(stem_len) * 100 >= key_len.max(stem_len) * 75
                             && (d_stem.contains(key) || key.contains(d_stem)));
 
-                    if title_matches && authors_compatible(&norm_author, d_author) {
+                    if title_matches
+                        && !volumes_conflict(&volume, d_volume)
+                        && (authors_compatible(&norm_author, d_author)
+                            || authors_match(&book.author, &device_books[idx].author))
+                    {
                         matched_device_indices.insert(idx);
                         found = true;
                     }
@@ -831,6 +857,33 @@ fn strip_brackets_and_parens(s: &str) -> String {
     out
 }
 
+/// Title key used to pair library books with device books. A title made only of noise words
+/// or single letters (`Intégrale`, `D.`, `X`) falls back to its plain alphanumeric form instead
+/// of an empty key that would never match.
+fn normalize_title_for_match(s: &str) -> String {
+    let key = normalize_for_match(s);
+    if key.is_empty() {
+        vellum_domain::text::fold_diacritics(&s.to_lowercase())
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect()
+    } else {
+        key
+    }
+}
+
+/// Single-digit volume numbers of a title (`Tome 1`), which the title key drops.
+fn volume_digits(s: &str) -> String {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() == 1 && w.chars().all(|c| c.is_ascii_digit()))
+        .collect()
+}
+
+/// Two titles clash when both carry a volume number and the numbers differ (`Tome 1` vs `Tome 2`).
+fn volumes_conflict(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && a != b
+}
+
 fn normalize_for_match(s: &str) -> String {
     crate::library_audit::normalize_string(s)
         .chars()
@@ -951,6 +1004,35 @@ impl DeviceComparison {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_key_falls_back_when_only_noise_words() {
+        assert_eq!(normalize_title_for_match("Intégrale"), "integrale");
+        assert_eq!(normalize_title_for_match("D."), "d");
+        assert_eq!(normalize_title_for_match("I.G.H."), "igh");
+        assert_eq!(normalize_title_for_match("Le Nom du Vent"), "nomvent");
+    }
+
+    #[test]
+    fn volume_numbers_only_clash_when_both_present() {
+        let t1 = volume_digits("Sur tous les fronts - Tome 1");
+        let t2 = volume_digits("Sur tous les fronts - Tome 2");
+        assert!(volumes_conflict(&t1, &t2));
+        assert!(!volumes_conflict(
+            &t1,
+            &volume_digits("Sur tous les fronts")
+        ));
+        assert!(!volumes_conflict(
+            &volume_digits("Ithaque - tome 1"),
+            &volume_digits("Ithaque")
+        ));
+    }
+
+    #[test]
+    fn inverted_author_names_match() {
+        assert!(authors_match("Da Luz, Jean", "Jean Da Luz"));
+        assert!(!authors_match("Carole Delporte", "James Patterson"));
+    }
 
     #[test]
     fn test_strip_and_normalize_matches_kobo_titles() {
