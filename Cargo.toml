@@ -38,6 +38,7 @@ mysql = { version = "28", default-features = false, features = ["minimal"] }
 
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
 crc32fast = "1.4"
+flate2 = "1"
 roxmltree = "0.21"
 regex = "1.11"
 unicode-normalization = "0.1"

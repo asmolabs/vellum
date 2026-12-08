@@ -46,7 +46,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | `vellum-domain` | Entités, ports de persistance (`BookStore`, `ParamStore`, `TagStore`, `SyncStore`), configurations, `VellumError` (codes stables), utilitaires sûrs (`safe_join`, `ReadLimitExt`, `fold_diacritics`) | `serde`, `chrono`, `uuid`, `thiserror`, `dirs`, `unicode-normalization` |
 | `vellum-storage` | Implémentations SQLite WAL des ports (`BookRepository`, `TagRepository`, `ParamRepository`, `SyncRepository`) ; un écrivain + un pool de 4 connexions en lecture seule (`Database::lock` / `Database::read`) | `rusqlite` |
-| `vellum-plugins` | Formats, convertisseurs, enrichissement, Kobo/Kindle, traduction, plugins CLI externes | `reqwest`, `zip`, `rusqlite` (RO Kobo) |
+| `vellum-plugins` | Formats, convertisseurs (dont l'écrivain AZW3/KF8 natif `converter::kf8`), enrichissement, Kobo/Kindle, traduction, plugins CLI externes | `reqwest`, `zip`, `roxmltree`, `image`, `ammonia`, `flate2`, `rusqlite` (RO Kobo) |
 | `vellum-core` | Cas d'usage métier, lecteur, sanitisation `ammonia`, i18n FR/EN, serveur OPDS/Web Companion | `axum`, `tower-http`, `ammonia`, `zip`, `lettre`, `rusqlite` (RO Calibre) |
 | `vellum-cli` | Automatisation CLI (`import`, `list`, `audit`, `index`, `search-content`, `convert`, `export`) | `vellum-core`, `vellum-domain` |
 | `vellum-ui` | Interface desktop réactive Dioxus, composants modaux, CSS | `dioxus` |
@@ -101,7 +101,7 @@ flowchart LR
 1. **Import et organisation** : `BookService::import_book` détecte le format via `PluginService`, extrait les métadonnées, génère un nom de fichier sûr via `BookService::sanitize_filename` et un chemin via `NamingTemplate`, puis persiste dans `BookRepository`.
 2. **Lecture sécurisée** : `reader_provider` extrait le chapitre EPUB/CBZ/TXT, réécrit les images embarquées en `data:image/...` et passe le HTML dans `sanitize_reader_html` (`ammonia`).
 3. **Web Companion & OPDS** : `OpdsServer` expose `/opds` (XML Atom), `/api/*` (JSON) et `/read/{id}` (HTML), sur `127.0.0.1` par défaut, derrière un jeton obligatoire (Bearer, Basic, cookie de session, `x-auth-key` KOReader), un contrôle anti-CSRF, une CSP à nonce et des en-têtes HTTP de sécurité (voir [security.md](security.md)).
-4. **Liseuses** : `DeviceService` délègue aux plugins Kobo / Kindle / générique. La session MTP Kindle appartient à un thread dédié (`vellum-mtp`) qui exécute les opérations en file ; la détection lit un indicateur atomique et n'attend jamais un transfert.
+4. **Liseuses** : `DeviceService` délègue aux plugins Kobo / Kindle / générique. Pour une Kindle, le livre est converti en AZW3 par `EpubToAzw3ConverterPlugin` (réglage `engine` : `auto` = Calibre s'il est installé sinon moteur natif, `native`, `calibre`) ; le moteur natif `converter::kf8` (100 % Rust) lit l'EPUB, produit le balisage KF8 (squelettes/fragments, `aid`, liens `kindle:pos`/`kindle:embed`/`kindle:flow`) et écrit le conteneur PalmDB (texte compressé PalmDOC, index SKEL/fragments/NCX/guide, images, FDST/FLIS/FCIS). La session MTP Kindle appartient à un thread dédié (`vellum-mtp`) qui exécute les opérations en file ; la détection lit un indicateur atomique et n'attend jamais un transfert.
 5. **Réglages et secrets** : `SettingsService` (via `BookService::settings()`) persiste les préférences ; mots de passe, jetons et clés API passent toujours par `SecretStore` (trousseau système).
 
 ---

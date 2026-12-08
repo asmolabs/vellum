@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use regex::Regex;
-use vellum_plugins::converter::mobi_to_epub::decompress_palmdoc;
+use vellum_plugins::converter::mobi_to_epub::extract_mobi_html;
 
 use super::html::{
     extract_chapter_title, html_to_plain_text, paginate_html_into_pages, sanitize_reader_html,
@@ -18,55 +18,13 @@ pub struct MobiContentProvider {
 impl MobiContentProvider {
     pub fn new(path: &Path) -> Self {
         let mut raw_text = String::new();
-        if let Ok(bytes) = std::fs::read(path) {
-            if bytes.len() > 78 {
-                let num_records = u16::from_be_bytes([bytes[76], bytes[77]]) as usize;
-                let mut record_offsets = Vec::with_capacity(num_records);
-                let mut cursor = 78;
-                for _ in 0..num_records {
-                    if cursor + 4 <= bytes.len() {
-                        let offset = u32::from_be_bytes([
-                            bytes[cursor],
-                            bytes[cursor + 1],
-                            bytes[cursor + 2],
-                            bytes[cursor + 3],
-                        ]) as usize;
-                        record_offsets.push(offset);
-                    }
-                    cursor += 8;
-                }
-
-                if !record_offsets.is_empty() {
-                    let first_offset = record_offsets[0];
-                    if first_offset + 10 <= bytes.len() {
-                        let compression =
-                            u16::from_be_bytes([bytes[first_offset], bytes[first_offset + 1]]);
-                        let text_records =
-                            u16::from_be_bytes([bytes[first_offset + 8], bytes[first_offset + 9]])
-                                as usize;
-
-                        let mut text_bytes = Vec::new();
-                        // A truncated file may declare more records than its offset table holds
-                        let limit = (text_records + 1).min(record_offsets.len());
-                        for i in 1..limit {
-                            let start = record_offsets[i];
-                            let end = record_offsets.get(i + 1).copied().unwrap_or(bytes.len());
-                            if start < end && end <= bytes.len() {
-                                let raw = &bytes[start..end];
-                                if compression == 2 {
-                                    text_bytes.extend_from_slice(&decompress_palmdoc(raw));
-                                } else if compression == 1 {
-                                    text_bytes.extend_from_slice(raw);
-                                }
-                            }
-                        }
-
-                        let text = String::from_utf8_lossy(&text_bytes);
-                        if !text.trim().is_empty() {
-                            raw_text = text.to_string();
-                        }
-                    }
-                }
+        if let Some(text_bytes) = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| extract_mobi_html(&bytes))
+        {
+            let text = String::from_utf8_lossy(&text_bytes);
+            if !text.trim().is_empty() {
+                raw_text = text.to_string();
             }
         }
 
