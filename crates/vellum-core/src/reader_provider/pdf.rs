@@ -20,8 +20,7 @@ impl PdfContentProvider {
                         .lines()
                         .filter(|l| !l.trim().is_empty())
                         .map(|l| format!("<p>{}</p>", escape_html(l)))
-                        .collect::<Vec<_>>()
-                        .join("");
+                        .collect::<String>();
                     pages_text.push(if formatted.is_empty() {
                         format!("<p style='opacity:0.6; text-align:center;'>[Page {page_num} - Contenu vectoriel/image]</p>")
                     } else {

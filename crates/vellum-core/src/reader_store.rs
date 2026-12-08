@@ -1,6 +1,7 @@
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use crate::reader_provider::BookContentProvider;
@@ -191,8 +192,13 @@ pub struct BookUserData {
 }
 
 impl BookUserData {
+    fn safe_userdata_path(dir: &Path, book_id: &str) -> PathBuf {
+        let safe_id = crate::BookService::sanitize_filename(book_id);
+        dir.join(format!("book_userdata_{safe_id}.json"))
+    }
+
     pub fn load_from_dir(dir: &Path, book_id: &str) -> Self {
-        let path = dir.join(format!("book_userdata_{}.json", book_id));
+        let path = Self::safe_userdata_path(dir, book_id);
         if let Ok(bytes) = std::fs::read(&path) {
             if let Ok(data) = serde_json::from_slice::<Self>(&bytes) {
                 return data;
@@ -203,7 +209,7 @@ impl BookUserData {
 
     pub fn save_to_dir(&self, dir: &Path, book_id: &str) -> std::io::Result<()> {
         let _ = std::fs::create_dir_all(dir);
-        let path = dir.join(format!("book_userdata_{}.json", book_id));
+        let path = Self::safe_userdata_path(dir, book_id);
         let json = serde_json::to_string_pretty(self)?;
         std::fs::write(path, json)
     }
@@ -339,14 +345,14 @@ pub fn estimate_reading_time(words: usize, wpm: usize) -> String {
     if minutes <= 1 {
         "< 1 min".to_string()
     } else if minutes < 60 {
-        format!("~{} min", minutes)
+        format!("~{minutes} min")
     } else {
         let hours = minutes / 60;
         let rem_min = minutes % 60;
         if rem_min == 0 {
-            format!("~{} h", hours)
+            format!("~{hours} h")
         } else {
-            format!("~{} h {}", hours, rem_min)
+            format!("~{hours} h {rem_min}")
         }
     }
 }
@@ -358,21 +364,22 @@ pub fn export_highlights_markdown(
     bookmarks: &[Bookmark],
 ) -> String {
     let mut out = String::new();
-    out.push_str(&format!("# Notes & Citations : {}\n", book_title));
-    out.push_str(&format!("**Auteur** : {}\n", author));
-    out.push_str(&format!(
+    let _ = writeln!(out, "# Notes & Citations : {book_title}");
+    let _ = writeln!(out, "**Auteur** : {author}");
+    let _ = write!(
+        out,
         "**Date d'export** : {}\n\n",
         Utc::now().format("%Y-%m-%d %H:%M")
-    ));
+    );
 
     if !highlights.is_empty() {
         out.push_str("## Citations et Surlignages\n\n");
         for h in highlights {
-            out.push_str(&format!("### {}\n", h.chapter_title));
-            out.push_str(&format!("> {}\n\n", h.selected_text.replace('\n', "\n> ")));
+            let _ = writeln!(out, "### {}", h.chapter_title);
+            let _ = write!(out, "> {}\n\n", h.selected_text.replace('\n', "\n> "));
             if let Some(ref note) = h.note {
                 if !note.trim().is_empty() {
-                    out.push_str(&format!("*Note* : {}\n\n", note.trim()));
+                    let _ = write!(out, "*Note* : {}\n\n", note.trim());
                 }
             }
             out.push_str("---\n\n");
@@ -382,10 +389,11 @@ pub fn export_highlights_markdown(
     if !bookmarks.is_empty() {
         out.push_str("## Signets\n\n");
         for b in bookmarks {
-            out.push_str(&format!(
-                "- **{}** (page {}) : *« {} »* ({:.1}%)\n",
+            let _ = writeln!(
+                out,
+                "- **{}** (page {}) : *« {} »* ({:.1}%)",
                 b.chapter_title, b.page_in_chapter, b.preview, b.progress_percent
-            ));
+            );
         }
         out.push('\n');
     }

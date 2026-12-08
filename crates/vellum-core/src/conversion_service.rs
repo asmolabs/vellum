@@ -135,7 +135,7 @@ impl ConversionService {
         list
     }
 
-    /// Converts a file from source_format to target_format, using direct or pivot pipeline
+    /// Converts a file from `source_format` to `target_format`, using direct or pivot pipeline
     pub fn convert_file(
         &self,
         source_format: &str,

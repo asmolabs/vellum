@@ -1,4 +1,4 @@
-//! Enrichisseur de métadonnées pour bandes dessinées / comics (CBZ/CBR) via ComicVine.
+//! Enrichisseur de métadonnées pour bandes dessinées / comics (CBZ/CBR) via `ComicVine`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -14,7 +14,7 @@ use super::{BookMetadataDto, GoogleBooksEnricherPlugin};
 
 const COMICVINE_SEARCH_URL: &str = "https://comicvine.gamespot.com/api/search/";
 
-/// Enrichisseur ComicVine pour CBZ / CBR / Comics.
+/// Enrichisseur `ComicVine` pour CBZ / CBR / Comics.
 pub struct ComicVineEnricherPlugin {
     descriptor: PluginDescriptor,
 }

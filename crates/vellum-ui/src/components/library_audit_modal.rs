@@ -323,7 +323,9 @@ pub fn LibraryAuditModal(
                                             let pair_key = (pair.primary_book.id.clone(), pair.duplicate_book.id.clone());
                                             let is_ignored = ignored_pairs.read().contains(&pair_key);
 
-                                            if !is_ignored {
+                                            if is_ignored {
+                                                rsx! {}
+                                            } else {
                                                 let p_id = pair.primary_book.id.clone();
                                                 let d_id = pair.duplicate_book.id.clone();
                                                 let p_title = pair.primary_book.title.clone();
@@ -415,8 +417,6 @@ pub fn LibraryAuditModal(
                                                         }
                                                     }
                                                 }
-                                            } else {
-                                                rsx! {}
                                             }
                                         }
                                     }

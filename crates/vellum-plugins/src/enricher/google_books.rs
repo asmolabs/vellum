@@ -1,4 +1,5 @@
 use serde_json::Value;
+use std::fmt::Write as _;
 use tracing::warn;
 
 use super::helpers::{clean_tag, clean_term, is_generic_value, strip_html, url_encode};
@@ -39,10 +40,10 @@ pub(super) fn query_google_books(
             url_encode(q)
         );
         if !language.is_empty() && !language.eq_ignore_ascii_case("all") {
-            url.push_str(&format!("&langRestrict={}", url_encode(language)));
+            let _ = write!(url, "&langRestrict={}", url_encode(language));
         }
         if !api_key.is_empty() {
-            url.push_str(&format!("&key={}", url_encode(api_key)));
+            let _ = write!(url, "&key={}", url_encode(api_key));
         }
 
         let resp = client
@@ -73,8 +74,7 @@ pub(super) fn query_google_books(
         let items_len = b
             .get("items")
             .and_then(|v| v.as_array())
-            .map(|a| a.len())
-            .unwrap_or(0);
+            .map_or(0, std::vec::Vec::len);
         if items_len == 0 && query_param.contains("+inauthor:") {
             if let Some(t) = title {
                 let relaxed_query = format!("intitle:\"{}\"", clean_term(t));

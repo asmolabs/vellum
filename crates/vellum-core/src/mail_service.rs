@@ -1,7 +1,7 @@
 use lettre::message::{header::ContentType, Attachment, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use vellum_domain::{Book, SmtpConfig, VellumError, VellumResult};
 
 #[derive(Clone)]
@@ -103,17 +103,18 @@ impl MailService {
             ))
         })?;
 
-        // 2. Locate file on disk
-        let file_path = if Path::new(&format_entry.filepath).is_absolute() {
-            PathBuf::from(&format_entry.filepath)
-        } else {
-            self.library_path.join(&format_entry.filepath)
-        };
+        // 2. Locate file on disk (strictly confined inside library_path)
+        let file_path =
+            crate::BookService::resolve_within_root(&self.library_path, &format_entry.filepath)
+                .ok_or_else(|| {
+                    VellumError::InvalidArgument(
+                        "Chemin de fichier hors bibliothèque refusé.".into(),
+                    )
+                })?;
 
         if !file_path.exists() {
             return Err(VellumError::NotFound(format!(
-                "Fichier introuvable sur le disque : {:?}",
-                file_path
+                "Fichier introuvable sur le disque : {file_path:?}"
             )));
         }
 

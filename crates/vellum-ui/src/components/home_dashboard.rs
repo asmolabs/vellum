@@ -1,4 +1,4 @@
-//! Tableau de bord d'accueil inspiré de BookOrbit (widgets stats, reprendre la lecture, sagas et ajouts récents).
+//! Tableau de bord d'accueil inspiré de `BookOrbit` (widgets stats, reprendre la lecture, sagas et ajouts récents).
 
 use dioxus::prelude::*;
 use vellum_core::{translate, Locale};
@@ -24,15 +24,11 @@ pub fn HomeDashboard(
     on_select: EventHandler<Book>,
     on_read: EventHandler<Book>,
 ) -> Element {
-    let total_books = stats.as_ref().map(|s| s.total_books).unwrap_or(total_books);
+    let total_books = stats.as_ref().map_or(total_books, |s| s.total_books);
     let in_progress = stats
         .as_ref()
-        .map(|s| s.in_progress_books)
-        .unwrap_or(in_progress_count);
-    let finished = stats
-        .as_ref()
-        .map(|s| s.finished_books)
-        .unwrap_or(finished_count);
+        .map_or(in_progress_count, |s| s.in_progress_books);
+    let finished = stats.as_ref().map_or(finished_count, |s| s.finished_books);
     let series_count = series_list.len();
 
     rsx! {

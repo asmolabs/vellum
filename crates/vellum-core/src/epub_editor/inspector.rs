@@ -161,27 +161,24 @@ impl EpubEditor {
             }
         }
 
-        let opf_full_path = match opf_path {
-            Some(p) => p,
-            None => {
-                issues.push(EpubIssue {
-                    severity: EpubIssueSeverity::Error,
-                    code: "MISSING_OPF".to_string(),
-                    message: "Aucun fichier de package (.opf) trouvé dans l'EPUB.".to_string(),
-                    file: None,
-                });
-                return Ok(EpubDiagnostics {
-                    epub_version: "Inconnue".to_string(),
-                    total_files,
-                    total_size_bytes,
-                    manifest_count: 0,
-                    spine_count: 0,
-                    toc_entries_count: 0,
-                    has_cover: false,
-                    issues,
-                    is_valid: false,
-                });
-            }
+        let Some(opf_full_path) = opf_path else {
+            issues.push(EpubIssue {
+                severity: EpubIssueSeverity::Error,
+                code: "MISSING_OPF".to_string(),
+                message: "Aucun fichier de package (.opf) trouvé dans l'EPUB.".to_string(),
+                file: None,
+            });
+            return Ok(EpubDiagnostics {
+                epub_version: "Inconnue".to_string(),
+                total_files,
+                total_size_bytes,
+                manifest_count: 0,
+                spine_count: 0,
+                toc_entries_count: 0,
+                has_cover: false,
+                issues,
+                is_valid: false,
+            });
         };
 
         // 3. Parse OPF file
@@ -251,7 +248,11 @@ impl EpubEditor {
                             has_cover = true;
                         }
 
-                        if media_type == "application/x-dtbncx+xml" || href.ends_with(".ncx") {
+                        if media_type == "application/x-dtbncx+xml"
+                            || std::path::Path::new(href)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("ncx"))
+                        {
                             ncx_path = Some(resolved.clone());
                         }
 

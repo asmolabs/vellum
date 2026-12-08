@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use vellum_core::{
@@ -28,8 +29,7 @@ async fn main() {
     if let Some(data_dir) = arg_value(&args, "--data-dir") {
         let data_path = PathBuf::from(data_dir);
         let lib_path = arg_value(&args, "--library-dir")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| data_path.join("library"));
+            .map_or_else(|| data_path.join("library"), PathBuf::from);
         let prev_db_url = cfg.database_url.clone();
         cfg = AppConfig::with_dirs(data_path, lib_path);
         cfg.database_url = prev_db_url;
@@ -169,7 +169,7 @@ fn dispatch_sync_command(args: &[String], bs: &BookService) -> Result<String, St
                 report.errors.len()
             );
             for err in report.errors {
-                out.push_str(&format!("\n  - {err}"));
+                let _ = write!(out, "\n  - {err}");
             }
             Ok(out)
         }

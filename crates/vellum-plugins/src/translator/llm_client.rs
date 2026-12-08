@@ -162,14 +162,6 @@ impl LlmClient {
 }
 
 pub fn clean_model_artifacts(text: &str) -> String {
-    let mut s = text.to_string();
-
-    if s.contains("<channel|>") {
-        if let Some(last) = s.split("<channel|>").last() {
-            s = last.to_string();
-        }
-    }
-
     static THOUGHT_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(r"(?s)<\|channel\|>thought.*?$").expect("valid thought regex")
     });
@@ -185,6 +177,12 @@ pub fn clean_model_artifacts(text: &str) -> String {
     static FENCE_START_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(r"^```[a-zA-Z]*\s*").expect("valid fence start regex")
     });
+
+    let mut s = text.to_string();
+
+    if let Some((_, last)) = s.rsplit_once("<channel|>") {
+        s = last.to_string();
+    }
 
     s = THOUGHT_RE.replace_all(&s, "").to_string();
     s = FINAL_RE.replace_all(&s, "").to_string();

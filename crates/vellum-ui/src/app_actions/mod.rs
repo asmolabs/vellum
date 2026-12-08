@@ -50,11 +50,13 @@ pub(crate) struct AppActionContext {
     pub content_search_open: Signal<bool>,
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
+    pub bracket_titles_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub ui_locale: Signal<Locale>,
     pub toast_msg: Signal<Option<(String, bool)>>,
+    pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
 }
 
 pub(crate) struct AppActions {
@@ -79,6 +81,50 @@ pub(crate) struct AppActions {
     pub on_open_web_companion: EventHandler<()>,
     pub on_detect_languages: EventHandler<()>,
     pub overlay_handlers: OverlayHandlers,
+}
+
+pub(crate) fn import_paths_with_duplicate_check(
+    bs: &BookService,
+    paths: Vec<PathBuf>,
+) -> (
+    usize,
+    usize,
+    String,
+    String,
+    Vec<crate::state::PendingDuplicateImport>,
+) {
+    let mut ok_count = 0usize;
+    let mut err_count = 0usize;
+    let mut last_title = String::new();
+    let mut last_err = String::new();
+    let mut duplicates = Vec::new();
+
+    for path in paths {
+        match bs.check_file_duplicate(&path) {
+            Ok(Some((incoming_title, incoming_author, dup))) => {
+                duplicates.push(crate::state::PendingDuplicateImport {
+                    path,
+                    incoming_title,
+                    incoming_author,
+                    existing_book: dup.existing_book,
+                    matching_fields: dup.matching_fields,
+                });
+            }
+            _ => match bs.import_book(&path) {
+                Ok(book) => {
+                    ok_count += 1;
+                    last_title = book.title;
+                }
+                Err(e) => {
+                    err_count += 1;
+                    last_err = e.to_string();
+                    tracing::error!("Import error for {:?}: {}", path, e);
+                }
+            },
+        }
+    }
+
+    (ok_count, err_count, last_title, last_err, duplicates)
 }
 
 pub(crate) fn show_toast(mut toast_msg: Signal<Option<(String, bool)>>, msg: String, ok: bool) {
@@ -160,6 +206,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         PaletteAction::OpenContentSearch => ctx.content_search_open.set(true),
         PaletteAction::OpenBulkRegex => ctx.bulk_regex_open.set(true),
         PaletteAction::OpenBracketSeries => ctx.bracket_series_open.set(true),
+        PaletteAction::OpenBracketTitles => ctx.bracket_titles_open.set(true),
         PaletteAction::DetectLanguages => {
             let bs_task = bs_for_palette.clone();
             let mut books_sig = ctx.books;

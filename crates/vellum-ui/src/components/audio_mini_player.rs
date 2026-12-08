@@ -1,4 +1,4 @@
-//! Mini-lecteur audio persistant en bas de fenêtre (inspiré de BookOrbit Audiobook Player).
+//! Mini-lecteur audio persistant en bas de fenêtre (inspiré de `BookOrbit` Audiobook Player).
 
 use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;

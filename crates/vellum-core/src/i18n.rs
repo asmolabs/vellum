@@ -71,8 +71,7 @@ pub fn translate(locale: Locale, key: &str) -> &str {
     catalog
         .get(key)
         .or_else(|| FR_CATALOG.get(key))
-        .map(String::as_str)
-        .unwrap_or(key)
+        .map_or(key, String::as_str)
 }
 
 /// Retourne la traduction formatée en remplaçant les placeholders `{name}`.
@@ -111,6 +110,24 @@ pub fn catalog_for(locale: Locale) -> &'static HashMap<String, String> {
 mod tests {
     use super::*;
 
+    fn extract_placeholders(value: &str) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut rest = value;
+        while let Some(start) = rest.find('{') {
+            let after = &rest[start + 1..];
+            if let Some(end) = after.find('}') {
+                let name = &after[..end];
+                if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    out.insert(name.to_string());
+                }
+                rest = &after[end + 1..];
+            } else {
+                break;
+            }
+        }
+        out
+    }
+
     #[test]
     fn test_i18n_catalogs_and_formatting() {
         assert_eq!(translate(Locale::Fr, "nav.library"), "Bibliothèque");
@@ -142,25 +159,6 @@ mod tests {
         }
 
         // Vérifie la parité des placeholders {name} entre fr.json et en.json
-        fn extract_placeholders(value: &str) -> std::collections::BTreeSet<String> {
-            let mut out = std::collections::BTreeSet::new();
-            let mut rest = value;
-            while let Some(start) = rest.find('{') {
-                let after = &rest[start + 1..];
-                if let Some(end) = after.find('}') {
-                    let name = &after[..end];
-                    if !name.is_empty()
-                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    {
-                        out.insert(name.to_string());
-                    }
-                    rest = &after[end + 1..];
-                } else {
-                    break;
-                }
-            }
-            out
-        }
         for (key, fr_val) in FR_CATALOG.iter() {
             let en_val = &EN_CATALOG[key];
             assert_eq!(

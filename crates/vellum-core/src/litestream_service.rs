@@ -25,10 +25,10 @@ pub struct LitestreamService {
 
 impl LitestreamService {
     pub fn new(config: LitestreamConfig, db_path: PathBuf) -> Self {
-        let msg = if !config.enabled {
-            "Litestream désactivé dans la configuration".to_string()
-        } else {
+        let msg = if config.enabled {
             "Litestream initialisé".to_string()
+        } else {
+            "Litestream désactivé dans la configuration".to_string()
         };
 
         Self {
@@ -43,8 +43,7 @@ impl LitestreamService {
         Command::new(&self.config.binary_path)
             .arg("version")
             .output()
-            .map(|out| out.status.success())
-            .unwrap_or(false)
+            .is_ok_and(|out| out.status.success())
     }
 
     pub fn status(&self) -> LitestreamStatus {
@@ -72,8 +71,7 @@ impl LitestreamService {
     pub fn last_status_message(&self) -> String {
         self.last_status_message
             .read()
-            .map(|s| s.clone())
-            .unwrap_or_else(|_| "Inconnu".to_string())
+            .map_or_else(|_| "Inconnu".to_string(), |s| s.clone())
     }
 
     pub fn generate_config_file(&self) -> VellumResult<PathBuf> {
@@ -83,23 +81,30 @@ impl LitestreamService {
         let config_file = config_dir.join("litestream.yml");
         fs::create_dir_all(&self.config.replica_path)?;
 
-        let db_str = self.db_path.to_string_lossy().replace('\\', "/");
-        let replica_str = self
-            .config
-            .replica_path
-            .to_string_lossy()
-            .replace('\\', "/");
+        let db_str = serde_json::to_string(&self.db_path.to_string_lossy().replace('\\', "/"))?;
+        let replica_str = serde_json::to_string(
+            &self
+                .config
+                .replica_path
+                .to_string_lossy()
+                .replace('\\', "/"),
+        )?;
 
         let yaml = format!(
             "# Litestream SQLite Continuous Replication Configuration\n\
              dbs:\n\
-             \x20 - path: \"{db_str}\"\n\
+             \x20 - path: {db_str}\n\
              \x20   replicas:\n\
-             \x20     - path: \"{replica_str}\"\n\
+             \x20     - path: {replica_str}\n\
              \x20       sync-interval: 1s\n"
         );
 
         fs::write(&config_file, yaml)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&config_file, fs::Permissions::from_mode(0o600));
+        }
         Ok(config_file)
     }
 
@@ -118,7 +123,7 @@ impl LitestreamService {
                 self.config.binary_path
             );
             if let Ok(mut w) = self.last_status_message.write() {
-                *w = msg.clone();
+                (*w).clone_from(&msg);
             }
             return Err(VellumError::ExternalCommand(msg));
         }

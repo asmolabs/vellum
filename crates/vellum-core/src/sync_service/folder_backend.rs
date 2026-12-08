@@ -52,11 +52,11 @@ impl FolderSyncBackend {
                     if name.starts_with("GoogleDrive-") {
                         // Check for "My Drive" or "Mon Drive"
                         let my_drive = path.join("My Drive").join("Vellum");
-                        if my_drive.parent().map(|p| p.exists()).unwrap_or(false) {
+                        if my_drive.parent().is_some_and(std::path::Path::exists) {
                             return Some(my_drive);
                         }
                         let mon_drive = path.join("Mon Drive").join("Vellum");
-                        if mon_drive.parent().map(|p| p.exists()).unwrap_or(false) {
+                        if mon_drive.parent().is_some_and(std::path::Path::exists) {
                             return Some(mon_drive);
                         }
                         return Some(path.join("Vellum"));
@@ -67,13 +67,13 @@ impl FolderSyncBackend {
 
         // Standard ~/Google Drive
         let direct_gd = home.join("Google Drive").join("Vellum");
-        if direct_gd.parent().map(|p| p.exists()).unwrap_or(false) {
+        if direct_gd.parent().is_some_and(std::path::Path::exists) {
             return Some(direct_gd);
         }
 
         // ~/GoogleDrive
         let direct_gd2 = home.join("GoogleDrive").join("Vellum");
-        if direct_gd2.parent().map(|p| p.exists()).unwrap_or(false) {
+        if direct_gd2.parent().is_some_and(std::path::Path::exists) {
             return Some(direct_gd2);
         }
 
@@ -82,7 +82,7 @@ impl FolderSyncBackend {
 }
 
 impl CloudSyncBackend for FolderSyncBackend {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "Google Drive Folder"
     }
 
@@ -114,7 +114,11 @@ impl CloudSyncBackend for FolderSyncBackend {
     }
 
     fn read_delta(&self, filename: &str) -> VellumResult<SyncDelta> {
-        let path = self.root_dir.join("sync").join("deltas").join(filename);
+        let deltas_dir = self.root_dir.join("sync").join("deltas");
+        let path =
+            crate::BookService::resolve_within_root(&deltas_dir, filename).ok_or_else(|| {
+                VellumError::InvalidArgument(format!("Nom de fichier delta invalide: {filename}"))
+            })?;
         let content = fs::read_to_string(&path)?;
         let delta: SyncDelta = serde_json::from_str(&content)?;
         Ok(delta)
@@ -124,11 +128,11 @@ impl CloudSyncBackend for FolderSyncBackend {
         let deltas_dir = self.root_dir.join("sync").join("deltas");
         fs::create_dir_all(&deltas_dir)?;
 
-        let filename = format!(
-            "{}_{}.json",
-            delta.client_id,
-            delta.created_at.replace([':', '-'], "").replace('.', "_")
+        let safe_client = crate::BookService::sanitize_filename(&delta.client_id);
+        let safe_ts = crate::BookService::sanitize_filename(
+            &delta.created_at.replace([':', '-'], "").replace('.', "_"),
         );
+        let filename = format!("{safe_client}_{safe_ts}.json");
         let target_path = deltas_dir.join(&filename);
         let temp_path = deltas_dir.join(format!(".tmp_{filename}"));
 
@@ -147,7 +151,13 @@ impl CloudSyncBackend for FolderSyncBackend {
             )));
         }
 
-        let target_path = self.root_dir.join("files").join(rel_path);
+        let files_root = self.root_dir.join("files");
+        let target_path = crate::BookService::resolve_within_root(&files_root, rel_path)
+            .ok_or_else(|| {
+                VellumError::InvalidArgument(format!(
+                    "Chemin relatif de synchronisation refusé (hors racine): {rel_path}"
+                ))
+            })?;
         if let Some(parent) = target_path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -168,7 +178,13 @@ impl CloudSyncBackend for FolderSyncBackend {
     }
 
     fn download_file(&self, rel_path: &str, local_path: &Path) -> VellumResult<bool> {
-        let remote_path = self.root_dir.join("files").join(rel_path);
+        let files_root = self.root_dir.join("files");
+        let remote_path = crate::BookService::resolve_within_root(&files_root, rel_path)
+            .ok_or_else(|| {
+                VellumError::InvalidArgument(format!(
+                    "Chemin relatif distant refusé (hors racine): {rel_path}"
+                ))
+            })?;
         if !remote_path.exists() {
             return Ok(false);
         }
@@ -185,7 +201,11 @@ impl CloudSyncBackend for FolderSyncBackend {
     }
 
     fn file_exists(&self, rel_path: &str) -> VellumResult<bool> {
-        let remote_path = self.root_dir.join("files").join(rel_path);
+        let files_root = self.root_dir.join("files");
+        let Some(remote_path) = crate::BookService::resolve_within_root(&files_root, rel_path)
+        else {
+            return Ok(false);
+        };
         Ok(remote_path.exists())
     }
 }

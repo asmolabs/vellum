@@ -1,6 +1,6 @@
 //! Règles d'automatisation appliquées lors de l'import d'un livre.
 
-use regex::Regex;
+use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vellum_domain::{Book, Tag};
@@ -60,7 +60,11 @@ pub fn apply_import_rules(
     let mut outcome = ImportRuleOutcome::default();
 
     for rule in rules.iter().filter(|r| r.enabled) {
-        let Ok(re) = Regex::new(&rule.match_regex) else {
+        let Ok(re) = RegexBuilder::new(&rule.match_regex)
+            .size_limit(2 * 1024 * 1024)
+            .dfa_size_limit(2 * 1024 * 1024)
+            .build()
+        else {
             continue;
         };
         let haystack = match rule.target {

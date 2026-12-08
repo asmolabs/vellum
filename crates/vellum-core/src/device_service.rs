@@ -88,11 +88,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<DeviceBookInfo>> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Aucun plugin trouvé pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Aucun plugin trouvé pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         plugin.list_books(&mount)
@@ -106,11 +106,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<PathBuf> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         let book = self
@@ -124,12 +124,11 @@ impl DeviceService {
             .unwrap_or_default();
 
         // Target format preference:
-        // - Kobo: prefers EPUB or KEPUB
+        // - Kobo / Generic: prefers EPUB (or KEPUB via plugin conversion)
         // - Kindle: prefers AZW3, MOBI, or PDF
         let preferred_format = match kind {
-            DeviceKind::Kobo => "epub",
+            DeviceKind::Kobo | DeviceKind::Generic => "epub",
             DeviceKind::Kindle => "azw3",
-            DeviceKind::Generic => "epub",
         };
 
         // Check if we already have the preferred format or need conversion
@@ -187,11 +186,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<Book>> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         let device_books = plugin.list_books(&mount)?;
@@ -238,11 +237,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<DeviceReadingProgress>> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         let states = plugin.get_reading_progress(&mount)?;
@@ -274,14 +273,37 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<DeviceAnnotation>> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         plugin.get_annotations(&mount)
+    }
+
+    /// Retourne l'ensemble des `book.id` Vellum déjà présents sur la liseuse connectée.
+    pub fn find_vellum_book_ids_on_device(
+        &self,
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+    ) -> VellumResult<std::collections::HashSet<String>> {
+        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
+        })?;
+        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
+        })?;
+        let device_books = plugin.list_books(&mount)?;
+        let all_books = self.book_repo().find_all()?;
+        let mut ids = std::collections::HashSet::new();
+        for book in all_books {
+            if match_book_on_device(&book.title, &device_books).is_some() {
+                ids.insert(book.id);
+            }
+        }
+        Ok(ids)
     }
 
     /// Compares books on a connected device with the Vellum library.
@@ -295,11 +317,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<DeviceComparison> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         let device_books = plugin.list_books(&mount)?;
@@ -310,31 +332,8 @@ impl DeviceService {
         let mut matched_device_indices = std::collections::HashSet::new();
 
         for book in all_books {
-            let norm_title = normalize_for_match(&book.title);
-            let mut found = false;
-
-            for (idx, d_book) in device_books.iter().enumerate() {
-                let norm_d_title = normalize_for_match(&d_book.title);
-                let norm_d_stem = normalize_for_match(
-                    Path::new(&d_book.filename)
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(""),
-                );
-
-                if !norm_title.is_empty()
-                    && (norm_title == norm_d_title
-                        || norm_d_stem.contains(&norm_title)
-                        || norm_title.contains(&norm_d_title))
-                {
-                    matched_device_indices.insert(idx);
-                    found = true;
-                    break;
-                }
-            }
-
-            if found {
-                // Book is already on device
+            if let Some(idx) = match_book_on_device(&book.title, &device_books) {
+                matched_device_indices.insert(idx);
             } else {
                 in_vellum_not_on_device.push(book);
             }
@@ -391,11 +390,11 @@ impl DeviceService {
         custom_mount: Option<&Path>,
     ) -> VellumResult<Vec<Book>> {
         let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
-            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {:?}", kind))
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
         })?;
 
         let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
-            VellumError::NotFound(format!("L'appareil {:?} n'est pas connecté", kind))
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
         })?;
 
         let mut imported = Vec::new();
@@ -418,6 +417,117 @@ impl DeviceService {
 
         Ok(imported)
     }
+
+    /// Démonte / éjecte proprement une liseuse connectée (macOS `diskutil eject`, Linux `umount`).
+    /// Valide strictement que le chemin est un volume amovible autorisé avant d'invoquer l'outil système.
+    pub fn eject_device(
+        &self,
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+    ) -> VellumResult<String> {
+        let plugin = self.get_plugin_for_kind(kind).ok_or_else(|| {
+            VellumError::NotFound(format!("Plugin introuvable pour l'appareil {kind:?}"))
+        })?;
+
+        let mount = plugin.detect_device(custom_mount).ok_or_else(|| {
+            VellumError::NotFound(format!("L'appareil {kind:?} n'est pas connecté"))
+        })?;
+
+        let canonical = std::fs::canonicalize(&mount).map_err(|e| {
+            VellumError::Io(std::io::Error::new(
+                e.kind(),
+                format!("Point de montage invalide ({mount:?}): {e}"),
+            ))
+        })?;
+
+        if !canonical.is_dir() {
+            return Err(VellumError::Plugin(
+                "Le point de montage de la liseuse n'est pas un dossier valide".to_string(),
+            ));
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            if !canonical.starts_with("/Volumes/") || canonical == Path::new("/Volumes") {
+                return Err(VellumError::Plugin(format!(
+                    "Refus d'éjection : le chemin {} n'est pas un volume externe sous /Volumes/",
+                    canonical.display()
+                )));
+            }
+            let output = std::process::Command::new("diskutil")
+                .arg("eject")
+                .arg(&canonical)
+                .output()
+                .map_err(VellumError::Io)?;
+            if output.status.success() {
+                Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+            } else {
+                let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                Err(VellumError::Plugin(format!(
+                    "Échec de l'éjection macOS : {err}"
+                )))
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let allowed = canonical.starts_with("/media/") || canonical.starts_with("/run/media/");
+            if !allowed {
+                return Err(VellumError::Plugin(format!(
+                    "Refus de démontage : le chemin {} n'est pas un volume externe sous /media/ ou /run/media/",
+                    canonical.display()
+                )));
+            }
+            let output = std::process::Command::new("umount")
+                .arg(&canonical)
+                .output()
+                .map_err(VellumError::Io)?;
+            if output.status.success() {
+                Ok(format!(
+                    "Volume {} démonté avec succès",
+                    canonical.display()
+                ))
+            } else {
+                let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                Err(VellumError::Plugin(format!(
+                    "Échec du démontage Linux : {err}"
+                )))
+            }
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            Err(VellumError::Unsupported(
+                "L'éjection automatique n'est pas supportée sur cette plateforme".to_string(),
+            ))
+        }
+    }
+}
+
+fn match_book_on_device(
+    book_title: &str,
+    device_books: &[vellum_domain::DeviceBookInfo],
+) -> Option<usize> {
+    let norm_title = normalize_for_match(book_title);
+    if norm_title.is_empty() {
+        return None;
+    }
+    for (idx, d_book) in device_books.iter().enumerate() {
+        let norm_d_title = normalize_for_match(&d_book.title);
+        let norm_d_stem = normalize_for_match(
+            Path::new(&d_book.filename)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(""),
+        );
+        if norm_title == norm_d_title
+            || norm_d_stem.contains(&norm_title)
+            || (!norm_d_title.is_empty() && norm_title.contains(&norm_d_title))
+        {
+            return Some(idx);
+        }
+    }
+    None
 }
 
 fn normalize_for_match(s: &str) -> String {

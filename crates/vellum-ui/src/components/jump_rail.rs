@@ -1,4 +1,4 @@
-//! Barre verticale alphabétique à droite (#, A–Z), inspirée de JumpRail dans BookOrbit.
+//! Barre verticale alphabétique à droite (#, A–Z), inspirée de `JumpRail` dans `BookOrbit`.
 
 use std::collections::HashSet;
 

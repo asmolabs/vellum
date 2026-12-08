@@ -51,11 +51,11 @@ impl VellumPlugin for EpubToTextConverterPlugin {
 }
 
 impl BookConverterPlugin for EpubToTextConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "epub"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "txt"
     }
 
@@ -80,7 +80,17 @@ impl BookConverterPlugin for EpubToTextConverterPlugin {
                     .ok()
                     .and_then(|e| e.name().ok().map(|n| n.to_string()))
             })
-            .filter(|n| n.ends_with(".html") || n.ends_with(".xhtml") || n.ends_with(".htm"))
+            .filter(|n| {
+                std::path::Path::new(n)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+                    || std::path::Path::new(n)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+                    || std::path::Path::new(n)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("htm"))
+            })
             .collect();
         chapter_paths.sort();
 

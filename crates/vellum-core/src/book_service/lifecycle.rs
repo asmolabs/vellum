@@ -137,9 +137,7 @@ impl BookService {
         let target_filepath_rel = book_dir_rel.join(&target_filename);
 
         fs::copy(source_file, &target_filepath_abs)?;
-        let file_size = fs::metadata(&target_filepath_abs)
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let file_size = fs::metadata(&target_filepath_abs).map_or(0, |m| m.len());
 
         let mut cover_path_rel = None;
         if let Ok(Some(cover_data)) = self.metadata_service.extract_cover(source_file) {
@@ -176,7 +174,7 @@ impl BookService {
         }
 
         let mut book = Book::new(title, author);
-        book.id = book_id.clone();
+        book.id.clone_from(&book_id);
         book.publisher = publisher;
         book.publish_date = publish_date;
         book.isbn = isbn;
@@ -212,7 +210,9 @@ impl BookService {
         book.language = super::detect_book_language(&book, enriched_lang.as_deref());
 
         let rules = self.get_import_rules();
-        let rule_outcome = if !rules.is_empty() {
+        let rule_outcome = if rules.is_empty() {
+            crate::ImportRuleOutcome::default()
+        } else {
             let fname = book
                 .formats
                 .first()
@@ -223,8 +223,6 @@ impl BookService {
                 let _ = self.tag_repo.save(t);
             }
             out
-        } else {
-            Default::default()
         };
 
         let saved = self.book_repo.save(&book)?;
@@ -290,7 +288,7 @@ impl BookService {
                                 let _ = fs::rename(&old_file_path, &new_file_path);
                             }
 
-                            fmt.filename = new_filename.clone();
+                            fmt.filename.clone_from(&new_filename);
                             fmt.filepath = new_book_dir_rel
                                 .join(new_filename)
                                 .to_string_lossy()
@@ -419,8 +417,10 @@ impl BookService {
             source_file
                 .file_name()
                 .and_then(|n| n.to_str())
-                .map(Self::sanitize_filename)
-                .unwrap_or_else(|| format!("{clean_title} ({}).{ext}", Uuid::new_v4()))
+                .map_or_else(
+                    || format!("{clean_title} ({}).{ext}", Uuid::new_v4()),
+                    Self::sanitize_filename,
+                )
         } else {
             format!("{clean_title} ({}).{ext}", book.id)
         };
@@ -428,7 +428,7 @@ impl BookService {
         let target_abs = book_dir_abs.join(&target_filename);
         let target_rel = book_dir_rel.join(&target_filename);
         fs::copy(source_file, &target_abs)?;
-        let file_size = fs::metadata(&target_abs).map(|m| m.len()).unwrap_or(0);
+        let file_size = fs::metadata(&target_abs).map_or(0, |m| m.len());
 
         book.add_format(BookFormat::new(
             ext,
@@ -509,7 +509,7 @@ impl BookService {
                         .chars()
                         .all(|c| c.is_ascii_digit() || c == '-' || c == '_')
                 {
-                    imported.title = f_name.clone();
+                    imported.title.clone_from(f_name);
                     imported = self.book_repo.save(&imported)?;
                 }
             }

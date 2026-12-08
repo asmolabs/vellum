@@ -180,9 +180,7 @@ pub fn ContentSearchModal(
                         {
                             let book_opt = book_map.get(&hit.book_id).cloned();
                             let title = book_opt
-                                .as_ref()
-                                .map(|b| format!("{} — {}", b.title, b.author))
-                                .unwrap_or_else(|| hit.book_id.clone());
+                                .as_ref().map_or_else(|| hit.book_id.clone(), |b| format!("{} — {}", b.title, b.author));
                             let ch_idx = (hit.chapter_index + 1).to_string();
                             let ch_title = hit.chapter_title.clone();
                             let snippet = hit.snippet.clone();

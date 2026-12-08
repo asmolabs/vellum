@@ -120,7 +120,7 @@ impl GenericSyncPlugin {
                             ("Auteur inconnu".to_string(), stem)
                         };
 
-                        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
 
                         out.push(DeviceBookInfo {
@@ -183,6 +183,9 @@ impl DeviceSyncPlugin for GenericSyncPlugin {
                     || name == "Macintosh HD"
                     || name == "Recovery"
                     || name.starts_with('.')
+                    || name.starts_with("com.apple.")
+                    || name.eq_ignore_ascii_case("KOBOeReader")
+                    || name.eq_ignore_ascii_case("Kindle")
                 {
                     continue;
                 }
@@ -194,10 +197,6 @@ impl DeviceSyncPlugin for GenericSyncPlugin {
                     || lower.contains("reader")
                     || lower.contains("no name")
                     || lower.contains("untitled")
-                    || p.join("books").exists()
-                    || p.join("Books").exists()
-                    || p.join("ebooks").exists()
-                    || p.join("documents").exists()
                 {
                     paths.push(p);
                 }

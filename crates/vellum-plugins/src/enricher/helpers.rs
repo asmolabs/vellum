@@ -1,5 +1,6 @@
 use regex::Regex;
 use serde_json::Value;
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 pub(super) fn download_image(client: &reqwest::blocking::Client, url: &str) -> Option<Vec<u8>> {
@@ -98,7 +99,7 @@ pub(super) fn url_encode(s: &str) -> String {
             }
             b' ' => encoded.push('+'),
             _ => {
-                encoded.push_str(&format!("%{:02X}", b));
+                let _ = write!(encoded, "%{b:02X}");
             }
         }
     }

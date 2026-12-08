@@ -51,11 +51,11 @@ impl VellumPlugin for CbzToPdfConverterPlugin {
 }
 
 impl BookConverterPlugin for CbzToPdfConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "cbz"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "pdf"
     }
 
@@ -120,10 +120,18 @@ impl BookConverterPlugin for CbzToPdfConverterPlugin {
 
 fn is_image(name: &str) -> bool {
     let lower = name.to_lowercase();
-    lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".png")
-        || lower.ends_with(".webp")
+    std::path::Path::new(&lower)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpeg"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
 }
 
 fn build_jpeg_pdf(pages: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {

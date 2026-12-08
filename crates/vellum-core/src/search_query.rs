@@ -35,8 +35,7 @@ impl SearchToken {
                 let m = book
                     .series
                     .as_deref()
-                    .map(|s| s.to_lowercase().contains(val))
-                    .unwrap_or(false);
+                    .is_some_and(|s| s.to_lowercase().contains(val));
                 if *negated {
                     !m
                 } else {
@@ -88,8 +87,7 @@ impl SearchToken {
                     .language
                     .as_deref()
                     .and_then(crate::normalize_language_code)
-                    .map(|l| l == norm_q)
-                    .unwrap_or(false);
+                    .is_some_and(|l| l == norm_q);
                 if *negated {
                     !m
                 } else {
@@ -102,8 +100,7 @@ impl SearchToken {
                 let in_series = book
                     .series
                     .as_deref()
-                    .map(|s| s.to_lowercase().contains(val))
-                    .unwrap_or(false);
+                    .is_some_and(|s| s.to_lowercase().contains(val));
                 let in_tags = book
                     .tags
                     .iter()

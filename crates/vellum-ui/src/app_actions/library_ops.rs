@@ -58,33 +58,23 @@ pub(super) fn build_library_handlers(
 
             if let Some(paths) = files {
                 let bs_cloned = bs.clone();
+                let mut pending_dups = ctx.pending_duplicate_imports;
                 spawn(async move {
                     let res = tokio::task::spawn_blocking(move || {
-                        let mut ok_count = 0usize;
-                        let mut err_count = 0usize;
-                        let mut last_title = String::new();
-                        let mut last_err = String::new();
-                        for path in paths {
-                            tracing::info!("Importing file: {:?}", path);
-                            match bs_cloned.import_book(&path) {
-                                Ok(book) => {
-                                    ok_count += 1;
-                                    last_title = book.title;
-                                }
-                                Err(e) => {
-                                    err_count += 1;
-                                    last_err = e.to_string();
-                                    tracing::error!("Import error for {:?}: {}", path, e);
-                                }
-                            }
-                        }
-                        (ok_count, err_count, last_title, last_err)
+                        super::import_paths_with_duplicate_check(&bs_cloned, paths)
                     })
                     .await;
 
                     match res {
-                        Ok((ok_count, err_count, last_title, last_err)) => {
-                            on_refresh.call(());
+                        Ok((ok_count, err_count, last_title, last_err, dups)) => {
+                            if ok_count > 0 {
+                                on_refresh.call(());
+                            }
+                            if !dups.is_empty() {
+                                let mut cur = pending_dups.read().clone();
+                                cur.extend(dups);
+                                pending_dups.set(cur);
+                            }
                             if err_count == 0 && ok_count == 1 {
                                 show_toast(
                                     ctx.toast_msg,
@@ -256,12 +246,13 @@ pub(super) fn build_library_handlers(
         move |req: BulkEditRequest| {
             let locale = *ctx.ui_locale.read();
             let set = ctx.selected_ids.read().clone();
-            let all = ctx.books.read();
-            let ordered_ids: Vec<String> = all
-                .iter()
-                .filter(|b| set.contains(&b.id))
-                .map(|b| b.id.clone())
-                .collect();
+            let ordered_ids: Vec<String> = {
+                let all = ctx.books.read();
+                all.iter()
+                    .filter(|b| set.contains(&b.id))
+                    .map(|b| b.id.clone())
+                    .collect()
+            };
 
             if !ordered_ids.is_empty() {
                 let count = ordered_ids.len().to_string();
@@ -603,10 +594,10 @@ pub(super) fn build_library_handlers(
 
                     match res {
                         Ok(Ok(out_path)) => {
-                            let name = out_path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| out_path.display().to_string());
+                            let name = out_path.file_name().map_or_else(
+                                || out_path.display().to_string(),
+                                |n| n.to_string_lossy().to_string(),
+                            );
                             show_toast(
                                 ctx.toast_msg,
                                 translate_fmt(locale, "actions.file_exported", &[("name", &name)]),

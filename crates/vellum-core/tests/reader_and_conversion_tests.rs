@@ -163,13 +163,13 @@ async fn test_pivot_format_transitive_conversion() {
 
     // 1. Verify reachable formats through pivot
     let mobi_targets = conversion_svc.available_target_formats("mobi");
-    println!("Mobi available targets: {:?}", mobi_targets);
+    println!("Mobi available targets: {mobi_targets:?}");
     assert!(mobi_targets.contains(&"EPUB".to_string()));
     assert!(mobi_targets.contains(&"PDF".to_string()));
     assert!(mobi_targets.contains(&"TXT".to_string()));
 
     let text_targets = conversion_svc.available_target_formats("txt");
-    println!("Text available targets: {:?}", text_targets);
+    println!("Text available targets: {text_targets:?}");
     assert!(text_targets.contains(&"EPUB".to_string()));
     assert!(text_targets.contains(&"PDF".to_string()));
 
@@ -184,7 +184,7 @@ async fn test_pivot_format_transitive_conversion() {
     let pdf_out = temp.path().join("output.pdf");
     let result = conversion_svc.convert_file("text", "pdf", &txt_path, &pdf_out, None);
     if let Err(ref e) = result {
-        println!("Error during convert_file: {:?}", e);
+        println!("Error during convert_file: {e:?}");
     }
     assert!(
         result.is_ok(),
@@ -256,23 +256,22 @@ async fn test_ereader_pagination_and_navigation() {
         let p_text =
             "L'espace d'un instant, le ciel s'illumina d'un éclat bleuté et froid. ".repeat(10);
         let ch1_content = format!(
-            r#"<html><head><title>L'Aube Sombre</title></head><body>
+            r"<html><head><title>L'Aube Sombre</title></head><body>
             <h1>L'Aube Sombre</h1>
-            <p>{}</p>
-            <p>{}</p>
-            <p>{}</p>
-            <p>{}</p>
-            </body></html>"#,
-            p_text, p_text, p_text, p_text
+            <p>{p_text}</p>
+            <p>{p_text}</p>
+            <p>{p_text}</p>
+            <p>{p_text}</p>
+            </body></html>"
         );
         zip.start_file("chapter1.xhtml", opts).unwrap();
         zip.write_all(ch1_content.as_bytes()).unwrap();
 
         // Chapter 2: Short chapter (1 page)
-        let ch2_content = r#"<html><head><title>Epilogue</title></head><body>
+        let ch2_content = r"<html><head><title>Epilogue</title></head><body>
         <h2>Epilogue</h2>
         <p>Le calme revint sur la plaine silencieuse.</p>
-        </body></html>"#;
+        </body></html>";
         zip.start_file("chapter2.xhtml", opts).unwrap();
         zip.write_all(ch2_content.as_bytes()).unwrap();
 
@@ -425,7 +424,7 @@ async fn test_epub_inspector_and_toc_editor() {
 
         zip.start_file("ch1.xhtml", deflated).unwrap();
         zip.write_all(
-            br#"<!DOCTYPE html><html><body><h1>Chapitre Premier : Arrakis</h1><p>Dune</p></body></html>"#,
+            br"<!DOCTYPE html><html><body><h1>Chapitre Premier : Arrakis</h1><p>Dune</p></body></html>",
         )
         .unwrap();
 
@@ -506,7 +505,7 @@ fn test_polish_book_metadata_cover_and_toc() {
         ).unwrap();
         zip.start_file("OEBPS/ch1.xhtml", deflated).unwrap();
         zip.write_all(
-            br#"<html><body><h1>Chapitre Un</h1><p>Attendez... Vraiment -- oui !</p></body></html>"#,
+            br"<html><body><h1>Chapitre Un</h1><p>Attendez... Vraiment -- oui !</p></body></html>",
         )
         .unwrap();
         zip.finish().unwrap();

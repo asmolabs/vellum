@@ -368,13 +368,13 @@ async fn test_web_companion_server_and_api() {
 
         zip.start_file("ch1.xhtml", deflated).unwrap();
         zip.write_all(
-            br#"<!DOCTYPE html><html><body><h1>Chapitre 1 : Le Consul</h1><p>Sur le vaisseau...</p></body></html>"#,
+            br"<!DOCTYPE html><html><body><h1>Chapitre 1 : Le Consul</h1><p>Sur le vaisseau...</p></body></html>",
         )
         .unwrap();
 
         zip.start_file("ch2.xhtml", deflated).unwrap();
         zip.write_all(
-            r#"<!DOCTYPE html><html><body><h2>Chapitre 2 : Le Prêtre</h2><p>Le père Duré...</p></body></html>"#.as_bytes(),
+            r"<!DOCTYPE html><html><body><h2>Chapitre 2 : Le Prêtre</h2><p>Le père Duré...</p></body></html>".as_bytes(),
         )
         .unwrap();
 
@@ -648,6 +648,31 @@ async fn test_opds_server_auth_and_security_headers() {
             .and_then(|v| v.to_str().ok()),
         Some("SAMEORIGIN")
     );
+    assert_eq!(
+        ok.headers()
+            .get("referrer-policy")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-referrer")
+    );
+    assert!(ok.headers().get("permissions-policy").is_some());
+    assert!(ok.headers().get("content-security-policy").is_some());
+
+    // 4. Query-string ?token= is accepted for read-only GET (OPDS/audio/img) but REJECTED on state-mutating POST/PUT
+    let get_qs = client
+        .get(format!("{url}?token=secret-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get_qs.status(), 200);
+
+    let post_qs = client
+        .post(format!(
+            "http://127.0.0.1:{port}/api/sync?token=secret-token"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(post_qs.status(), 401);
 }
 
 #[tokio::test]
@@ -737,7 +762,8 @@ fn test_web_companion_assets_security_and_dom_invariants() {
 
     assert!(reader_html.contains("<!DOCTYPE html>"));
     assert!(reader_html.contains("function escapeHtml(str)"));
-    assert!(reader_html.contains("/api/books/${bookId}/chapter/"));
+    assert!(reader_html.contains("/api/books/${encodeURIComponent(bookId)}/chapter/"));
+    assert!(!reader_html.contains("/api/books/${bookId}/"));
     assert!(reader_html.contains("/api/i18n"));
 }
 
@@ -859,7 +885,7 @@ async fn test_google_drive_api_backend_and_token_refresh() {
         headers: HeaderMap,
         body: Bytes,
     ) -> impl IntoResponse {
-        let upload_type = q.get("uploadType").map(String::as_str).unwrap_or("");
+        let upload_type = q.get("uploadType").map_or("", String::as_str);
         if upload_type == "multipart" {
             let ct = headers
                 .get("content-type")

@@ -18,10 +18,7 @@ pub fn DeviceManagerModal(
     on_updated: EventHandler<()>,
 ) -> Element {
     let devs = connected_devices.read().clone();
-    let initial_kind = devs
-        .first()
-        .map(|d| d.kind)
-        .unwrap_or(DeviceKind::Generic);
+    let initial_kind = devs.first().map_or(DeviceKind::Generic, |d| d.kind);
 
     let mut selected_kind = use_signal(|| initial_kind);
     let mut custom_mount = use_signal(|| None::<PathBuf>);
@@ -29,6 +26,7 @@ pub fn DeviceManagerModal(
     let mut is_loading = use_signal(|| false);
     let mut is_transferring = use_signal(|| false);
     let mut is_importing = use_signal(|| false);
+    let mut is_ejecting = use_signal(|| false);
     let mut error_msg = use_signal(|| None::<String>);
     let mut success_msg = use_signal(|| None::<String>);
     let mut active_tab = use_signal(|| 0_usize); // 0: To Transfer, 1: On Device, 2: Only On Device
@@ -175,7 +173,7 @@ pub fn DeviceManagerModal(
             onclick: move |_| on_close.call(()),
             div {
                 class: "modal-card",
-                style: "max-width: 980px; width: 94%; max-height: 88vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--border-color); box-shadow: 0 20px 40px rgba(0,0,0,0.35);",
+                style: "width: min(1100px, 95vw); height: min(860px, 90vh); display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--border-color); box-shadow: 0 20px 40px rgba(0,0,0,0.35);",
                 onclick: move |e| e.stop_propagation(),
 
                 // Header
@@ -262,6 +260,46 @@ pub fn DeviceManagerModal(
                             onclick: move |_| load_comparison.call(()),
                             LucideIcon { kind: IconKind::RefreshCw, size: 14 }
                             span { {translate(locale, "device_manager.refresh")} }
+                        }
+                        if cur_comp.is_some() {
+                            button {
+                                class: "btn btn-danger",
+                                style: "font-size: 12px; padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;",
+                                disabled: *is_ejecting.read() || *is_transferring.read() || *is_importing.read(),
+                                title: "Démonter / éjecter proprement la liseuse",
+                                onclick: {
+                                    let ds = device_service.clone();
+                                    move |_| {
+                                        let kind = *selected_kind.peek();
+                                        let custom = custom_mount.peek().clone();
+                                        is_ejecting.set(true);
+                                        error_msg.set(None);
+                                        success_msg.set(None);
+                                        let ds_task = ds.clone();
+                                        let mut devs_sig = connected_devices;
+                                        spawn(async move {
+                                            let res = tokio::task::spawn_blocking(move || {
+                                                let msg = ds_task.eject_device(kind, custom.as_deref())?;
+                                                let remaining = ds_task.detect_connected_devices();
+                                                Ok::<_, vellum_domain::VellumError>((msg, remaining))
+                                            })
+                                            .await;
+                                            is_ejecting.set(false);
+                                            match res {
+                                                Ok(Ok((_msg, remaining))) => {
+                                                    devs_sig.set(remaining);
+                                                    comparison.set(None);
+                                                    custom_mount.set(None);
+                                                    success_msg.set(Some("⏏ Liseuse démontée proprement. Vous pouvez débrancher le câble USB.".to_string()));
+                                                }
+                                                Ok(Err(e)) => error_msg.set(Some(e.to_string())),
+                                                Err(e) => error_msg.set(Some(e.to_string())),
+                                            }
+                                        });
+                                    }
+                                },
+                                span { if *is_ejecting.read() { "⏳ Éjection..." } else { "⏏ Éjecter" } }
+                            }
                         }
                     }
                 }

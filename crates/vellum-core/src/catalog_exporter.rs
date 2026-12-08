@@ -1,5 +1,6 @@
 //! Export de catalogues de la bibliothèque (CSV, JSON, BibTeX).
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -82,12 +83,12 @@ impl CatalogExporter {
             let author_slug: String = b
                 .author
                 .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
+                .filter(char::is_ascii_alphanumeric)
                 .take(12)
                 .collect();
             let id_prefix: String =
                 b.id.chars()
-                    .filter(|c| c.is_ascii_alphanumeric())
+                    .filter(char::is_ascii_alphanumeric)
                     .take(8)
                     .collect();
             let key = if author_slug.is_empty() {
@@ -96,20 +97,20 @@ impl CatalogExporter {
                 format!("{}_{}", author_slug.to_lowercase(), id_prefix)
             };
 
-            out.push_str(&format!("@book{{{key},\n"));
-            out.push_str(&format!("  title = {{{}}},\n", bib_escape(&b.title)));
-            out.push_str(&format!("  author = {{{}}},\n", bib_escape(&b.author)));
+            let _ = writeln!(out, "@book{{{key},");
+            let _ = writeln!(out, "  title = {{{}}},", bib_escape(&b.title));
+            let _ = writeln!(out, "  author = {{{}}},", bib_escape(&b.author));
             if let Some(ref pub_name) = b.publisher {
-                out.push_str(&format!("  publisher = {{{}}},\n", bib_escape(pub_name)));
+                let _ = writeln!(out, "  publisher = {{{}}},", bib_escape(pub_name));
             }
             if let Some(ref year) = b.publish_date {
-                out.push_str(&format!("  year = {{{}}},\n", bib_escape(year)));
+                let _ = writeln!(out, "  year = {{{}}},", bib_escape(year));
             }
             if let Some(ref isbn) = b.isbn {
-                out.push_str(&format!("  isbn = {{{}}},\n", bib_escape(isbn)));
+                let _ = writeln!(out, "  isbn = {{{}}},", bib_escape(isbn));
             }
             if let Some(ref series) = b.series {
-                out.push_str(&format!("  series = {{{}}},\n", bib_escape(series)));
+                let _ = writeln!(out, "  series = {{{}}},", bib_escape(series));
             }
             out.push_str("}\n\n");
         }
@@ -118,10 +119,24 @@ impl CatalogExporter {
 }
 
 fn csv_escape(val: &str) -> String {
-    if val.contains(',') || val.contains('"') || val.contains('\n') || val.contains('\r') {
-        format!("\"{}\"", val.replace('"', "\"\""))
+    // Prévention de l'injection de formules tableur (Excel / LibreOffice Calc : CWE-1236)
+    let first_non_ws = val.trim_start_matches([' ', '\t']).chars().next();
+    let formula_safe = if matches!(first_non_ws, Some('=' | '+' | '-' | '@'))
+        && val.trim().parse::<f64>().is_err()
+    {
+        format!("'{val}")
     } else {
         val.to_string()
+    };
+
+    if formula_safe.contains(',')
+        || formula_safe.contains('"')
+        || formula_safe.contains('\n')
+        || formula_safe.contains('\r')
+    {
+        format!("\"{}\"", formula_safe.replace('"', "\"\""))
+    } else {
+        formula_safe
     }
 }
 
@@ -156,5 +171,18 @@ mod tests {
         assert!(bib.contains("@book{frankherbert_"));
         assert!(bib.contains("title = {Dune, Tome 1}"));
         assert!(bib.contains("year = {1965}"));
+    }
+
+    #[test]
+    fn test_csv_formula_injection_neutralized() {
+        let mut malicious = Book::new("=cmd|' /C calc'!A0", "+HYPERLINK(\"http://evil\")");
+        malicious.publisher = Some("@SUM(1+1)".to_string());
+        malicious.series = Some("-2+3+cmd".to_string());
+
+        let csv = CatalogExporter::export_to_string(&[malicious], CatalogFormat::Csv).unwrap();
+        assert!(csv.contains("'=cmd|' /C calc'!A0"));
+        assert!(csv.contains("\"'@SUM(1+1)\"") || csv.contains("'@SUM(1+1)"));
+        assert!(csv.contains("'-2+3+cmd"));
+        assert!(csv.contains("\"\'+HYPERLINK(\"\"http://evil\"\")\""));
     }
 }

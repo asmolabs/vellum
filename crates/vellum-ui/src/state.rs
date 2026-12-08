@@ -2,6 +2,15 @@ use std::path::PathBuf;
 use vellum_core::reader_provider::BookContentProvider;
 use vellum_domain::Book;
 
+#[derive(Clone, PartialEq)]
+pub struct PendingDuplicateImport {
+    pub path: PathBuf,
+    pub incoming_title: String,
+    pub incoming_author: String,
+    pub existing_book: Book,
+    pub matching_fields: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
     Home,
@@ -23,7 +32,7 @@ pub enum MediaType {
 }
 
 impl MediaType {
-    pub fn i18n_key(&self) -> &'static str {
+    pub fn i18n_key(self) -> &'static str {
         match self {
             MediaType::All => "media.all",
             MediaType::Books => "media.books",
@@ -46,7 +55,7 @@ impl MediaType {
         )
     }
 
-    pub fn matches_book(&self, book: &Book) -> bool {
+    pub fn matches_book(self, book: &Book) -> bool {
         match self {
             MediaType::All => true,
             MediaType::Audiobooks => book
@@ -76,7 +85,7 @@ pub enum FilterStatus {
 }
 
 impl FilterStatus {
-    pub fn i18n_key(&self) -> &'static str {
+    pub fn i18n_key(self) -> &'static str {
         match self {
             FilterStatus::All => "nav.all_books",
             FilterStatus::Reading => "nav.reading",

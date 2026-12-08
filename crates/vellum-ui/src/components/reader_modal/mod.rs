@@ -64,7 +64,7 @@ pub fn ReaderModal(
 
     use_effect(move || {
         let mut eval = document::eval(
-            r#"
+            r"
             document.addEventListener('mouseup', () => {
                 setTimeout(() => {
                     const sel = window.getSelection().toString().trim();
@@ -73,7 +73,7 @@ pub fn ReaderModal(
                     }
                 }, 10);
             });
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(msg) = eval.recv::<String>().await {

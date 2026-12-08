@@ -1,8 +1,12 @@
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::glossary_manager::GlossaryManager;
+
+static MARKER_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{/?\d+\}").expect("valid marker regex"));
 
 #[derive(Debug, Clone)]
 pub struct QaIssue {
@@ -44,8 +48,7 @@ impl QualityAssuranceValidator {
                 paragraph_index,
                 category: "MARKER_MISMATCH".to_string(),
                 message: format!(
-                    "Les marqueurs inline diffèrent : attendu {:?}, obtenu {:?}",
-                    source_markers, target_markers
+                    "Les marqueurs inline diffèrent : attendu {source_markers:?}, obtenu {target_markers:?}"
                 ),
             });
         }
@@ -110,13 +113,11 @@ impl QualityAssuranceValidator {
         }
 
         // Remove any broken or partial markers in translated_marked so restore_inline_tags remains valid HTML
-        let marker_re = Regex::new(r"\{/?\d+\}").expect("valid regex");
-        marker_re.replace_all(translated_marked, "").into_owned()
+        MARKER_RE.replace_all(translated_marked, "").into_owned()
     }
 
     fn extract_markers(text: &str) -> HashSet<String> {
-        let marker_re = Regex::new(r"\{/?\d+\}").expect("valid regex");
-        marker_re
+        MARKER_RE
             .find_iter(text)
             .map(|m| m.as_str().to_string())
             .collect()

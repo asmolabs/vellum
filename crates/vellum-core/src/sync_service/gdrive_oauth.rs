@@ -74,9 +74,7 @@ struct DriveAboutUser {
 
 /// Chemin par défaut du fichier de jetons OAuth Google Drive (`~/.vellum/gdrive_tokens.json`).
 pub fn default_tokens_path() -> PathBuf {
-    let base = dirs::home_dir()
-        .map(|h| h.join(".vellum"))
-        .unwrap_or_else(|| PathBuf::from(".vellum"));
+    let base = dirs::home_dir().map_or_else(|| PathBuf::from(".vellum"), |h| h.join(".vellum"));
     base.join("gdrive_tokens.json")
 }
 
@@ -117,7 +115,12 @@ pub fn delete_tokens(path: &Path) -> VellumResult<()> {
 
 /// Génère une paire PKCE `(code_verifier, code_challenge)` en S256.
 pub fn generate_pkce_pair() -> (String, String) {
-    let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let verifier = format!(
+        "{}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
     let digest = Sha256::digest(verifier.as_bytes());
     let challenge = URL_SAFE_NO_PAD.encode(digest);
     (verifier, challenge)
@@ -147,7 +150,7 @@ pub fn build_auth_url(
     Ok(url.to_string())
 }
 
-/// État d'une session OAuth PKCE mobile (Custom Tabs / ASWebAuthenticationSession).
+/// État d'une session OAuth PKCE mobile (Custom Tabs / `ASWebAuthenticationSession`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MobileOAuthSession {
     pub auth_url: String,
@@ -521,8 +524,7 @@ impl TokenManager {
         };
         guard
             .as_ref()
-            .map(|t| t.refresh_token.is_some() || t.is_access_token_fresh())
-            .unwrap_or(false)
+            .is_some_and(|t| t.refresh_token.is_some() || t.is_access_token_fresh())
     }
 
     pub fn valid_access_token(&self, http: &Client) -> VellumResult<String> {
@@ -601,7 +603,7 @@ impl TokenManager {
             })
         };
 
-        updated.access_token = parsed.access_token.clone();
+        updated.access_token.clone_from(&parsed.access_token);
         if parsed.refresh_token.is_some() {
             updated.refresh_token = parsed.refresh_token;
         }
@@ -626,7 +628,7 @@ mod tests {
     #[test]
     fn test_pkce_and_auth_url() {
         let (verifier, challenge) = generate_pkce_pair();
-        assert_eq!(verifier.len(), 64);
+        assert_eq!(verifier.len(), 96);
         assert!(!challenge.is_empty());
         assert!(!challenge.contains('='));
 

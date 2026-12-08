@@ -59,11 +59,11 @@ impl VellumPlugin for PdfToCbzConverterPlugin {
 }
 
 impl BookConverterPlugin for PdfToCbzConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "pdf"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "cbz"
     }
 
@@ -88,14 +88,7 @@ impl BookConverterPlugin for PdfToCbzConverterPlugin {
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
 
-        if !embedded_jpegs.is_empty() {
-            for (i, jpg) in embedded_jpegs.iter().enumerate() {
-                let entry_name = format!("page_{:04}.jpg", i + 1);
-                zip.start_file(entry_name, options)
-                    .map_err(|e| std::io::Error::other(e.to_string()))?;
-                zip.write_all(jpg)?;
-            }
-        } else {
+        if embedded_jpegs.is_empty() {
             // Render clean page image at requested DPI
             let width = (dpi * 5).clamp(300, 1600);
             let height = (dpi * 7).clamp(420, 2200);
@@ -107,6 +100,13 @@ impl BookConverterPlugin for PdfToCbzConverterPlugin {
             zip.start_file("page_0001.jpg", options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             zip.write_all(&jpeg_buf.into_inner())?;
+        } else {
+            for (i, jpg) in embedded_jpegs.iter().enumerate() {
+                let entry_name = format!("page_{:04}.jpg", i + 1);
+                zip.start_file(entry_name, options)
+                    .map_err(|e| std::io::Error::other(e.to_string()))?;
+                zip.write_all(jpg)?;
+            }
         }
 
         zip.finish()

@@ -36,6 +36,7 @@ pub(crate) struct KeyboardNavContext {
     pub bulk_convert_open: Signal<bool>,
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
+    pub bracket_titles_open: Signal<bool>,
     pub content_search_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub news_recipes_open: Signal<bool>,
@@ -53,13 +54,10 @@ pub(crate) struct DetailExtraHandlers {
 }
 
 /// Observe l'arrivée près du bas de la liste pour charger les lots suivants de façon fluide, sans à-coups ni re-rendus intempestifs.
-pub(crate) fn use_infinite_scroll_observer(
-    mut visible_count: Signal<usize>,
-    total_count: usize,
-) {
+pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, total_count: usize) {
     use_effect(move || {
         let mut eval = document::eval(
-            r#"
+            r"
             const scroller = document.getElementById('vellum-library-scroll');
             if (!scroller) return;
             let loading = false;
@@ -74,7 +72,7 @@ pub(crate) fn use_infinite_scroll_observer(
             };
             scroller.addEventListener('scroll', check, { passive: true });
             check();
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(msg) = eval.recv::<String>().await {
@@ -138,6 +136,8 @@ fn close_top_overlay(ctx: &mut KeyboardNavContext) {
         ctx.bulk_regex_open.set(false);
     } else if *ctx.bracket_series_open.peek() {
         ctx.bracket_series_open.set(false);
+    } else if *ctx.bracket_titles_open.peek() {
+        ctx.bracket_titles_open.set(false);
     } else if *ctx.settings_open.peek() {
         ctx.settings_open.set(false);
     } else if *ctx.audit_open.peek() {
@@ -164,7 +164,7 @@ pub(crate) fn use_keyboard_shortcuts(ctx: KeyboardNavContext) {
     use_effect(move || {
         let mut ctx_spawn = ctx.clone();
         let mut eval = document::eval(
-            r#"
+            r"
             window.addEventListener('keydown', (e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
                     e.preventDefault();
@@ -204,7 +204,7 @@ pub(crate) fn use_keyboard_shortcuts(ctx: KeyboardNavContext) {
                     dioxus.send('open_upload');
                 }
             });
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(cmd) = eval.recv::<String>().await {
@@ -324,6 +324,7 @@ pub(crate) fn build_drop_handler(
     mut is_dragging_files: Signal<bool>,
     ui_locale: Signal<Locale>,
     toast_msg: Signal<Option<(String, bool)>>,
+    mut pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
     on_refresh: EventHandler<()>,
 ) -> EventHandler<DragEvent> {
     EventHandler::new(move |evt: DragEvent| {
@@ -333,29 +334,21 @@ pub(crate) fn build_drop_handler(
         if !paths.is_empty() {
             let bs_task = book_service.clone();
             spawn(async move {
-                let (ok_count, err_count) = tokio::task::spawn_blocking(move || {
-                    let mut ok = 0usize;
-                    let mut err = 0usize;
-                    for path in paths {
-                        match bs_task.import_book(&path) {
-                            Ok(_) => ok += 1,
-                            Err(e) => {
-                                err += 1;
-                                tracing::error!(
-                                    "Drag & drop import failed for {}: {}",
-                                    path.display(),
-                                    e
-                                );
-                            }
-                        }
-                    }
-                    (ok, err)
+                let (ok_count, err_count, _, _, dups) = tokio::task::spawn_blocking(move || {
+                    app_actions::import_paths_with_duplicate_check(&bs_task, paths)
                 })
                 .await
-                .unwrap_or((0, 1));
-                on_refresh.call(());
+                .unwrap_or((0, 1, String::new(), String::new(), Vec::new()));
+                if ok_count > 0 {
+                    on_refresh.call(());
+                }
+                if !dups.is_empty() {
+                    let mut cur = pending_duplicate_imports.read().clone();
+                    cur.extend(dups);
+                    pending_duplicate_imports.set(cur);
+                }
                 let loc = *ui_locale.read();
-                if err_count == 0 {
+                if err_count == 0 && ok_count > 0 {
                     app_actions::show_toast(
                         toast_msg,
                         translate_fmt(loc, "toolbar.drop_ok", &[("count", &ok_count.to_string())]),

@@ -299,15 +299,14 @@ impl BookService {
             )));
         }
 
-        let book_dir_abs = if !book.formats.is_empty() {
+        let book_dir_abs = if book.formats.is_empty() {
+            self.library_path.clone()
+        } else {
             let first = &book.formats[0];
             let first_file = self.library_path.join(&first.filepath);
             first_file
                 .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| self.library_path.clone())
-        } else {
-            self.library_path.clone()
+                .map_or_else(|| self.library_path.clone(), std::path::Path::to_path_buf)
         };
 
         let ext = new_cover_path

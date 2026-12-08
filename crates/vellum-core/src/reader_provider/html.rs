@@ -54,7 +54,7 @@ pub fn wrap_with_reader_theme(
     _is_serif: bool,
 ) -> String {
     let clean_body = sanitize_reader_html(body_content);
-    format!(r#"<div class="reader-container">{}</div>"#, clean_body)
+    format!(r#"<div class="reader-container">{clean_body}</div>"#)
 }
 
 pub fn sanitize_reader_html(html: &str) -> String {
@@ -63,8 +63,7 @@ pub fn sanitize_reader_html(html: &str) -> String {
     let body_only = RE_BODY
         .captures(html)
         .and_then(|caps| caps.get(1))
-        .map(|m| m.as_str())
-        .unwrap_or(html);
+        .map_or(html, |m| m.as_str());
 
     let mut cleaner = ammonia::Builder::default();
     cleaner
@@ -78,16 +77,17 @@ pub fn sanitize_reader_html(html: &str) -> String {
 }
 
 pub fn split_html_into_blocks(html: &str) -> Vec<String> {
-    let mut blocks = Vec::new();
     // Match block-level elements: <p>, <h1>..<h6>, <blockquote>, <li>, <table>, <figure>, <img>, <hr>
     // Note: <div> is intentionally NOT matched as a single atomic block, because in ePubs <div> often
     // wraps the entire chapter or multiple paragraphs, which would cause the entire chapter to be treated as 1 page!
     static RE_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?is)(<p[^>]*>.*?</p>|<h[1-6][^>]*>.*?</h[1-6]>|<blockquote[^>]*>.*?</blockquote>|<li[^>]*>.*?</li>|<table[^>]*>.*?</table>|<figure[^>]*>.*?</figure>|<img[^>]*>|<hr[^>]*>)"#,
+            r"(?is)(<p[^>]*>.*?</p>|<h[1-6][^>]*>.*?</h[1-6]>|<blockquote[^>]*>.*?</blockquote>|<li[^>]*>.*?</li>|<table[^>]*>.*?</table>|<figure[^>]*>.*?</figure>|<img[^>]*>|<hr[^>]*>)",
         )
         .expect("valid block regex")
     });
+
+    let mut blocks = Vec::new();
 
     let re_strip = &*RE_TAGS_STRIP;
     let mut last_end = 0;
@@ -97,7 +97,7 @@ pub fn split_html_into_blocks(html: &str) -> Vec<String> {
             let stripped = re_strip.replace_all(inter, " ").trim().to_string();
             // If there's real printable text between recognized block tags, wrap it in a <p>
             if !stripped.is_empty() {
-                blocks.push(format!("<p>{}</p>", inter));
+                blocks.push(format!("<p>{inter}</p>"));
             }
         }
         blocks.push(mat.as_str().trim().to_string());
@@ -109,7 +109,7 @@ pub fn split_html_into_blocks(html: &str) -> Vec<String> {
         if !tail.is_empty() {
             let stripped = re_strip.replace_all(tail, " ").trim().to_string();
             if !stripped.is_empty() {
-                blocks.push(format!("<p>{}</p>", tail));
+                blocks.push(format!("<p>{tail}</p>"));
             }
         }
     }
@@ -118,7 +118,7 @@ pub fn split_html_into_blocks(html: &str) -> Vec<String> {
         for p in html.split("\n\n") {
             let p_trim = p.trim();
             if !p_trim.is_empty() {
-                blocks.push(format!("<p>{}</p>", p_trim));
+                blocks.push(format!("<p>{p_trim}</p>"));
             }
         }
     }
@@ -190,7 +190,8 @@ pub(super) fn normalize_zip_path(base_dir: &str, target_path: &str) -> String {
     for part in clean_target.split('/') {
         if part.is_empty() || part == "." {
             continue;
-        } else if part == ".." {
+        }
+        if part == ".." {
             parts.pop();
         } else {
             parts.push(part);
@@ -205,15 +206,15 @@ pub(super) fn replace_image_sources(
     chapter_path: &str,
     image_map: &HashMap<String, String>,
 ) -> String {
-    let ch_dir = Path::new(chapter_path)
-        .parent()
-        .and_then(|p| p.to_str())
-        .unwrap_or("");
-
     static RE_ATTR: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?i)(src|xlink:href|href)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
             .expect("valid attr regex")
     });
+
+    let ch_dir = Path::new(chapter_path)
+        .parent()
+        .and_then(|p| p.to_str())
+        .unwrap_or("");
 
     RE_ATTR
         .replace_all(html, |caps: &regex::Captures| {
@@ -228,16 +229,28 @@ pub(super) fn replace_image_sources(
 
             if val.starts_with("data:") || val.starts_with("http://") || val.starts_with("https://")
             {
-                return format!("{}={}{}{}", attr, quote, val, quote);
+                return format!("{attr}={quote}{val}{quote}");
             }
 
             let lower = val.to_lowercase();
-            let is_img = lower.ends_with(".jpg")
-                || lower.ends_with(".jpeg")
-                || lower.ends_with(".png")
-                || lower.ends_with(".webp")
-                || lower.ends_with(".gif")
-                || lower.ends_with(".svg")
+            let is_img = std::path::Path::new(&lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+                || std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("jpeg"))
+                || std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                || std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
+                || std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+                || std::path::Path::new(&lower)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
                 || attr.eq_ignore_ascii_case("src");
 
             if is_img {
@@ -255,11 +268,11 @@ pub(super) fn replace_image_sources(
                     .or_else(|| image_map.get(file_name))
                     .or_else(|| image_map.get(&file_name.to_lowercase()))
                 {
-                    return format!("{}={}{}{}", attr, quote, data_uri, quote);
+                    return format!("{attr}={quote}{data_uri}{quote}");
                 }
             }
 
-            format!("{}={}{}{}", attr, quote, val, quote)
+            format!("{attr}={quote}{val}{quote}")
         })
         .to_string()
 }
@@ -297,12 +310,11 @@ pub(super) fn natural_sort_key(s: &str) -> Vec<(bool, String, u64)> {
 
 pub(super) fn extract_chapter_title(html: &str, fallback_index: usize) -> String {
     static RE_H1: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?is)<h1[^>]*>(.*?)</h1>"#).expect("valid h1 regex"));
+        LazyLock::new(|| Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>").expect("valid h1 regex"));
     static RE_H2: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?is)<h2[^>]*>(.*?)</h2>"#).expect("valid h2 regex"));
-    static RE_TITLE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)<title[^>]*>(.*?)</title>"#).expect("valid title regex")
-    });
+        LazyLock::new(|| Regex::new(r"(?is)<h2[^>]*>(.*?)</h2>").expect("valid h2 regex"));
+    static RE_TITLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex"));
 
     let raw = if let Some(c) = RE_H1.captures(html) {
         Some(c[1].to_string())

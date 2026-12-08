@@ -19,12 +19,14 @@ pub fn default_secrets_path() -> PathBuf {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".vellum")
-        });
+        .map_or_else(
+            || {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".vellum")
+            },
+            PathBuf::from,
+        );
     base.join("secrets.json")
 }
 
@@ -217,22 +219,41 @@ fn try_keyring_delete(key: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn try_keyring_set(key: &str, value: &str) -> bool {
-    Command::new("security")
-        .args([
-            "add-generic-password",
-            "-U",
-            "-s",
-            SERVICE_NAME,
-            "-a",
-            key,
-            "-w",
-            value,
-        ])
+    let hex_secret: String =
+        value
+            .as_bytes()
+            .iter()
+            .fold(String::with_capacity(value.len() * 2), |mut acc, b| {
+                use std::fmt::Write as _;
+                let _ = write!(acc, "{b:02x}");
+                acc
+            });
+    let quoted_service = shell_single_quote(SERVICE_NAME);
+    let quoted_account = shell_single_quote(key);
+    let cmd_line = format!(
+        "add-generic-password -U -s {quoted_service} -a {quoted_account} -X {hex_secret}\n"
+    );
+    let Ok(mut child) = Command::new("security")
+        .arg("-i")
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write as _;
+        if stdin.write_all(cmd_line.as_bytes()).is_err() {
+            return false;
+        }
+    }
+    child.wait().is_ok_and(|s| s.success())
+}
+
+#[cfg(target_os = "macos")]
+fn shell_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 #[cfg(target_os = "macos")]
@@ -259,8 +280,7 @@ fn try_keyring_delete(key: &str) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .is_ok_and(|s| s.success())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]

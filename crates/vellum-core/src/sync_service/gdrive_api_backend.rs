@@ -1,6 +1,7 @@
 //! Backend de synchronisation cloud utilisant directement l'API REST Google Drive v3.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::RwLock;
@@ -155,8 +156,12 @@ impl GoogleDriveApiBackend {
             "name = '{escaped_name}' and '{escaped_parent}' in parents and trashed = false"
         );
         match folders_only {
-            Some(true) => query.push_str(&format!(" and mimeType = '{FOLDER_MIME_TYPE}'")),
-            Some(false) => query.push_str(&format!(" and mimeType != '{FOLDER_MIME_TYPE}'")),
+            Some(true) => {
+                let _ = write!(query, " and mimeType = '{FOLDER_MIME_TYPE}'");
+            }
+            Some(false) => {
+                let _ = write!(query, " and mimeType != '{FOLDER_MIME_TYPE}'");
+            }
             None => {}
         }
 
@@ -188,6 +193,11 @@ impl GoogleDriveApiBackend {
     }
 
     fn create_folder(&self, parent_id: &str, name: &str) -> VellumResult<String> {
+        #[derive(Deserialize)]
+        struct CreatedId {
+            id: String,
+        }
+
         let http = self.http_client()?;
         let token = self.access_token(&http)?;
         let url = format!("{}/files?fields=id", self.api_base_url);
@@ -214,10 +224,6 @@ impl GoogleDriveApiBackend {
             )));
         }
 
-        #[derive(Deserialize)]
-        struct CreatedId {
-            id: String,
-        }
         let created: CreatedId = resp.json().map_err(|e| {
             VellumError::System(format!("Réponse création dossier Drive invalide: {e}"))
         })?;
@@ -244,7 +250,7 @@ impl GoogleDriveApiBackend {
 
             if let Ok(cache) = self.folder_cache.read() {
                 if let Some(cached_id) = cache.get(&cache_key) {
-                    current_parent = cached_id.clone();
+                    current_parent.clone_from(cached_id);
                     continue;
                 }
             }
@@ -349,31 +355,28 @@ impl GoogleDriveApiBackend {
         let file_bytes = fs::read(local_path)?;
         let total_len = file_bytes.len();
 
-        let init_resp = match existing_id {
-            Some(id) => {
-                let url = format!("{}/files/{id}?uploadType=resumable", self.upload_base_url);
-                let meta = UploadMetadataBody {
-                    name: filename,
-                    parents: None,
-                };
-                http.patch(&url)
-                    .bearer_auth(&token)
-                    .header("X-Upload-Content-Length", total_len.to_string())
-                    .json(&meta)
-                    .send()
-            }
-            None => {
-                let url = format!("{}/files?uploadType=resumable", self.upload_base_url);
-                let meta = UploadMetadataBody {
-                    name: filename,
-                    parents: Some([parent_id]),
-                };
-                http.post(&url)
-                    .bearer_auth(&token)
-                    .header("X-Upload-Content-Length", total_len.to_string())
-                    .json(&meta)
-                    .send()
-            }
+        let init_resp = if let Some(id) = existing_id {
+            let url = format!("{}/files/{id}?uploadType=resumable", self.upload_base_url);
+            let meta = UploadMetadataBody {
+                name: filename,
+                parents: None,
+            };
+            http.patch(&url)
+                .bearer_auth(&token)
+                .header("X-Upload-Content-Length", total_len.to_string())
+                .json(&meta)
+                .send()
+        } else {
+            let url = format!("{}/files?uploadType=resumable", self.upload_base_url);
+            let meta = UploadMetadataBody {
+                name: filename,
+                parents: Some([parent_id]),
+            };
+            http.post(&url)
+                .bearer_auth(&token)
+                .header("X-Upload-Content-Length", total_len.to_string())
+                .json(&meta)
+                .send()
         }
         .map_err(|e| VellumError::System(format!("Erreur init upload Google Drive: {e}")))?;
 
@@ -419,7 +422,7 @@ impl GoogleDriveApiBackend {
 }
 
 impl CloudSyncBackend for GoogleDriveApiBackend {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "Google Drive API"
     }
 

@@ -135,17 +135,17 @@ pub fn parse_feed_xml(
 }
 
 pub(super) fn sanitize_article_html(html: &str) -> String {
-    let unescaped = html
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&amp;", "&");
-
     // Strip tracking pixel images (width="1" or height="1") before whitelist sanitization
     static RE_PIXEL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?is)<img[^>]*(width=["']1["']|height=["']1["'])[^>]*>"#)
             .expect("valid tracking pixel regex")
     });
+
+    let unescaped = html
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&");
     let without_pixels = RE_PIXEL.replace_all(&unescaped, "");
 
     // Whitelist HTML sanitization via ammonia (blocks script, iframe, svg, on*, javascript:, etc.)

@@ -1,4 +1,5 @@
 use serde_json::Value;
+use std::fmt::Write as _;
 
 use super::helpers::{clean_tag, is_generic_value, url_encode};
 use super::BookMetadataDto;
@@ -20,8 +21,7 @@ pub(super) fn query_open_library(
     // Strategy A: By ISBN
     if clean_isbn.len() == 10 || clean_isbn.len() == 13 {
         let url = format!(
-            "https://openlibrary.org/api/books?bibkeys=ISBN:{}&format=json&jscmd=data",
-            clean_isbn
+            "https://openlibrary.org/api/books?bibkeys=ISBN:{clean_isbn}&format=json&jscmd=data"
         );
         if let Ok(resp) = client.get(&url).send() {
             if resp.status().is_success() {
@@ -45,7 +45,7 @@ pub(super) fn query_open_library(
         url_encode(t)
     );
     if let Some(a) = author.filter(|s| !s.trim().is_empty() && !is_generic_value(s)) {
-        search_url.push_str(&format!("&author={}", url_encode(a)));
+        let _ = write!(search_url, "&author={}", url_encode(a));
     }
 
     let resp = client
@@ -159,7 +159,7 @@ pub(super) fn parse_open_library_doc(doc: &Value) -> BookMetadataDto {
 
     let published_date = doc
         .get("first_publish_year")
-        .and_then(|v| v.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .map(|y| y.to_string());
 
     let found_isbn = doc
@@ -186,7 +186,7 @@ pub(super) fn parse_open_library_doc(doc: &Value) -> BookMetadataDto {
 
     let cover_url = doc
         .get("cover_i")
-        .and_then(|v| v.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .filter(|id| *id > 0)
         .map(|id| format!("https://covers.openlibrary.org/b/id/{id}-L.jpg"));
 

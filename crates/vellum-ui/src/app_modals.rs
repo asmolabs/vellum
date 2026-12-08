@@ -17,10 +17,10 @@ use vellum_domain::{
 
 use crate::components::bulk_edit_modal::BulkEditRequest;
 use crate::components::{
-    BracketSeriesModal, BulkConvertModal, BulkEditModal, BulkRegexModal, CalibreImportModal,
-    CommandPalette, ContentSearchModal, DeviceManagerModal, EpubEditorModal, ImportRulesModal,
-    LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal, ReadingStatsModal,
-    SettingsModal, TranslateModal, TranslationRequest,
+    BracketSeriesModal, BracketTitleModal, BulkConvertModal, BulkEditModal, BulkRegexModal,
+    CalibreImportModal, CommandPalette, ContentSearchModal, DeviceManagerModal, EpubEditorModal,
+    ImportRulesModal, LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal,
+    ReadingStatsModal, SettingsModal, TranslateModal, TranslationRequest,
 };
 use crate::state::ReaderSession;
 
@@ -71,10 +71,13 @@ pub(crate) struct OverlayState {
     pub content_search_open: Signal<bool>,
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
+    pub bracket_titles_open: Signal<bool>,
     pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
+    pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
+    pub on_device_book_ids: Signal<HashSet<String>>,
 }
 
 /// Callbacks encapsulés pour les actions déclenchées depuis les modales.
@@ -112,6 +115,9 @@ pub(crate) fn render_app_overlays(
     let news_service = svc.news_service;
     let custom_column_service = svc.custom_column_service;
     let sync_service = svc.sync_service;
+    let mut series_popover_open = use_signal(|| false);
+    let mut series_quick_input = use_signal(String::new);
+    let mut series_quick_auto_idx = use_signal(|| true);
 
     rsx! {
         // EPUB Inspector & TOC Editor Modal
@@ -380,7 +386,78 @@ pub(crate) fn render_app_overlays(
                 let count = st.selected_ids.read().len();
                 let count_str = count.to_string();
                 let loc = *st.ui_locale.read();
+                let pop_open = *series_popover_open.read();
                 rsx! {
+                    if pop_open {
+                        div {
+                            style: "position: fixed; inset: 0; z-index: 999;",
+                            onclick: move |_| series_popover_open.set(false),
+                        }
+                        div {
+                            style: "position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); width: min(400px, 92vw); background: var(--bg-surface); border: 1px solid var(--border-active); box-shadow: 0 18px 48px rgba(0,0,0,0.7); padding: 14px 16px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; z-index: 1001;",
+                            onclick: move |e| e.stop_propagation(),
+                            div { style: "display: flex; align-items: center; justify-content: space-between;",
+                                span { style: "font-size: 13px; font-weight: 700; color: var(--text-primary);",
+                                    "📚 Assigner une série ({count} livre(s))"
+                                }
+                                button {
+                                    class: "btn btn-icon",
+                                    style: "padding: 2px 6px;",
+                                    onclick: move |_| series_popover_open.set(false),
+                                    "✕"
+                                }
+                            }
+                            input {
+                                class: "drawer-input",
+                                list: "vellum-quick-series-list",
+                                placeholder: translate(loc, "bulk.series_ph"),
+                                value: "{series_quick_input}",
+                                oninput: move |e| series_quick_input.set(e.value()),
+                            }
+                            datalist { id: "vellum-quick-series-list",
+                                for s_name in svc.series_names.iter() {
+                                    option { value: "{s_name}" }
+                                }
+                            }
+                            label { style: "display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: var(--text-secondary);",
+                                input {
+                                    r#type: "checkbox",
+                                    checked: *series_quick_auto_idx.read(),
+                                    onchange: move |e| series_quick_auto_idx.set(e.value() == "true"),
+                                }
+                                span { {translate(loc, "bulk.auto_index")} }
+                            }
+                            div { style: "display: flex; gap: 8px; justify-content: flex-end;",
+                                button {
+                                    class: "btn btn-secondary",
+                                    style: "font-size: 12px; padding: 5px 12px;",
+                                    onclick: move |_| series_popover_open.set(false),
+                                    "Annuler"
+                                }
+                                button {
+                                    class: "btn btn-primary",
+                                    style: "font-size: 12px; padding: 5px 14px;",
+                                    disabled: series_quick_input.read().trim().is_empty(),
+                                    onclick: move |_| {
+                                        let s = series_quick_input.read().trim().to_string();
+                                        if !s.is_empty() {
+                                            let auto_idx = *series_quick_auto_idx.read();
+                                            series_popover_open.set(false);
+                                            series_quick_input.set(String::new());
+                                            hd.on_bulk_edit_save.call(BulkEditRequest {
+                                                author: None,
+                                                series: Some(s),
+                                                auto_index: auto_idx,
+                                                add_tags: Vec::new(),
+                                                remove_tags: Vec::new(),
+                                            });
+                                        }
+                                    },
+                                    "Appliquer"
+                                }
+                            }
+                        }
+                    }
                     div {
                         style: "position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--bg-surface); border: 1px solid var(--border-active); box-shadow: 0 18px 48px rgba(0,0,0,0.65); padding: 8px 16px; border-radius: 9999px; display: flex; align-items: center; gap: 10px; z-index: 1000;",
                         div {
@@ -398,6 +475,13 @@ pub(crate) fn render_app_overlays(
                             onclick: move |_| st.bulk_edit_open.set(true),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Edit, size: 13 }
                             {vellum_core::translate(loc, "selection.bulk_edit")}
+                        }
+                        button {
+                            class: if pop_open { "btn btn-primary" } else { "btn btn-secondary" },
+                            style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer;",
+                            onclick: move |_| series_popover_open.set(!pop_open),
+                            crate::components::LucideIcon { kind: crate::components::IconKind::Layers, size: 13 }
+                            "Série"
                         }
                         button {
                             class: "btn btn-secondary",
@@ -428,6 +512,65 @@ pub(crate) fn render_app_overlays(
                             onclick: move |_| hd.on_bulk_export.call(()),
                             crate::components::LucideIcon { kind: crate::components::IconKind::Download, size: 13 }
                             "Exporter"
+                        }
+                        for dev in svc.connected_devices.read().iter() {
+                            {
+                                let dev_kind = dev.kind;
+                                let dev_mount = dev.mount_point.clone();
+                                let dev_name = dev.name.clone();
+                                let ds = svc.device_service.clone();
+                                let mut sel_sig = st.selected_ids;
+                                let mut on_dev_sig = st.on_device_book_ids;
+                                let mut toast = st.toast_msg;
+                                rsx! {
+                                    button {
+                                        class: "btn btn-primary",
+                                        style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer; background: #059669; border-color: #059669;",
+                                        onclick: move |_| {
+                                            let ids: Vec<String> = sel_sig.read().iter().cloned().collect();
+                                            if ids.is_empty() {
+                                                return;
+                                            }
+                                            let ds_task = ds.clone();
+                                            let mount = dev_mount.clone();
+                                            let name = dev_name.clone();
+                                            spawn(async move {
+                                                let res = tokio::task::spawn_blocking(move || {
+                                                    let transferred = ds_task.export_books_batch(
+                                                        &ids,
+                                                        dev_kind,
+                                                        Some(&mount),
+                                                    )?;
+                                                    let updated_ids = ds_task
+                                                        .find_vellum_book_ids_on_device(dev_kind, Some(&mount))
+                                                        .unwrap_or_default();
+                                                    Ok::<_, vellum_domain::VellumError>((transferred, updated_ids))
+                                                })
+                                                .await;
+                                                match res {
+                                                    Ok(Ok((transferred, updated_ids))) => {
+                                                        let mut cur = on_dev_sig.read().clone();
+                                                        cur.extend(updated_ids);
+                                                        on_dev_sig.set(cur);
+                                                        sel_sig.set(HashSet::new());
+                                                        toast.set(Some((
+                                                            format!("{transferred} livre(s) transféré(s) vers {name}."),
+                                                            true,
+                                                        )));
+                                                    }
+                                                    Ok(Err(e)) => {
+                                                        toast.set(Some((format!("Erreur transfert : {e}"), false)));
+                                                    }
+                                                    Err(e) => {
+                                                        toast.set(Some((format!("Erreur tâche : {e}"), false)));
+                                                    }
+                                                }
+                                            });
+                                        },
+                                        "📱 Transférer ({dev.name})"
+                                    }
+                                }
+                            }
                         }
                         button {
                             class: "btn btn-danger",
@@ -522,6 +665,16 @@ pub(crate) fn render_app_overlays(
             }
         }
 
+        // Bracket Title Generation Modal
+        if *st.bracket_titles_open.read() {
+            BracketTitleModal {
+                locale: *st.ui_locale.read(),
+                book_service: book_service.clone(),
+                on_close: move |_| st.bracket_titles_open.set(false),
+                on_updated: move |_| hd.on_refresh.call(()),
+            }
+        }
+
         // Automatic Import Rules Modal
         if *st.import_rules_open.read() {
             ImportRulesModal {
@@ -552,6 +705,177 @@ pub(crate) fn render_app_overlays(
                     st.calibre_import_path.set(None);
                     hd.on_refresh.call(());
                 },
+            }
+        }
+
+        // Duplicate Import Confirmation Modal
+        if let Some(dup) = st.pending_duplicate_imports.read().first().cloned() {
+            {
+                let remaining = st.pending_duplicate_imports.read().len();
+                let file_name = dup
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("fichier")
+                    .to_string();
+                let match_label = dup.matching_fields.join(", ");
+                let existing_formats: String = dup
+                    .existing_book
+                    .formats
+                    .iter()
+                    .map(|f| f.format.to_uppercase())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+
+                rsx! {
+                    div {
+                        class: "modal-overlay",
+                        style: "z-index: 1200;",
+                        div {
+                            style: "width: min(520px, 92vw); background: var(--bg-surface); border: 1px solid rgba(245, 158, 11, 0.5); border-radius: 14px; padding: 20px; box-shadow: 0 24px 64px rgba(0,0,0,0.65); display: flex; flex-direction: column; gap: 14px;",
+                            onclick: move |e| e.stop_propagation(),
+
+                            div { style: "display: flex; align-items: center; justify-content: space-between;",
+                                div { style: "display: flex; align-items: center; gap: 10px;",
+                                    span { style: "font-size: 22px;", "⚠️" }
+                                    div {
+                                        h3 { style: "margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary);",
+                                            "Doublon détecté à l'import"
+                                        }
+                                        if remaining > 1 {
+                                            div { style: "font-size: 11px; color: var(--text-muted);",
+                                                "{remaining} doublon(s) en attente"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            div { style: "display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--bg-primary); border: 1px solid var(--border-subtle); font-size: 12.5px;",
+                                div {
+                                    span { style: "color: var(--text-muted);", "Fichier à importer : " }
+                                    strong { "{file_name}" }
+                                }
+                                div {
+                                    span { style: "color: var(--text-muted);", "Titre / Auteur détecté : " }
+                                    span { "{dup.incoming_title} — {dup.incoming_author}" }
+                                }
+                                div { style: "border-top: 1px solid var(--border-subtle); padding-top: 8px; margin-top: 2px;",
+                                    span { style: "color: #fbbf24; font-weight: 600;", "Déjà présent en bibliothèque ({match_label}) : " }
+                                    span { "{dup.existing_book.title} — {dup.existing_book.author}" }
+                                    if !existing_formats.is_empty() {
+                                        span { style: "color: var(--text-muted);", " [{existing_formats}]" }
+                                    }
+                                }
+                            }
+
+                            div { style: "display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;",
+                                if remaining > 1 {
+                                    button {
+                                        class: "btn btn-secondary",
+                                        style: "font-size: 12px; padding: 6px 12px;",
+                                        onclick: move |_| st.pending_duplicate_imports.set(Vec::new()),
+                                        "Tout ignorer"
+                                    }
+                                    button {
+                                        class: "btn btn-secondary",
+                                        style: "font-size: 12px; padding: 6px 12px;",
+                                        onclick: {
+                                            let bs = book_service.clone();
+                                            let on_ref = hd.on_refresh;
+                                            let mut pending = st.pending_duplicate_imports;
+                                            let mut toast = st.toast_msg;
+                                            move |_| {
+                                                let items = pending.read().clone();
+                                                pending.set(Vec::new());
+                                                let bs_task = bs.clone();
+                                                spawn(async move {
+                                                    let imported = tokio::task::spawn_blocking(move || {
+                                                        let mut count = 0usize;
+                                                        for item in items {
+                                                            if bs_task.import_book(&item.path).is_ok() {
+                                                                count += 1;
+                                                            }
+                                                        }
+                                                        count
+                                                    })
+                                                    .await
+                                                    .unwrap_or(0);
+                                                    on_ref.call(());
+                                                    toast.set(Some((
+                                                        format!("{imported} doublon(s) importé(s)."),
+                                                        true,
+                                                    )));
+                                                });
+                                            }
+                                        },
+                                        "Tout importer"
+                                    }
+                                }
+                                button {
+                                    class: "btn btn-secondary",
+                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    onclick: move |_| {
+                                        let mut cur = st.pending_duplicate_imports.read().clone();
+                                        if !cur.is_empty() {
+                                            cur.remove(0);
+                                        }
+                                        st.pending_duplicate_imports.set(cur);
+                                    },
+                                    "Ignorer"
+                                }
+                                button {
+                                    class: "btn btn-primary",
+                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    onclick: {
+                                        let bs = book_service.clone();
+                                        let on_ref = hd.on_refresh;
+                                        let path = dup.path.clone();
+                                        let mut pending = st.pending_duplicate_imports;
+                                        let mut toast = st.toast_msg;
+                                        move |_| {
+                                            let mut cur = pending.read().clone();
+                                            if !cur.is_empty() {
+                                                cur.remove(0);
+                                            }
+                                            pending.set(cur);
+                                            let bs_task = bs.clone();
+                                            let p = path.clone();
+                                            spawn(async move {
+                                                let res = tokio::task::spawn_blocking(move || {
+                                                    bs_task.import_book(&p)
+                                                })
+                                                .await;
+                                                match res {
+                                                    Ok(Ok(book)) => {
+                                                        on_ref.call(());
+                                                        toast.set(Some((
+                                                            format!("Importé : {}", book.title),
+                                                            true,
+                                                        )));
+                                                    }
+                                                    Ok(Err(e)) => {
+                                                        toast.set(Some((
+                                                            format!("Erreur import : {e}"),
+                                                            false,
+                                                        )));
+                                                    }
+                                                    Err(e) => {
+                                                        toast.set(Some((
+                                                            format!("Erreur tâche : {e}"),
+                                                            false,
+                                                        )));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    },
+                                    "Importer quand même"
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

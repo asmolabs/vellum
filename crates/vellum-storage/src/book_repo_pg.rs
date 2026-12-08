@@ -28,7 +28,7 @@ fn row_to_book_pg(row: &postgres::Row) -> Book {
 }
 
 fn upsert_book_pg(tx: &mut postgres::Transaction<'_>, book: &Book) -> VellumResult<()> {
-    let is_fin: i32 = if book.is_finished { 1 } else { 0 };
+    let is_fin: i32 = i32::from(book.is_finished);
     tx.execute(
         "INSERT INTO books (
             id, title, author, publisher, publish_date, isbn, series, series_index, description, cover_path,
@@ -386,10 +386,7 @@ pub(crate) fn update_language_batch(
     let mut updated = 0usize;
     for (id, lang) in updates {
         let n = tx
-            .execute(
-                "UPDATE books SET language = $1 WHERE id = $2",
-                &[lang, id],
-            )
+            .execute("UPDATE books SET language = $1 WHERE id = $2", &[lang, id])
             .map_err(|e| VellumError::Database(e.to_string()))?;
         updated += n as usize;
     }

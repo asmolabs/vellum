@@ -48,10 +48,11 @@ pub use app_services::{
 };
 pub use book_service::{
     detect_book_language, detect_language_from_text, detect_series_language,
-    effective_book_language, language_flag, language_flag_and_name, normalize_language_code,
-    parse_bracket_series, BookService, BracketSeriesCandidate, BracketSeriesScanReport,
-    BulkConvertReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo,
-    LanguageScanReport, RegexTargetField, TranslateBookRequest, UpdateMetadataRequest,
+    effective_book_language, format_bracket_title, language_flag, language_flag_and_name,
+    normalize_language_code, parse_bracket_series, BookService, BracketSeriesCandidate,
+    BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport, BulkConvertReport,
+    BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo, LanguageScanReport,
+    RegexTargetField, TranslateBookRequest, UpdateMetadataRequest,
 };
 pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};

@@ -11,7 +11,8 @@ mod metadata;
 pub mod thumbnails;
 
 pub use bracket_series::{
-    parse_bracket_series, BracketSeriesCandidate, BracketSeriesScanReport,
+    format_bracket_title, parse_bracket_series, BracketSeriesCandidate, BracketSeriesScanReport,
+    BracketTitleCandidate, BracketTitleScanReport,
 };
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
 pub use conversion::BulkConvertReport;
@@ -134,13 +135,12 @@ impl BookService {
         self.remote_client.as_ref()
     }
 
-    /// Résout le chemin local d'un format, et le télécharge depuis le serveur distant si configuré et absent localement.
-    pub fn ensure_format_file(
-        &self,
-        book_id: &str,
-        fmt: &vellum_domain::BookFormat,
-    ) -> PathBuf {
-        let rel = Path::new(&fmt.filepath);
+    /// Vérifie qu'un chemin relatif ne sort pas d'un répertoire racine (`..`, chemin absolu, préfixe disque).
+    pub fn resolve_within_root(root: &Path, rel_path: &str) -> Option<PathBuf> {
+        let rel = Path::new(rel_path.trim());
+        if rel.as_os_str().is_empty() {
+            return None;
+        }
         if rel.components().any(|c| {
             matches!(
                 c,
@@ -149,9 +149,18 @@ impl BookService {
                     | std::path::Component::Prefix(_)
             )
         }) {
-            return self.library_path.join(Self::sanitize_filename(&fmt.filename));
+            return None;
         }
-        let abs_path = self.library_path.join(rel);
+        Some(root.join(rel))
+    }
+
+    /// Résout le chemin local d'un format, et le télécharge depuis le serveur distant si configuré et absent localement.
+    pub fn ensure_format_file(&self, book_id: &str, fmt: &vellum_domain::BookFormat) -> PathBuf {
+        let Some(abs_path) = Self::resolve_within_root(&self.library_path, &fmt.filepath) else {
+            return self
+                .library_path
+                .join(Self::sanitize_filename(&fmt.filename));
+        };
         if !abs_path.exists() {
             if let Some(ref client) = self.remote_client {
                 let _ = client.download_book_format(book_id, &fmt.format, &abs_path);
@@ -326,6 +335,68 @@ impl BookService {
         Ok(None)
     }
 
+    /// Extrait les métadonnées d'un fichier avant import et vérifie s'il existe déjà en base (ISBN ou titre+auteur).
+    pub fn check_file_duplicate(
+        &self,
+        source_file: &Path,
+    ) -> VellumResult<Option<(String, String, DuplicateBookInfo)>> {
+        if !source_file.exists() {
+            return Ok(None);
+        }
+        let meta = self.metadata_service.extract_metadata(source_file);
+        let title = meta
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || {
+                    source_file
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Sans titre")
+                        .to_string()
+                },
+                String::from,
+            );
+        let author = meta
+            .author
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| "Auteur inconnu".to_string(), String::from);
+
+        if let Some(ref raw_isbn) = meta.isbn {
+            let clean_isbn: String = raw_isbn
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect();
+            if clean_isbn.len() >= 10 {
+                for b in self.book_repo.find_all()? {
+                    if let Some(ref b_isbn) = b.isbn {
+                        let b_clean: String =
+                            b_isbn.chars().filter(char::is_ascii_alphanumeric).collect();
+                        if b_clean == clean_isbn {
+                            return Ok(Some((
+                                title,
+                                author,
+                                DuplicateBookInfo {
+                                    existing_book: b,
+                                    matching_fields: vec!["isbn".to_string()],
+                                },
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(dup) = self.check_duplicate(&title, &author)? {
+            return Ok(Some((title, author, dup)));
+        }
+        Ok(None)
+    }
+
     /// Charge les règles automatiques d'import persistées dans SQLite.
     pub fn get_import_rules(&self) -> Vec<crate::import_rules::ImportRule> {
         self.param_repo
@@ -381,11 +452,12 @@ impl BookService {
                 vellum_domain::VellumError::NotFound("Aucun format lisible pour ce livre".into())
             })?;
 
-        let abs_path = if Path::new(&fmt.filepath).is_absolute() {
-            PathBuf::from(&fmt.filepath)
-        } else {
-            self.library_path.join(&fmt.filepath)
-        };
+        let abs_path =
+            Self::resolve_within_root(&self.library_path, &fmt.filepath).ok_or_else(|| {
+                vellum_domain::VellumError::InvalidArgument(
+                    "Chemin de fichier hors bibliothèque refusé".into(),
+                )
+            })?;
 
         let provider = crate::reader_provider::create_content_provider(&abs_path);
         let total = provider.total_pages();
@@ -432,5 +504,15 @@ mod tests {
             BookService::sanitize_filename("Dune\x00: Tome 1"),
             "Dune__ Tome 1"
         );
+    }
+
+    #[test]
+    fn test_resolve_within_root_rejects_traversal_and_absolute_paths() {
+        let root = std::path::Path::new("/tmp/vellum_lib");
+        assert!(BookService::resolve_within_root(root, "Herbert/Dune/dune.epub").is_some());
+        assert!(BookService::resolve_within_root(root, "").is_none());
+        assert!(BookService::resolve_within_root(root, "../etc/passwd").is_none());
+        assert!(BookService::resolve_within_root(root, "Herbert/../../etc/passwd").is_none());
+        assert!(BookService::resolve_within_root(root, "/etc/passwd").is_none());
     }
 }

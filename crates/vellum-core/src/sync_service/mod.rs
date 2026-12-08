@@ -152,7 +152,7 @@ impl SyncService {
         if let Ok(mut write_cfg) = self.config.write() {
             write_cfg.mode = CloudSyncMode::GoogleDriveApi;
             write_cfg.enabled = true;
-            write_cfg.google_account_email = email.clone();
+            write_cfg.google_account_email.clone_from(&email);
         }
         self.refresh_backend();
         Ok(email)
@@ -196,14 +196,13 @@ impl SyncService {
         let Ok(guard) = self.backend.read() else {
             return false;
         };
-        guard.as_ref().map(|b| b.is_available()).unwrap_or(false)
+        guard.as_ref().is_some_and(|b| b.is_available())
     }
 
     pub fn client_id(&self) -> String {
         self.config
             .read()
-            .map(|c| c.client_id.clone())
-            .unwrap_or_else(|_| "unknown-client".to_string())
+            .map_or_else(|_| "unknown-client".to_string(), |c| c.client_id.clone())
     }
 
     pub fn record_event(&self, action: SyncAction) -> VellumResult<()> {
@@ -366,7 +365,16 @@ impl SyncService {
 
                     if auto_download {
                         for fmt in &formats {
-                            let target_local = self.library_path.join(&fmt.filepath);
+                            let Some(target_local) = crate::BookService::resolve_within_root(
+                                &self.library_path,
+                                &fmt.filepath,
+                            ) else {
+                                warn!(
+                                    "Sync: Chemin de format distant dangereux ignoré: {}",
+                                    fmt.filepath
+                                );
+                                continue;
+                            };
                             if !target_local.exists()
                                 && backend
                                     .download_file(&fmt.filepath, &target_local)
@@ -378,14 +386,30 @@ impl SyncService {
                         }
 
                         if let Some(ref cover_rel) = book.cover_path {
-                            let target_cover = self.library_path.join(cover_rel);
-                            if !target_cover.exists() {
-                                let _ = backend.download_file(cover_rel, &target_cover);
+                            if let Some(target_cover) = crate::BookService::resolve_within_root(
+                                &self.library_path,
+                                cover_rel,
+                            ) {
+                                if !target_cover.exists() {
+                                    let _ = backend.download_file(cover_rel, &target_cover);
+                                }
+                            } else {
+                                warn!(
+                                    "Sync: Chemin de couverture distant dangereux ignoré: {cover_rel}"
+                                );
+                                book.cover_path = None;
                             }
                         }
                     }
 
-                    book.formats = formats;
+                    let safe_formats = formats
+                        .into_iter()
+                        .filter(|f| {
+                            crate::BookService::resolve_within_root(&self.library_path, &f.filepath)
+                                .is_some()
+                        })
+                        .collect();
+                    book.formats = safe_formats;
                     book.tags = tags;
                     let _ = self.book_repo.save(&book);
                     info!(

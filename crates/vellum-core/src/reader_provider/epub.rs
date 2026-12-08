@@ -20,35 +20,66 @@ pub struct EpubContentProvider {
     chapters: Vec<(String, String)>,
 }
 
+const MAX_EPUB_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_EPUB_TOTAL_IMAGES_BYTES: usize = 96 * 1024 * 1024;
+const MAX_EPUB_CHAPTER_BYTES: u64 = 8 * 1024 * 1024;
+
 impl EpubContentProvider {
     pub fn new(path: &Path) -> Self {
         let mut raw_chapters: Vec<(String, String)> = Vec::new();
 
         if let Ok(file) = File::open(path) {
             if let Ok(mut archive) = ZipArchive::new(file) {
-                // 1. Extract and index all images in the EPUB as Base64 data URIs
+                // 1. Extract and index all images in the EPUB as Base64 data URIs (bounded against Zip Bombs)
                 let mut image_map: HashMap<String, String> = HashMap::new();
-                for i in 0..archive.len() {
-                    if let Ok(mut f) = archive.by_index(i) {
+                let mut total_image_bytes: usize = 0;
+                for i in 0..archive.len().min(4096) {
+                    if let Ok(f) = archive.by_index(i) {
                         let name = f.name().map(|n| n.to_string()).unwrap_or_default();
                         let lower = name.to_lowercase();
-                        let mime = if lower.ends_with(".png") {
+                        let mime = if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                        {
                             Some("image/png")
-                        } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+                        } else if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+                            || std::path::Path::new(&lower)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("jpeg"))
+                        {
                             Some("image/jpeg")
-                        } else if lower.ends_with(".webp") {
+                        } else if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
+                        {
                             Some("image/webp")
-                        } else if lower.ends_with(".gif") {
+                        } else if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+                        {
                             Some("image/gif")
-                        } else if lower.ends_with(".svg") {
+                        } else if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+                        {
                             Some("image/svg+xml")
                         } else {
                             None
                         };
 
                         if let Some(mime_type) = mime {
+                            if total_image_bytes >= MAX_EPUB_TOTAL_IMAGES_BYTES {
+                                continue;
+                            }
                             let mut bytes = Vec::new();
-                            if f.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                            let mut limited = std::io::Read::take(f, MAX_EPUB_IMAGE_BYTES + 1);
+                            if std::io::Read::read_to_end(&mut limited, &mut bytes).is_ok()
+                                && !bytes.is_empty()
+                                && (bytes.len() as u64) <= MAX_EPUB_IMAGE_BYTES
+                            {
+                                total_image_bytes = total_image_bytes.saturating_add(bytes.len());
                                 let data_uri =
                                     format!("data:{};base64,{}", mime_type, BASE64.encode(&bytes));
                                 image_map.insert(name.clone(), data_uri.clone());
@@ -108,15 +139,9 @@ impl EpubContentProvider {
                     if let Ok(mut opf_file) = archive.by_name(opf_file_name) {
                         let mut opf_xml = String::new();
                         if opf_file.read_to_string(&mut opf_xml).is_ok() {
-                            let opf_dir = Path::new(opf_file_name)
-                                .parent()
-                                .and_then(|p| p.to_str())
-                                .unwrap_or("");
-
-                            let mut manifest: HashMap<String, String> = HashMap::new();
                             static RE_ITEM: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"<item\s+[^>]*>"#).expect("valid item regex")
+                                    Regex::new(r"<item\s+[^>]*>").expect("valid item regex")
                                 });
                             static RE_ID: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
@@ -129,7 +154,7 @@ impl EpubContentProvider {
                                 });
                             static RE_SPINE: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"(?s)<spine[^>]*>(.*?)</spine>"#)
+                                    Regex::new(r"(?s)<spine[^>]*>(.*?)</spine>")
                                         .expect("valid spine regex")
                                 });
                             static RE_ITEMREF: std::sync::LazyLock<Regex> =
@@ -137,6 +162,13 @@ impl EpubContentProvider {
                                     Regex::new(r#"<itemref\s+[^>]*idref=["']([^"']+)["']"#)
                                         .expect("valid itemref regex")
                                 });
+
+                            let opf_dir = Path::new(opf_file_name)
+                                .parent()
+                                .and_then(|p| p.to_str())
+                                .unwrap_or("");
+
+                            let mut manifest: HashMap<String, String> = HashMap::new();
 
                             for mat in RE_ITEM.find_iter(&opf_xml) {
                                 let item_tag = mat.as_str();
@@ -156,9 +188,15 @@ impl EpubContentProvider {
                                     let idref = &caps[1];
                                     if let Some(target_file) = manifest.get(idref) {
                                         let lower = target_file.to_lowercase();
-                                        if lower.ends_with(".xhtml")
-                                            || lower.ends_with(".html")
-                                            || lower.ends_with(".htm")
+                                        if std::path::Path::new(&lower)
+                                            .extension()
+                                            .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+                                            || std::path::Path::new(&lower)
+                                                .extension()
+                                                .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+                                            || std::path::Path::new(&lower)
+                                                .extension()
+                                                .is_some_and(|ext| ext.eq_ignore_ascii_case("htm"))
                                         {
                                             ordered_chapter_names.push(target_file.clone());
                                         }
@@ -176,9 +214,15 @@ impl EpubContentProvider {
                         if let Ok(file) = archive.by_index(i) {
                             let name = file.name().map(|n| n.to_string()).unwrap_or_default();
                             let lower = name.to_lowercase();
-                            if (lower.ends_with(".xhtml")
-                                || lower.ends_with(".html")
-                                || lower.ends_with(".htm"))
+                            if (std::path::Path::new(&lower)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+                                || std::path::Path::new(&lower)
+                                    .extension()
+                                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+                                || std::path::Path::new(&lower)
+                                    .extension()
+                                    .is_some_and(|ext| ext.eq_ignore_ascii_case("htm")))
                                 && !lower.contains("toc")
                                 && !lower.contains("cover")
                             {
@@ -190,11 +234,13 @@ impl EpubContentProvider {
                     ordered_chapter_names = names;
                 }
 
-                // 4. Load raw chapters
-                for name in ordered_chapter_names {
-                    if let Ok(mut ch_file) = archive.by_name(&name) {
+                // 4. Load raw chapters (bounded per chapter against Zip Bombs)
+                for name in ordered_chapter_names.into_iter().take(2048) {
+                    if let Ok(ch_file) = archive.by_name(&name) {
                         let mut raw_content = String::new();
-                        if ch_file.read_to_string(&mut raw_content).is_ok()
+                        let mut limited = std::io::Read::take(ch_file, MAX_EPUB_CHAPTER_BYTES + 1);
+                        if std::io::Read::read_to_string(&mut limited, &mut raw_content).is_ok()
+                            && (raw_content.len() as u64) <= MAX_EPUB_CHAPTER_BYTES
                             && !raw_content.trim().is_empty()
                         {
                             let processed_html =

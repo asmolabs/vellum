@@ -53,6 +53,7 @@ pub fn DetailDrawer(
     >,
     #[props(default)] on_attach_format: Option<EventHandler<String>>,
     #[props(default)] on_rate_book: Option<EventHandler<(String, Option<i32>)>>,
+    #[props(default)] on_go_to_series: Option<EventHandler<String>>,
 ) -> Element {
     let mut is_editing = use_signal(|| false);
     let mut show_more_actions = use_signal(|| false);
@@ -220,11 +221,28 @@ pub fn DetailDrawer(
                             h3 { class: "drawer-title", "{title}" }
                             if let Some(ref s) = book.series {
                                 div {
-                                    style: "font-size: 13px; font-weight: 600; color: #a78bfa; margin-top: 2px;",
-                                    if let Some(idx) = book.series_index {
-                                        {translate_fmt(locale, "drawer.series_volume", &[("series", s), ("index", &idx.to_string())])}
-                                    } else {
-                                        "📚 {s}"
+                                    style: "display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;",
+                                    span {
+                                        style: "font-size: 13px; font-weight: 600; color: #a78bfa;",
+                                        if let Some(idx) = book.series_index {
+                                            {translate_fmt(locale, "drawer.series_volume", &[("series", s), ("index", &idx.to_string())])}
+                                        } else {
+                                            "📚 {s}"
+                                        }
+                                    }
+                                    if let Some(go_cb) = on_go_to_series {
+                                        {
+                                            let series_target = s.clone();
+                                            rsx! {
+                                                button {
+                                                    class: "btn btn-secondary",
+                                                    style: "font-size: 11px; padding: 2px 8px; border-color: rgba(167, 139, 250, 0.45); color: #c4b5fd;",
+                                                    title: "Afficher tous les livres de cette série",
+                                                    onclick: move |_| go_cb.call(series_target.clone()),
+                                                    "Voir la série →"
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

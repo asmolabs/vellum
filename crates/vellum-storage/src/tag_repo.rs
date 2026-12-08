@@ -35,11 +35,8 @@ impl TagRepository {
             }
             DbBackend::Mysql(_) => {
                 let mut conn = self.db.mysql_conn()?;
-                conn.exec_drop(
-                    "INSERT IGNORE INTO tags (name) VALUES (?)",
-                    (&tag.name,),
-                )
-                .map_err(|e| VellumError::Database(e.to_string()))?;
+                conn.exec_drop("INSERT IGNORE INTO tags (name) VALUES (?)", (&tag.name,))
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
             }
         }
         Ok(tag.clone())

@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -13,20 +14,31 @@ pub struct CbzContentProvider {
     images_b64: Vec<(String, String)>, // (mime, b64)
 }
 
+const MAX_CBZ_PAGE_BYTES: u64 = 24 * 1024 * 1024;
+const MAX_CBZ_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+
 impl CbzContentProvider {
     pub fn new(path: &Path) -> Self {
         let mut images = Vec::new();
         if let Ok(file) = File::open(path) {
             if let Ok(mut archive) = ZipArchive::new(file) {
                 let mut img_names: Vec<String> = Vec::new();
-                for i in 0..archive.len() {
+                for i in 0..archive.len().min(4096) {
                     if let Ok(f) = archive.by_index(i) {
                         let name = f.name().map(|n| n.to_string()).unwrap_or_default();
                         let lower = name.to_lowercase();
-                        if lower.ends_with(".jpg")
-                            || lower.ends_with(".jpeg")
-                            || lower.ends_with(".png")
-                            || lower.ends_with(".webp")
+                        if std::path::Path::new(&lower)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+                            || std::path::Path::new(&lower)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("jpeg"))
+                            || std::path::Path::new(&lower)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                            || std::path::Path::new(&lower)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
                         {
                             img_names.push(name);
                         }
@@ -34,10 +46,19 @@ impl CbzContentProvider {
                 }
                 img_names.sort_by_key(|a| natural_sort_key(a));
 
+                let mut total_bytes: usize = 0;
                 for name in img_names {
-                    if let Ok(mut img_file) = archive.by_name(&name) {
+                    if total_bytes >= MAX_CBZ_TOTAL_BYTES {
+                        break;
+                    }
+                    if let Ok(img_file) = archive.by_name(&name) {
                         let mut bytes = Vec::new();
-                        if img_file.read_to_end(&mut bytes).is_ok() && !bytes.is_empty() {
+                        let mut limited = img_file.take(MAX_CBZ_PAGE_BYTES + 1);
+                        if limited.read_to_end(&mut bytes).is_ok()
+                            && !bytes.is_empty()
+                            && (bytes.len() as u64) <= MAX_CBZ_PAGE_BYTES
+                        {
+                            total_bytes = total_bytes.saturating_add(bytes.len());
                             let mime = if name.to_lowercase().ends_with(".png") {
                                 "image/png"
                             } else if name.to_lowercase().ends_with(".webp") {
@@ -143,10 +164,15 @@ impl BookContentProvider for CbzContentProvider {
     fn get_webtoon_html(&self) -> String {
         let mut html = String::from(r#"<div class="webtoon-strip-container">"#);
         for (i, (mime, b64)) in self.images_b64.iter().enumerate() {
-            html.push_str(&format!(
+            let _ = write!(
+                html,
                 r#"<div class="webtoon-page-item" id="webtoon-page-{}"><img src="data:{};base64,{}" alt="Page {}" loading="lazy"/><div class="webtoon-page-badge">Page {}</div></div>"#,
-                i + 1, mime, b64, i + 1, i + 1
-            ));
+                i + 1,
+                mime,
+                b64,
+                i + 1,
+                i + 1
+            );
         }
         html.push_str("</div>");
         html

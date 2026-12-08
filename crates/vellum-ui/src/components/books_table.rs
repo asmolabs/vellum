@@ -15,6 +15,8 @@ pub fn BooksTable(
     on_select: EventHandler<Book>,
     on_read: EventHandler<Book>,
     #[props(default)] on_download: Option<EventHandler<Book>>,
+    #[props(default)] has_connected_device: bool,
+    #[props(default)] on_device_book_ids: HashSet<String>,
 ) -> Element {
     let total_books = books.len();
     let mut visible_table_count = use_signal(|| 150_usize);
@@ -27,7 +29,7 @@ pub fn BooksTable(
 
     use_effect(move || {
         let mut eval = document::eval(
-            r#"
+            r"
             const el = document.getElementById('vellum-books-table-wrap');
             if (!el) return;
             let loading = false;
@@ -42,7 +44,7 @@ pub fn BooksTable(
             };
             el.addEventListener('scroll', check, { passive: true });
             check();
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(msg) = eval.recv::<String>().await {
@@ -246,6 +248,7 @@ pub fn BooksTable(
                             if *show_formats.read() { th { {translate(locale, "table.col_formats")} } }
                             if *show_tags.read() { th { {translate(locale, "table.col_tags")} } }
                             if *show_progress.read() { th { style: "width: 90px;", {translate(locale, "table.col_progress")} } }
+                            if has_connected_device { th { style: "width: 95px; text-align: center;", "Liseuse" } }
                             th { style: "width: 92px; text-align: right;", {translate(locale, "table.col_actions")} }
                         }
                     }
@@ -333,6 +336,19 @@ pub fn BooksTable(
                                                         div { style: "width: {b.progress_percent}%; height: 100%; background: var(--accent-primary);" }
                                                     }
                                                     span { style: "font-size: 11px; color: var(--text-muted);", "{b.progress_percent}%" }
+                                                }
+                                            }
+                                        }
+                                        if has_connected_device {
+                                            td { style: "text-align: center;",
+                                                if on_device_book_ids.contains(&b.id) {
+                                                    span {
+                                                        class: "format-pill",
+                                                        style: "background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);",
+                                                        "📱 Oui"
+                                                    }
+                                                } else {
+                                                    span { style: "color: var(--text-muted); font-size: 12px;", "—" }
                                                 }
                                             }
                                         }

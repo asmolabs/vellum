@@ -253,15 +253,23 @@ where
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+use sha2::{Digest, Sha256};
+
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
+    let hash_a = Sha256::digest(a);
+    let hash_b = Sha256::digest(b);
     let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
+    for (&x, &y) in hash_a.iter().zip(hash_b.iter()) {
         diff |= x ^ y;
     }
-    diff == 0
+    diff == 0 && a.len() == b.len()
+}
+
+fn redact_uri_for_log(uri: &axum::http::Uri) -> String {
+    match uri.query() {
+        Some(_) => format!("{}?[REDACTED]", uri.path()),
+        None => uri.path().to_string(),
+    }
 }
 
 async fn auth_and_security_headers(
@@ -278,15 +286,21 @@ async fn auth_and_security_headers(
             .and_then(|s| s.strip_prefix("Bearer "))
             .is_some_and(|t| constant_time_eq(t.as_bytes(), token_bytes));
 
-        let query_ok = req.uri().query().is_some_and(|q| {
-            q.split('&').any(|pair| {
-                pair.strip_prefix("token=")
-                    .is_some_and(|t| constant_time_eq(t.as_bytes(), token_bytes))
-            })
-        });
+        let is_safe_method = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+        let query_ok = is_safe_method
+            && req.uri().query().is_some_and(|q| {
+                q.split('&').any(|pair| {
+                    pair.strip_prefix("token=")
+                        .is_some_and(|t| constant_time_eq(t.as_bytes(), token_bytes))
+                })
+            });
 
         if !header_ok && !query_ok {
-            tracing::warn!(uri = %req.uri(), "Unauthorized HTTP request");
+            tracing::warn!(
+                method = %req.method(),
+                uri = %redact_uri_for_log(req.uri()),
+                "Unauthorized HTTP request"
+            );
             return (
                 StatusCode::UNAUTHORIZED,
                 [(
@@ -310,9 +324,21 @@ async fn auth_and_security_headers(
         HeaderValue::from_static("SAMEORIGIN"),
     );
     headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
         axum::http::header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
+            "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
         ),
     );
     resp

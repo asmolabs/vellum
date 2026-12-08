@@ -1,4 +1,5 @@
 use chrono::Utc;
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
@@ -201,10 +202,10 @@ pub fn build_news_epub(
             escape_xml(&art.title),
             escape_xml(&art.feed_name),
             escape_xml(byline_author),
-            if !byline_date.is_empty() {
-                format!(" • <span>{}</span>", escape_xml(byline_date))
-            } else {
+            if byline_date.is_empty() {
                 String::new()
+            } else {
+                format!(" • <span>{}</span>", escape_xml(byline_date))
             },
             escape_xml(&art.title),
             body_content
@@ -235,7 +236,8 @@ pub fn build_news_epub(
     );
 
     for (i, art) in articles.iter().enumerate() {
-        ncx.push_str(&format!(
+        let _ = write!(
+            ncx,
             r#"    <navPoint id="np-{}" playOrder="{}">
       <navLabel><text>[{}] {}</text></navLabel>
       <content src="art_{}.xhtml"/>
@@ -246,7 +248,7 @@ pub fn build_news_epub(
             escape_xml(&art.feed_name),
             escape_xml(&art.title),
             i
-        ));
+        );
     }
     ncx.push_str("  </navMap>\n</ncx>");
 
@@ -268,13 +270,13 @@ pub fn build_news_epub(
     .to_string();
 
     for (i, art) in articles.iter().enumerate() {
-        nav.push_str(&format!(
-            r#"      <li><a href="art_{}.xhtml">[{}] {}</a></li>
-"#,
+        let _ = writeln!(
+            nav,
+            r#"      <li><a href="art_{}.xhtml">[{}] {}</a></li>"#,
             i,
             escape_xml(&art.feed_name),
             escape_xml(&art.title)
-        ));
+        );
     }
     nav.push_str("    </ol>\n  </nav>\n</body>\n</html>");
 
@@ -305,10 +307,10 @@ pub fn build_news_epub(
     );
 
     for i in 0..articles.len() {
-        opf.push_str(&format!(
-            r#"    <item id="art_{i}" href="art_{i}.xhtml" media-type="application/xhtml+xml"/>
-"#
-        ));
+        let _ = writeln!(
+            opf,
+            r#"    <item id="art_{i}" href="art_{i}.xhtml" media-type="application/xhtml+xml"/>"#
+        );
     }
 
     opf.push_str(
@@ -319,10 +321,7 @@ pub fn build_news_epub(
     );
 
     for i in 0..articles.len() {
-        opf.push_str(&format!(
-            r#"    <itemref idref="art_{i}"/>
-"#
-        ));
+        let _ = writeln!(opf, r#"    <itemref idref="art_{i}"/>"#);
     }
 
     opf.push_str("  </spine>\n</package>");

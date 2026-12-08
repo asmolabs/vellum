@@ -35,14 +35,7 @@ impl BookService {
             ));
         }
 
-        let book_dir_abs = if !book.formats.is_empty() {
-            let first = &book.formats[0];
-            let first_file = self.library_path.join(&first.filepath);
-            first_file
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| self.library_path.clone())
-        } else {
+        let book_dir_abs = if book.formats.is_empty() {
             let clean_author = Self::sanitize_filename(&book.author);
             let clean_title = Self::sanitize_filename(&book.title);
             let dir = self
@@ -51,6 +44,12 @@ impl BookService {
                 .join(format!("{clean_title} ({})", book.id));
             fs::create_dir_all(&dir)?;
             dir
+        } else {
+            let first = &book.formats[0];
+            let first_file = self.library_path.join(&first.filepath);
+            first_file
+                .parent()
+                .map_or_else(|| self.library_path.clone(), std::path::Path::to_path_buf)
         };
 
         let target_filename = format!("{}.{ext}", Self::sanitize_filename(&book.title));
@@ -63,7 +62,7 @@ impl BookService {
             .to_string_lossy()
             .to_string();
 
-        let file_size = fs::metadata(&dest_file_abs).map(|m| m.len()).unwrap_or(0);
+        let file_size = fs::metadata(&dest_file_abs).map_or(0, |m| m.len());
 
         book.formats
             .retain(|f| !f.format.eq_ignore_ascii_case(&ext));
@@ -104,9 +103,12 @@ impl BookService {
         {
             let removed = book.formats.remove(pos);
             if delete_file {
-                let file_path = self.library_path.join(&removed.filepath);
-                if file_path.exists() {
-                    let _ = fs::remove_file(file_path);
+                if let Some(file_path) =
+                    Self::resolve_within_root(&self.library_path, &removed.filepath)
+                {
+                    if file_path.exists() {
+                        let _ = fs::remove_file(file_path);
+                    }
                 }
             }
         }
@@ -239,13 +241,16 @@ impl BookService {
     }
 
     pub fn get_file_for_format(&self, format: &BookFormat) -> PathBuf {
-        self.library_path.join(&format.filepath)
+        Self::resolve_within_root(&self.library_path, &format.filepath).unwrap_or_else(|| {
+            self.library_path
+                .join(Self::sanitize_filename(&format.filename))
+        })
     }
 
     pub fn get_cover_file(&self, book: &Book) -> Option<PathBuf> {
         book.cover_path
-            .as_ref()
-            .map(|rel| self.library_path.join(rel))
+            .as_deref()
+            .and_then(|rel| Self::resolve_within_root(&self.library_path, rel))
             .filter(|p| p.exists())
     }
 }

@@ -123,20 +123,23 @@ impl BookFormatPlugin for EpubFormatPlugin {
             let resolved_cover_path = Path::new(&opf_path)
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
-                .map(|p| p.join(&cover_href))
-                .unwrap_or_else(|| PathBuf::from(&cover_href))
+                .map_or_else(|| PathBuf::from(&cover_href), |p| p.join(&cover_href))
                 .to_string_lossy()
                 .replace('\\', "/");
 
-            if let Ok(mut entry) = zip.by_name(&resolved_cover_path) {
+            if let Ok(entry) = zip.by_name(&resolved_cover_path) {
+                const MAX_COVER_BYTES: u64 = 16 * 1024 * 1024;
+                let entry_name = entry.name().map(|n| n.to_string()).unwrap_or_default();
                 let mut buf = Vec::new();
-                if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
-                    let name_str = entry.name().map(|n| n.to_string()).unwrap_or_default();
-                    let ext = Path::new(&name_str)
+                let mut limited = std::io::Read::take(entry, MAX_COVER_BYTES + 1);
+                if std::io::Read::read_to_end(&mut limited, &mut buf).is_ok()
+                    && !buf.is_empty()
+                    && (buf.len() as u64) <= MAX_COVER_BYTES
+                {
+                    let ext = Path::new(&entry_name)
                         .extension()
                         .and_then(|e| e.to_str())
-                        .map(|e| format!(".{}", e.to_lowercase()))
-                        .unwrap_or_else(|| ".jpg".to_string());
+                        .map_or_else(|| ".jpg".to_string(), |e| format!(".{}", e.to_lowercase()));
                     cover_data = Some(buf);
                     cover_ext = Some(ext);
                 }
@@ -165,7 +168,7 @@ fn find_isbn(doc: &Document) -> Option<String> {
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("identifier"))
     {
-        let text = node.text().map(str::trim).unwrap_or("");
+        let text = node.text().map_or("", str::trim);
         let scheme = node
             .attribute("scheme")
             .or_else(|| node.attribute("opf:scheme"))
@@ -224,8 +227,7 @@ fn find_cover_href(doc: &Document) -> Option<String> {
         .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("meta"))
         .find(|m| {
             m.attribute("name")
-                .map(|v| v.eq_ignore_ascii_case("cover"))
-                .unwrap_or(false)
+                .is_some_and(|v| v.eq_ignore_ascii_case("cover"))
         })
         .and_then(|m| m.attribute("content"));
 

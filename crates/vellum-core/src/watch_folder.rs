@@ -88,10 +88,9 @@ impl WatchFolderService {
     fn is_supported_ebook(path: &Path) -> bool {
         path.extension()
             .and_then(|e| e.to_str())
-            .map(|ext| {
+            .is_some_and(|ext| {
                 let lower = ext.to_ascii_lowercase();
                 SUPPORTED_EXTENSIONS.contains(&lower.as_str())
             })
-            .unwrap_or(false)
     }
 }

@@ -30,7 +30,9 @@ impl RemoteServerClient {
             .map_err(|e| VellumError::System(e.to_string()))?;
         Ok(Self {
             base_url: base,
-            token: token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
+            token: token
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty()),
             http,
         })
     }
@@ -167,7 +169,8 @@ impl RemoteServerClient {
 
     pub fn upload_book_file(&self, file_path: &Path, filename: &str) -> VellumResult<BookDto> {
         let bytes = fs::read(file_path)?;
-        let encoded_name: String = url::form_urlencoded::byte_serialize(filename.as_bytes()).collect();
+        let encoded_name: String =
+            url::form_urlencoded::byte_serialize(filename.as_bytes()).collect();
         let url = format!("{}/api/books/upload?filename={encoded_name}", self.base_url);
         let resp = self
             .apply_auth(self.http.post(&url).body(bytes))
@@ -189,7 +192,10 @@ impl RemoteServerClient {
         let mut existing_keys: std::collections::HashSet<(String, String)> =
             std::collections::HashSet::with_capacity(remote_books.len());
         for rb in remote_books {
-            existing_keys.insert((rb.title.trim().to_lowercase(), rb.author.trim().to_lowercase()));
+            existing_keys.insert((
+                rb.title.trim().to_lowercase(),
+                rb.author.trim().to_lowercase(),
+            ));
         }
 
         let local_books = book_service.get_books(None, None)?;
@@ -198,7 +204,10 @@ impl RemoteServerClient {
         let mut skipped = 0usize;
 
         for b in local_books {
-            let key = (b.title.trim().to_lowercase(), b.author.trim().to_lowercase());
+            let key = (
+                b.title.trim().to_lowercase(),
+                b.author.trim().to_lowercase(),
+            );
             if existing_keys.contains(&key) {
                 skipped += 1;
                 continue;
@@ -242,7 +251,7 @@ impl RemoteServerClient {
         for dto in dtos {
             let safe_id = BookService::sanitize_filename(&dto.id);
             let mut b = Book::new(&dto.title, &dto.author);
-            b.id = dto.id.clone();
+            b.id.clone_from(&dto.id);
             b.series = dto.series;
             b.series_index = dto.series_index;
             b.publisher = dto.publisher;
@@ -269,12 +278,7 @@ impl RemoteServerClient {
                     .join(&safe_fn)
                     .to_string_lossy()
                     .to_string();
-                b.add_format(BookFormat::new(
-                    fmt.format,
-                    safe_fn,
-                    rel_path,
-                    fmt.filesize,
-                ));
+                b.add_format(BookFormat::new(fmt.format, safe_fn, rel_path, fmt.filesize));
             }
 
             if dto.has_cover {

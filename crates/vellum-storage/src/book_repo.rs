@@ -12,7 +12,7 @@ fn to_fts_match_expr(query: &str) -> Option<String> {
                 .chars()
                 .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
                 .collect();
-            if clean.chars().any(|c| c.is_alphanumeric()) {
+            if clean.chars().any(char::is_alphanumeric) {
                 Some(format!("\"{clean}\"*"))
             } else {
                 None
@@ -94,7 +94,7 @@ impl BookRepository {
                 book.total_chapters,
                 book.progress_percent,
                 book.last_read_at,
-                if book.is_finished { 1 } else { 0 },
+                i32::from(book.is_finished),
                 book.rating,
                 book.language,
             ],
@@ -117,7 +117,7 @@ impl BookRepository {
                     fmt.format,
                     fmt.filename,
                     fmt.filepath,
-                    fmt.filesize as i64
+                    i64::try_from(fmt.filesize).unwrap_or(i64::MAX)
                 ],
             )
             .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -192,61 +192,77 @@ impl BookRepository {
                     language = excluded.language",
             ).map_err(|e| VellumError::Database(e.to_string()))?;
 
-            let mut del_fmt = tx.prepare_cached("DELETE FROM book_formats WHERE book_id = ?1")
+            let mut del_fmt = tx
+                .prepare_cached("DELETE FROM book_formats WHERE book_id = ?1")
                 .map_err(|e| VellumError::Database(e.to_string()))?;
-            let mut ins_fmt = tx.prepare_cached(
-                "INSERT INTO book_formats (id, book_id, format, filename, filepath, filesize)
+            let mut ins_fmt = tx
+                .prepare_cached(
+                    "INSERT INTO book_formats (id, book_id, format, filename, filepath, filesize)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            ).map_err(|e| VellumError::Database(e.to_string()))?;
+                )
+                .map_err(|e| VellumError::Database(e.to_string()))?;
 
-            let mut del_tags = tx.prepare_cached("DELETE FROM book_tags WHERE book_id = ?1")
+            let mut del_tags = tx
+                .prepare_cached("DELETE FROM book_tags WHERE book_id = ?1")
                 .map_err(|e| VellumError::Database(e.to_string()))?;
-            let mut ins_tag = tx.prepare_cached("INSERT OR IGNORE INTO tags (name) VALUES (?1)")
+            let mut ins_tag = tx
+                .prepare_cached("INSERT OR IGNORE INTO tags (name) VALUES (?1)")
                 .map_err(|e| VellumError::Database(e.to_string()))?;
-            let mut ins_btag = tx.prepare_cached("INSERT OR IGNORE INTO book_tags (book_id, tag_name) VALUES (?1, ?2)")
+            let mut ins_btag = tx
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO book_tags (book_id, tag_name) VALUES (?1, ?2)",
+                )
                 .map_err(|e| VellumError::Database(e.to_string()))?;
 
             for book in books {
-                book_stmt.execute(params![
-                    book.id,
-                    book.title,
-                    book.author,
-                    book.publisher,
-                    book.publish_date,
-                    book.isbn,
-                    book.series,
-                    book.series_index,
-                    book.description,
-                    book.cover_path,
-                    book.added_at,
-                    book.current_chapter_index,
-                    book.total_chapters,
-                    book.progress_percent,
-                    book.last_read_at,
-                    if book.is_finished { 1 } else { 0 },
-                    book.rating,
-                    book.language,
-                ]).map_err(|e| VellumError::Database(e.to_string()))?;
+                book_stmt
+                    .execute(params![
+                        book.id,
+                        book.title,
+                        book.author,
+                        book.publisher,
+                        book.publish_date,
+                        book.isbn,
+                        book.series,
+                        book.series_index,
+                        book.description,
+                        book.cover_path,
+                        book.added_at,
+                        book.current_chapter_index,
+                        book.total_chapters,
+                        book.progress_percent,
+                        book.last_read_at,
+                        i32::from(book.is_finished),
+                        book.rating,
+                        book.language,
+                    ])
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
 
-                del_fmt.execute(params![book.id])
+                del_fmt
+                    .execute(params![book.id])
                     .map_err(|e| VellumError::Database(e.to_string()))?;
                 for fmt in &book.formats {
-                    ins_fmt.execute(params![
-                        fmt.id,
-                        book.id,
-                        fmt.format,
-                        fmt.filename,
-                        fmt.filepath,
-                        fmt.filesize as i64
-                    ]).map_err(|e| VellumError::Database(e.to_string()))?;
+                    ins_fmt
+                        .execute(params![
+                            fmt.id,
+                            book.id,
+                            fmt.format,
+                            fmt.filename,
+                            fmt.filepath,
+                            i64::try_from(fmt.filesize).unwrap_or(i64::MAX)
+                        ])
+                        .map_err(|e| VellumError::Database(e.to_string()))?;
                 }
 
-                del_tags.execute(params![book.id])
+                del_tags
+                    .execute(params![book.id])
                     .map_err(|e| VellumError::Database(e.to_string()))?;
                 for tag in &book.tags {
-                    ins_tag.execute(params![tag.name])
+                    ins_tag
+                        .execute(params![tag.name])
                         .map_err(|e| VellumError::Database(e.to_string()))?;
-                    ins_btag.execute(params![book.id, tag.name])
+                    ins_btag
+                        .execute(params![book.id, tag.name])
                         .map_err(|e| VellumError::Database(e.to_string()))?;
                 }
             }
@@ -306,7 +322,8 @@ impl BookRepository {
             let mut stmt = conn
                 .prepare("SELECT id FROM books ORDER BY added_at DESC")
                 .map_err(|e| VellumError::Database(e.to_string()))?;
-            let rows = stmt.query_map([], |row| row.get(0))
+            let rows = stmt
+                .query_map([], |row| row.get(0))
                 .map_err(|e| VellumError::Database(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
@@ -324,7 +341,8 @@ impl BookRepository {
                      ORDER BY b.added_at DESC",
                 )
                 .map_err(|e| VellumError::Database(e.to_string()))?;
-            let rows = stmt.query_map(params![search_pattern, tag_filter], |row| row.get(0))
+            let rows = stmt
+                .query_map(params![search_pattern, tag_filter], |row| row.get(0))
                 .map_err(|e| VellumError::Database(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
@@ -470,7 +488,10 @@ impl BookRepository {
     }
 
     /// Met à jour en masse la série et le numéro de tome de livres existants, sans toucher aux titres.
-    pub fn update_series_batch(&self, updates: &[(String, String, Option<f64>)]) -> VellumResult<usize> {
+    pub fn update_series_batch(
+        &self,
+        updates: &[(String, String, Option<f64>)],
+    ) -> VellumResult<usize> {
         if updates.is_empty() {
             return Ok(0);
         }
@@ -501,12 +522,16 @@ impl BookRepository {
             }
             updated
         };
-        tx.commit().map_err(|e| VellumError::Database(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| VellumError::Database(e.to_string()))?;
         Ok(count)
     }
 
     /// Met à jour en masse la langue de livres existants.
-    pub fn update_language_batch(&self, updates: &[(String, Option<String>)]) -> VellumResult<usize> {
+    pub fn update_language_batch(
+        &self,
+        updates: &[(String, Option<String>)],
+    ) -> VellumResult<usize> {
         if updates.is_empty() {
             return Ok(0);
         }
@@ -537,7 +562,8 @@ impl BookRepository {
             }
             updated
         };
-        tx.commit().map_err(|e| VellumError::Database(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| VellumError::Database(e.to_string()))?;
         Ok(count)
     }
 
@@ -588,7 +614,9 @@ impl BookRepository {
                         last_read_at, is_finished, rating, language
                  FROM books WHERE id IN ({placeholders})"
             );
-            let mut stmt = conn.prepare(&query).map_err(|e| VellumError::Database(e.to_string()))?;
+            let mut stmt = conn
+                .prepare(&query)
+                .map_err(|e| VellumError::Database(e.to_string()))?;
             let rows = stmt
                 .query_map(rusqlite::params_from_iter(chunk), Self::row_to_book)
                 .map_err(|e| VellumError::Database(e.to_string()))?;
@@ -605,21 +633,25 @@ impl BookRepository {
                 "SELECT id, book_id, format, filename, filepath, filesize
                  FROM book_formats WHERE book_id IN ({placeholders})"
             );
-            let mut fmt_stmt = conn.prepare(&fmt_query).map_err(|e| VellumError::Database(e.to_string()))?;
-            let fmt_rows = fmt_stmt.query_map(rusqlite::params_from_iter(chunk), |row| {
-                let sz: i64 = row.get(5)?;
-                Ok((
-                    row.get::<_, String>(1)?,
-                    BookFormat {
-                        id: row.get(0)?,
-                        book_id: Some(row.get(1)?),
-                        format: row.get(2)?,
-                        filename: row.get(3)?,
-                        filepath: row.get(4)?,
-                        filesize: sz.max(0) as u64,
-                    },
-                ))
-            }).map_err(|e| VellumError::Database(e.to_string()))?;
+            let mut fmt_stmt = conn
+                .prepare(&fmt_query)
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            let fmt_rows = fmt_stmt
+                .query_map(rusqlite::params_from_iter(chunk), |row| {
+                    let sz: i64 = row.get(5)?;
+                    Ok((
+                        row.get::<_, String>(1)?,
+                        BookFormat {
+                            id: row.get(0)?,
+                            book_id: Some(row.get(1)?),
+                            format: row.get(2)?,
+                            filename: row.get(3)?,
+                            filepath: row.get(4)?,
+                            filesize: sz.max(0) as u64,
+                        },
+                    ))
+                })
+                .map_err(|e| VellumError::Database(e.to_string()))?;
 
             for r in fmt_rows {
                 let (bid, fmt) = r.map_err(|e| VellumError::Database(e.to_string()))?;
@@ -634,10 +666,14 @@ impl BookRepository {
             let tag_query = format!(
                 "SELECT book_id, tag_name FROM book_tags WHERE book_id IN ({placeholders})"
             );
-            let mut tag_stmt = conn.prepare(&tag_query).map_err(|e| VellumError::Database(e.to_string()))?;
-            let tag_rows = tag_stmt.query_map(rusqlite::params_from_iter(chunk), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            }).map_err(|e| VellumError::Database(e.to_string()))?;
+            let mut tag_stmt = conn
+                .prepare(&tag_query)
+                .map_err(|e| VellumError::Database(e.to_string()))?;
+            let tag_rows = tag_stmt
+                .query_map(rusqlite::params_from_iter(chunk), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| VellumError::Database(e.to_string()))?;
 
             for r in tag_rows {
                 let (bid, tname) = r.map_err(|e| VellumError::Database(e.to_string()))?;
@@ -744,7 +780,8 @@ impl BookRepository {
                 .map_err(|e| VellumError::Database(e.to_string()))?;
 
             for (idx, title, text) in chapters {
-                stmt.execute(params![book_id, *idx as i64, title, text])
+                let idx_i64 = i64::try_from(*idx).unwrap_or(i64::MAX);
+                stmt.execute(params![book_id, idx_i64, title, text])
                     .map_err(|e| VellumError::Database(e.to_string()))?;
             }
         }
@@ -786,12 +823,13 @@ impl BookRepository {
             )
             .map_err(|e| VellumError::Database(e.to_string()))?;
 
+        let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
         let rows = stmt
-            .query_map(params![fts_expr, limit.max(1) as i64], |row| {
+            .query_map(params![fts_expr, limit_i64], |row| {
                 let idx: i64 = row.get(1)?;
                 Ok(ContentSearchHit {
                     book_id: row.get(0)?,
-                    chapter_index: idx.max(0) as usize,
+                    chapter_index: usize::try_from(idx.max(0)).unwrap_or(0),
                     chapter_title: row.get(2)?,
                     snippet: row.get(3)?,
                 })

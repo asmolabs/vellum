@@ -89,6 +89,11 @@ impl ExternalScriptPlugin {
             .prefix("vellum_ext_cfg_")
             .suffix(".json")
             .tempfile()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(config_file.path(), fs::Permissions::from_mode(0o600));
+        }
         let cfg_json = serde_json::to_string_pretty(config)?;
         fs::write(config_file.path(), cfg_json)?;
 
@@ -139,29 +144,24 @@ impl ExternalScriptPlugin {
 
     fn test_plugin(&self, config: &HashMap<String, String>) -> TestResult {
         let args = vec!["--test".to_string()];
-        match self.execute_command(&args, config) {
-            Ok(out) => {
-                let first_line = out.lines().next().unwrap_or("OK").trim();
-                TestResult::ok(format!("Plugin externe opérationnel : {first_line}"))
+        if let Ok(out) = self.execute_command(&args, config) {
+            let first_line = out.lines().next().unwrap_or("OK").trim();
+            TestResult::ok(format!("Plugin externe opérationnel : {first_line}"))
+        } else {
+            let bin = &self.command[0];
+            let local_bin = self.plugin_dir.join(bin);
+            if local_bin.exists() {
+                return TestResult::ok(format!("Script trouvé : {}", local_bin.display()));
             }
-            Err(_) => {
-                let bin = &self.command[0];
-                let local_bin = self.plugin_dir.join(bin);
-                if local_bin.exists() {
-                    return TestResult::ok(format!("Script trouvé : {}", local_bin.display()));
+            if let Ok(status) = Command::new("which").arg(bin).status() {
+                if status.success() {
+                    return TestResult::ok(format!("Exécutable '{bin}' disponible dans le PATH"));
                 }
-                if let Ok(status) = Command::new("which").arg(bin).status() {
-                    if status.success() {
-                        return TestResult::ok(format!(
-                            "Exécutable '{bin}' disponible dans le PATH"
-                        ));
-                    }
-                }
-                TestResult::fail(format!(
-                    "Impossible d'exécuter la commande '{}'",
-                    self.command.join(" ")
-                ))
             }
+            TestResult::fail(format!(
+                "Impossible d'exécuter la commande '{}'",
+                self.command.join(" ")
+            ))
         }
     }
 }
@@ -228,7 +228,7 @@ impl BookFormatPlugin for ExternalScriptPlugin {
             series_index: parsed
                 .get("seriesIndex")
                 .or_else(|| parsed.get("series_index"))
-                .and_then(|v| v.as_f64()),
+                .and_then(serde_json::Value::as_f64),
             description: parsed
                 .get("description")
                 .and_then(|v| v.as_str())
@@ -277,21 +277,19 @@ impl MetadataEnricherPlugin for ExternalScriptPlugin {
         current_metadata: HashMap<String, Value>,
         config: &HashMap<String, Value>,
     ) -> HashMap<String, Value> {
-        let meta_in = match tempfile::Builder::new()
+        let Ok(meta_in) = tempfile::Builder::new()
             .prefix("vellum_meta_in_")
             .suffix(".json")
             .tempfile()
-        {
-            Ok(f) => f,
-            Err(_) => return current_metadata,
+        else {
+            return current_metadata;
         };
-        let meta_out = match tempfile::Builder::new()
+        let Ok(meta_out) = tempfile::Builder::new()
             .prefix("vellum_meta_out_")
             .suffix(".json")
             .tempfile()
-        {
-            Ok(f) => f,
-            Err(_) => return current_metadata,
+        else {
+            return current_metadata;
         };
 
         if let Ok(in_json) = serde_json::to_string_pretty(&current_metadata) {

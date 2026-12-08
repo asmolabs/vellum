@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -208,14 +209,22 @@ impl EpubEditor {
 
 fn is_xhtml_entry(name: &str) -> bool {
     let lower = name.to_lowercase();
-    lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
+    std::path::Path::new(&lower)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("htm"))
 }
 
 fn upsert_dc_tag(metadata_inner: &str, tag: &str, value: &str) -> String {
     let escaped = escape_xml(value);
     let tag_escaped = regex::escape(tag);
     let Ok(re) = Regex::new(&format!(
-        r#"(?is)<dc:{tag_escaped}(?:\s+[^>]*)?>.*?</dc:{tag_escaped}>"#
+        r"(?is)<dc:{tag_escaped}(?:\s+[^>]*)?>.*?</dc:{tag_escaped}>"
     )) else {
         return metadata_inner.to_string();
     };
@@ -229,7 +238,7 @@ fn upsert_dc_tag(metadata_inner: &str, tag: &str, value: &str) -> String {
 
 fn inject_opf_metadata(opf_xml: &str, book: &Book) -> String {
     static META_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-        Regex::new(r#"(?is)(<metadata\b[^>]*>)(.*?)(</metadata>)"#).expect("valid metadata regex")
+        Regex::new(r"(?is)(<metadata\b[^>]*>)(.*?)(</metadata>)").expect("valid metadata regex")
     });
     let Some(caps) = META_RE.captures(opf_xml) else {
         return opf_xml.to_string();
@@ -253,10 +262,11 @@ fn inject_opf_metadata(opf_xml: &str, book: &Book) -> String {
     }
     if let Some(isbn) = book.isbn.as_deref().filter(|s| !s.trim().is_empty()) {
         if !inner.contains(isbn) {
-            inner.push_str(&format!(
+            let _ = write!(
+                inner,
                 "\n    <dc:identifier opf:scheme=\"ISBN\">{}</dc:identifier>",
                 escape_xml(isbn)
-            ));
+            );
         }
     }
 

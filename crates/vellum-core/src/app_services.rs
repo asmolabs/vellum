@@ -138,11 +138,13 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
 
     if let Some(rc) = remote_client_opt {
         let bs_sync = book_service.clone();
-        std::thread::spawn(move || {
-            match rc.sync_catalog_to_local(&bs_sync) {
-                Ok(n) => info!("Catalogue synchronisé depuis {}: {} livre(s)", rc.base_url(), n),
-                Err(e) => tracing::warn!("Échec synchro serveur distant {}: {e}", rc.base_url()),
-            }
+        std::thread::spawn(move || match rc.sync_catalog_to_local(&bs_sync) {
+            Ok(n) => info!(
+                "Catalogue synchronisé depuis {}: {} livre(s)",
+                rc.base_url(),
+                n
+            ),
+            Err(e) => tracing::warn!("Échec synchro serveur distant {}: {e}", rc.base_url()),
         });
     }
 
@@ -199,17 +201,17 @@ pub fn init_services_with_options(app_cfg: AppConfig, spawn_opds: bool) -> AppSe
         }
     });
 
-    let opds_enabled_pref = param_repo
-        .get_value("opds_enabled")
-        .ok()
-        .flatten()
-        .map(|v| {
-            !matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(app_cfg.opds_enabled);
+    let opds_enabled_pref =
+        param_repo
+            .get_value("opds_enabled")
+            .ok()
+            .flatten()
+            .map_or(app_cfg.opds_enabled, |v| {
+                !matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            });
 
     let opds_port = app_cfg.opds_port;
     let opds_running = spawn_opds && opds_enabled_pref;
@@ -356,8 +358,7 @@ pub fn scan_and_index_library(book_service: &BookService) {
                                                 };
 
                                                 let file_size = std::fs::metadata(&file_p)
-                                                    .map(|m| m.len())
-                                                    .unwrap_or(0);
+                                                    .map_or(0, |m| m.len());
                                                 let mut book = Book::new(title, author);
                                                 book.description = meta.description;
                                                 book.publisher = meta.publisher;

@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -59,11 +60,11 @@ impl VellumPlugin for TextToEpubConverterPlugin {
 }
 
 impl BookConverterPlugin for TextToEpubConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "txt"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "epub"
     }
 
@@ -212,13 +213,13 @@ fn build_chapter_xhtml(c: &Chapter) -> String {
     let mut sb = String::new();
     sb.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n");
     sb.push_str("<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<head>\n");
-    sb.push_str(&format!("<title>{}</title>\n", escape_xml(&c.title)));
+    let _ = writeln!(sb, "<title>{}</title>", escape_xml(&c.title));
     sb.push_str(
         "<link rel=\"stylesheet\" type=\"text/css\" href=\"stylesheet.css\"/>\n</head>\n<body>\n",
     );
-    sb.push_str(&format!("<h1>{}</h1>\n", escape_xml(&c.title)));
+    let _ = writeln!(sb, "<h1>{}</h1>", escape_xml(&c.title));
     for p in &c.paragraphs {
-        sb.push_str(&format!("<p>{}</p>\n", escape_xml(p)));
+        let _ = writeln!(sb, "<p>{}</p>", escape_xml(p));
     }
     sb.push_str("</body>\n</html>");
     sb
@@ -232,29 +233,25 @@ fn build_opf(title: &str, author: &str, chapters: &[Chapter]) -> String {
         "<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"BookId\" version=\"2.0\">\n",
     );
     sb.push_str("  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n");
-    sb.push_str(&format!("    <dc:title>{}</dc:title>\n", escape_xml(title)));
-    sb.push_str(&format!(
-        "    <dc:creator>{}</dc:creator>\n",
-        escape_xml(author)
-    ));
-    sb.push_str(&format!(
-        "    <dc:identifier id=\"BookId\">urn:uuid:{uuid}</dc:identifier>\n"
-    ));
+    let _ = writeln!(sb, "    <dc:title>{}</dc:title>", escape_xml(title));
+    let _ = writeln!(sb, "    <dc:creator>{}</dc:creator>", escape_xml(author));
+    let _ = writeln!(
+        sb,
+        "    <dc:identifier id=\"BookId\">urn:uuid:{uuid}</dc:identifier>"
+    );
     sb.push_str("    <dc:language>fr</dc:language>\n  </metadata>\n  <manifest>\n");
     sb.push_str(
         "    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n",
     );
     sb.push_str("    <item id=\"css\" href=\"stylesheet.css\" media-type=\"text/css\"/>\n");
     for i in 0..chapters.len() {
-        sb.push_str(&format!(
-            "    <item id=\"chap{:03}\" href=\"chapter_{:03}.xhtml\" media-type=\"application/xhtml+xml\"/>\n",
+        let _ = writeln!(sb, "    <item id=\"chap{:03}\" href=\"chapter_{:03}.xhtml\" media-type=\"application/xhtml+xml\"/>",
             i + 1,
-            i + 1
-        ));
+            i + 1);
     }
     sb.push_str("  </manifest>\n  <spine toc=\"ncx\">\n");
     for i in 0..chapters.len() {
-        sb.push_str(&format!("    <itemref idref=\"chap{:03}\"/>\n", i + 1));
+        let _ = writeln!(sb, "    <itemref idref=\"chap{:03}\"/>", i + 1);
     }
     sb.push_str("  </spine>\n</package>");
     sb
@@ -264,18 +261,17 @@ fn build_ncx(title: &str, chapters: &[Chapter]) -> String {
     let mut sb = String::new();
     sb.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     sb.push_str("<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">\n");
-    sb.push_str(&format!(
+    let _ = write!(
+        sb,
         "  <docTitle><text>{}</text></docTitle>\n  <navMap>\n",
         escape_xml(title)
-    ));
+    );
     for (i, c) in chapters.iter().enumerate() {
-        sb.push_str(&format!(
-            "    <navPoint id=\"nav{:03}\" playOrder=\"{}\">\n      <navLabel><text>{}</text></navLabel>\n      <content src=\"chapter_{:03}.xhtml\"/>\n    </navPoint>\n",
+        let _ = write!(sb, "    <navPoint id=\"nav{:03}\" playOrder=\"{}\">\n      <navLabel><text>{}</text></navLabel>\n      <content src=\"chapter_{:03}.xhtml\"/>\n    </navPoint>\n",
             i + 1,
             i + 1,
             escape_xml(&c.title),
-            i + 1
-        ));
+            i + 1);
     }
     sb.push_str("  </navMap>\n</ncx>");
     sb

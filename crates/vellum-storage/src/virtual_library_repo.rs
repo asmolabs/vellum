@@ -182,13 +182,15 @@ impl VirtualLibraryRepository {
                         (id,),
                     )
                     .map_err(|e| VellumError::Database(e.to_string()))?;
-                Ok(row.map(|(id, name, query, color, created_at)| VirtualLibrary {
-                    id,
-                    name,
-                    query,
-                    color,
-                    created_at,
-                }))
+                Ok(
+                    row.map(|(id, name, query, color, created_at)| VirtualLibrary {
+                        id,
+                        name,
+                        query,
+                        color,
+                        created_at,
+                    }),
+                )
             }
         }
     }

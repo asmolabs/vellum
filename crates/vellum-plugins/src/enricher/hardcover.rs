@@ -209,7 +209,7 @@ pub(crate) fn parse_hardcover_response(root: &Value) -> Option<BookMetadataDto> 
 
     let published_date = doc
         .get("release_year")
-        .and_then(|v| v.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .map(|y| y.to_string());
 
     let categories = doc

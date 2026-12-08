@@ -16,6 +16,9 @@ pub const DEFAULT_NEWS_RECIPES_PARAM_KEY: &str = "news_recipes";
 fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            let is_cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
+            let is_benchmark = oct[0] == 198 && (oct[1] == 18 || oct[1] == 19);
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
@@ -23,8 +26,13 @@ fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
                 || v4.is_broadcast()
                 || v4.is_multicast()
                 || v4.is_documentation()
+                || is_cgnat
+                || is_benchmark
         }
         std::net::IpAddr::V6(v6) => {
+            if let Some(mapped_v4) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(std::net::IpAddr::V4(mapped_v4));
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -52,7 +60,9 @@ pub fn validate_public_http_url(raw: &str) -> VellumResult<url::Url> {
     let host_lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
     if host_lower == "localhost"
         || host_lower.ends_with(".localhost")
-        || host_lower.ends_with(".local")
+        || std::path::Path::new(&host_lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("local"))
         || host_lower.ends_with(".internal")
     {
         return Err(VellumError::InvalidArgument(format!(
@@ -211,6 +221,7 @@ impl NewsService {
         feed: &NewsFeedConfig,
         max_articles: usize,
     ) -> VellumResult<Vec<NewsArticle>> {
+        const MAX_FEED_XML_BYTES: usize = 8 * 1024 * 1024;
         let valid_url = if self.allow_local_feeds {
             url::Url::parse(feed.url.trim())
                 .map_err(|e| VellumError::InvalidArgument(format!("URL flux invalide: {e}")))?
@@ -223,10 +234,25 @@ impl NewsService {
             VellumError::Plugin(format!("Échec téléchargement flux '{}': {e}", feed.name))
         })?;
 
-        let xml = response
-            .text()
+        if let Some(cl) = response.content_length() {
+            if cl > MAX_FEED_XML_BYTES as u64 {
+                return Err(VellumError::Plugin(format!(
+                    "Flux '{}' trop volumineux ({cl} octets > {MAX_FEED_XML_BYTES})",
+                    feed.name
+                )));
+            }
+        }
+        let body_bytes = response
+            .bytes()
             .await
             .map_err(|e| VellumError::Plugin(format!("Échec lecture flux '{}': {e}", feed.name)))?;
+        if body_bytes.len() > MAX_FEED_XML_BYTES {
+            return Err(VellumError::Plugin(format!(
+                "Flux '{}' dépasse la limite maximale de {MAX_FEED_XML_BYTES} octets",
+                feed.name
+            )));
+        }
+        let xml = String::from_utf8_lossy(&body_bytes);
 
         Self::parse_feed_xml(&xml, &feed.name, max_articles)
     }
@@ -466,6 +492,9 @@ mod tests {
         assert!(validate_public_http_url("http://127.0.0.1:8080/api").is_err());
         assert!(validate_public_http_url("http://169.254.169.254/latest/meta-data/").is_err());
         assert!(validate_public_http_url("http://10.0.0.5/rss").is_err());
+        assert!(validate_public_http_url("http://100.64.0.1/internal").is_err());
+        assert!(validate_public_http_url("http://[::ffff:127.0.0.1]:8080/api").is_err());
+        assert!(validate_public_http_url("http://[::ffff:169.254.169.254]/meta").is_err());
         assert!(validate_public_http_url("http://localhost:5432/").is_err());
         assert!(validate_public_http_url("file:///etc/passwd").is_err());
         assert!(validate_public_http_url("https://news.ycombinator.com/rss").is_ok());

@@ -1,4 +1,4 @@
-//! Endpoints compatibles avec le plugin Progress Sync de KOReader.
+//! Endpoints compatibles avec le plugin Progress Sync de `KOReader`.
 
 use std::sync::Arc;
 

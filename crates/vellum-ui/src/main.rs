@@ -80,20 +80,56 @@ fn App() -> Element {
     let custom_column_service = services.custom_column_service.clone();
 
     let mut connected_devices = use_signal(Vec::<ConnectedDevice>::new);
+    let mut on_device_book_ids = use_signal(std::collections::HashSet::<String>::new);
     use_effect({
         let ds = device_service.clone();
         move || {
             let ds_cloned = ds.clone();
             spawn(async move {
-                let res = tokio::time::timeout(
-                    std::time::Duration::from_millis(1500),
-                    tokio::task::spawn_blocking(move || ds_cloned.detect_connected_devices()),
-                )
-                .await;
-                if let Ok(Ok(devs)) = res {
-                    if *connected_devices.peek() != devs {
-                        connected_devices.set(devs);
+                loop {
+                    let ds_tick = ds_cloned.clone();
+                    let res = tokio::time::timeout(
+                        std::time::Duration::from_millis(5000),
+                        tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices()),
+                    )
+                    .await;
+                    if let Ok(Ok(devs)) = res {
+                        if *connected_devices.peek() != devs {
+                            connected_devices.set(devs);
+                        }
                     }
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                }
+            });
+        }
+    });
+    use_effect({
+        let ds = device_service.clone();
+        move || {
+            let devs = connected_devices.read().clone();
+            if devs.is_empty() {
+                if !on_device_book_ids.peek().is_empty() {
+                    on_device_book_ids.set(std::collections::HashSet::new());
+                }
+                return;
+            }
+            let ds_cloned = ds.clone();
+            spawn(async move {
+                let matched = tokio::task::spawn_blocking(move || {
+                    let mut all_ids = std::collections::HashSet::new();
+                    for dev in devs {
+                        if let Ok(ids) = ds_cloned
+                            .find_vellum_book_ids_on_device(dev.kind, Some(&dev.mount_point))
+                        {
+                            all_ids.extend(ids);
+                        }
+                    }
+                    all_ids
+                })
+                .await
+                .unwrap_or_default();
+                if !connected_devices.peek().is_empty() && *on_device_book_ids.peek() != matched {
+                    on_device_book_ids.set(matched);
                 }
             });
         }
@@ -146,9 +182,9 @@ fn App() -> Element {
     let mut quick_view_book = use_signal(|| None::<Book>);
     let mut audio_player_book = use_signal(|| None::<Book>);
     let current_sort = use_signal(|| SortOption::RecentAdded);
-    let view_mode = use_signal(|| ViewMode::Home);
+    let mut view_mode = use_signal(|| ViewMode::Home);
     let sidebar_collapsed = use_signal(|| false);
-    let selected_tag = use_signal(|| None::<String>);
+    let mut selected_tag = use_signal(|| None::<String>);
     let mut selected_series = use_signal(|| None::<String>);
     let search_query = use_signal(String::new);
     let mut selected_book = use_signal(|| None::<Book>);
@@ -171,11 +207,13 @@ fn App() -> Element {
     let mut content_search_open = use_signal(|| false);
     let mut bulk_regex_open = use_signal(|| false);
     let mut bracket_series_open = use_signal(|| false);
+    let mut bracket_titles_open = use_signal(|| false);
     let mut device_manager_open = use_signal(|| false);
     let mut import_rules_open = use_signal(|| false);
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
     let toast_msg = use_signal(|| None::<(String, bool)>);
+    let pending_duplicate_imports = use_signal(Vec::<state::PendingDuplicateImport>::new);
 
     let news_service = services.news_service.clone();
     let mail_service = services.mail_service.clone();
@@ -362,11 +400,13 @@ fn App() -> Element {
         content_search_open,
         bulk_regex_open,
         bracket_series_open,
+        bracket_titles_open,
         device_manager_open,
         import_rules_open,
         calibre_import_path,
         ui_locale,
         toast_msg,
+        pending_duplicate_imports,
     });
 
     let kb_ctx = app_effects::KeyboardNavContext {
@@ -390,6 +430,7 @@ fn App() -> Element {
         bulk_convert_open,
         bulk_regex_open,
         bracket_series_open,
+        bracket_titles_open,
         content_search_open,
         import_rules_open,
         news_recipes_open,
@@ -418,6 +459,7 @@ fn App() -> Element {
         is_dragging_files,
         ui_locale,
         toast_msg,
+        pending_duplicate_imports,
         actions.overlay_handlers.on_refresh,
     );
 
@@ -466,10 +508,13 @@ fn App() -> Element {
         content_search_open,
         bulk_regex_open,
         bracket_series_open,
+        bracket_titles_open,
         device_manager_open,
         import_rules_open,
         calibre_import_path,
         toast_msg,
+        pending_duplicate_imports,
+        on_device_book_ids,
     };
     let on_change_font_size = use_callback({
         let bs = book_service.clone();
@@ -566,11 +611,39 @@ fn App() -> Element {
                 on_open_import_rules: move |_| import_rules_open.set(true),
                 on_open_bulk_regex: move |_| bulk_regex_open.set(true),
                 on_open_bracket_series: move |_| bracket_series_open.set(true),
+                on_open_bracket_titles: move |_| bracket_titles_open.set(true),
                 on_detect_languages: actions.on_detect_languages,
                 on_open_device_manager: move |_| device_manager_open.set(true),
                 on_open_news: move |_| news_recipes_open.set(true),
                 on_open_web_companion: actions.on_open_web_companion,
                 on_sync_device: actions.on_sync_device,
+                on_eject_device: {
+                    let ds = device_service.clone();
+                    let mut devs_sig = connected_devices;
+                    let mut toast_sig = toast_msg;
+                    move |(kind, mount): (vellum_domain::DeviceKind, std::path::PathBuf)| {
+                        let ds_task = ds.clone();
+                        spawn(async move {
+                            let res = tokio::task::spawn_blocking(move || {
+                                let msg = ds_task.eject_device(kind, Some(&mount))?;
+                                let remaining = ds_task.detect_connected_devices();
+                                Ok::<_, vellum_domain::VellumError>((msg, remaining))
+                            })
+                            .await;
+                            match res {
+                                Ok(Ok((_, remaining))) => {
+                                    devs_sig.set(remaining);
+                                    toast_sig.set(Some((
+                                        "⏏ Liseuse démontée proprement. Vous pouvez débrancher le câble USB.".to_string(),
+                                        false,
+                                    )));
+                                }
+                                Ok(Err(e)) => toast_sig.set(Some((e.to_string(), true))),
+                                Err(e) => toast_sig.set(Some((e.to_string(), true))),
+                            }
+                        });
+                    }
+                },
                 on_sync_cloud: actions.on_sync_cloud,
                 on_open_settings: move |_| settings_open.set(true),
             }
@@ -656,8 +729,7 @@ fn App() -> Element {
                                     if !pool.is_empty() {
                                         let seed = std::time::SystemTime::now()
                                             .duration_since(std::time::UNIX_EPOCH)
-                                            .map(|d| d.subsec_nanos() as usize)
-                                            .unwrap_or(0);
+                                            .map_or(0, |d| d.subsec_nanos() as usize);
                                         let pick = pool[seed % pool.len()].clone();
                                         quick_view_book.set(Some(pick));
                                     }
@@ -731,6 +803,8 @@ fn App() -> Element {
                             books: books.read().clone(),
                             selected_series,
                             view_mode,
+                            has_connected_device: !connected_devices.read().is_empty(),
+                            on_device_book_ids: on_device_book_ids.read().clone(),
                         }
                     } else if *view_mode.read() == ViewMode::History {
                         ReadingHistoryView {
@@ -772,6 +846,8 @@ fn App() -> Element {
                                     on_select: move |selected| selected_book.set(Some(selected)),
                                     on_read: actions.on_read,
                                     on_download: move |b: Book| actions.on_export_file.call((b.id, None)),
+                                    has_connected_device: !connected_devices.read().is_empty(),
+                                    on_device_book_ids: on_device_book_ids.read().clone(),
                                 }
                             }
                             if !available_letters.read().is_empty() {
@@ -809,6 +885,23 @@ fn App() -> Element {
                                                                 }),
                                                             )
                                                         });
+                                                        let has_dev = !connected_devices.read().is_empty();
+                                                        let dev_ids = on_device_book_ids.read();
+                                                        let series_dev = if has_dev {
+                                                            stack.as_ref().map(|(s_name, total)| {
+                                                                let on_dev = all_filtered
+                                                                    .iter()
+                                                                    .filter(|item| {
+                                                                        item.series.as_deref().map(str::trim) == Some(s_name.as_str())
+                                                                            && dev_ids.contains(&item.id)
+                                                                    })
+                                                                    .count();
+                                                                (on_dev, *total)
+                                                            })
+                                                        } else {
+                                                            None
+                                                        };
+                                                        let is_on_dev = has_dev && dev_ids.contains(&id);
                                                         rsx! {
                                                             BookCard {
                                                                 key: "col-{b.id}",
@@ -817,6 +910,8 @@ fn App() -> Element {
                                                                 selection_mode: selection_mode,
                                                                 series_stack: stack,
                                                                 series_language: series_lang,
+                                                                on_device: is_on_dev,
+                                                                series_on_device: series_dev,
                                                                 show_label: show_lbl,
                                                                 on_toggle_select: actions.on_toggle_select,
                                                                 on_select: move |selected| {
@@ -838,12 +933,15 @@ fn App() -> Element {
                                                         let id = b.id.clone();
                                                         let is_selected = selected_ids.read().contains(&id);
                                                         let selection_mode = !selected_ids.read().is_empty();
+                                                        let is_on_dev = !connected_devices.read().is_empty()
+                                                            && on_device_book_ids.read().contains(&id);
                                                         rsx! {
                                                             BookCard {
                                                                 key: "{b.id}",
                                                                 book: b.clone(),
                                                                 is_selected: is_selected,
                                                                 selection_mode: selection_mode,
+                                                                on_device: is_on_dev,
                                                                 show_label: show_lbl,
                                                                 on_toggle_select: actions.on_toggle_select,
                                                                 on_select: move |selected| selected_book.set(Some(selected)),
@@ -891,8 +989,7 @@ fn App() -> Element {
                     let custom_vals = custom_column_service
                         .get_book_values(&book.id)
                         .unwrap_or_default();
-                    eprintln!("🚀 [DEBUG] App() about to return RSX");
-    rsx! {
+                    rsx! {
                         DetailDrawer {
                             locale: *ui_locale.read(),
                             book: book.clone(),
@@ -920,6 +1017,21 @@ fn App() -> Element {
                             on_change_status: actions.on_change_book_status,
                             on_attach_format: actions.on_attach_format,
                             on_rate_book: actions.on_rate_book,
+                            on_go_to_series: move |series_name: String| {
+                                selected_book.set(None);
+                                selected_tag.set(None);
+                                selected_series.set(Some(series_name));
+                                if matches!(
+                                    *view_mode.read(),
+                                    ViewMode::Home
+                                        | ViewMode::Series
+                                        | ViewMode::Authors
+                                        | ViewMode::History
+                                        | ViewMode::Annotations
+                                ) {
+                                    view_mode.set(ViewMode::Grid);
+                                }
+                            },
                         }
 
                     }

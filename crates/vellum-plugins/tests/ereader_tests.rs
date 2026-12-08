@@ -48,13 +48,123 @@ fn test_kepubify_injection() {
     // Inspect kepub output
     let file = File::open(&kepub_out).unwrap();
     let mut zip = zip::ZipArchive::new(file).unwrap();
+    // 1. mimetype must be the first ZIP entry and stored uncompressed
+    {
+        let first = zip.by_index(0).unwrap();
+        assert_eq!(first.name().unwrap(), "mimetype");
+        assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+    }
+
     let mut ch1 = zip.by_name("OEBPS/chapter1.xhtml").unwrap();
     let mut content = String::new();
     std::io::Read::read_to_string(&mut ch1, &mut content).unwrap();
 
+    assert!(content.contains(r#"<div id="book-columns"><div id="book-inner">"#));
+    assert!(content.contains("</div></div>"));
     assert!(content.contains(r#"<span class="koboSpan" id="kobo.1.1">"#));
-    assert!(content.contains(r#"<span class="koboSpan" id="kobo.1.2">"#));
+    assert!(content.contains(r#"<span class="koboSpan" id="kobo.2.1">"#));
     assert!(content.contains("Premier paragraphe du chapitre 1."));
+    // Output must remain valid strict XML/XHTML for the Kobo ACCESS engine
+    roxmltree::Document::parse(&content).expect("KEPUB XHTML must be strictly valid XML");
+}
+
+#[test]
+fn test_kepubify_preserves_nested_tags_and_skips_code_blocks() {
+    let temp = TempDir::new().unwrap();
+    let epub_in = temp.path().join("rich.epub");
+    let kepub_out = temp.path().join("rich.kepub.epub");
+
+    {
+        let file = File::create(&epub_in).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+
+        zip.start_file("OEBPS/ch.xhtml", opts).unwrap();
+        zip.write_all(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head><title>Test</title></head>
+  <body>
+    <h1>Chapitre 1</h1>
+    <p>Texte avec <em>italique</em> et <strong>gras</strong>.</p>
+    <pre><code>let x = 1;</code></pre>
+  </body>
+</html>"#
+                .as_bytes(),
+        )
+        .unwrap();
+
+        zip.start_file("mimetype", opts).unwrap();
+        zip.write_all(b"application/epub+zip").unwrap();
+
+        zip.finish().unwrap();
+    }
+
+    convert_epub_to_kepub(&epub_in, &kepub_out).expect("kepubify rich epub");
+
+    let file = File::open(&kepub_out).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    assert_eq!(zip.by_index(0).unwrap().name().unwrap(), "mimetype");
+
+    let mut ch = zip.by_name("OEBPS/ch.xhtml").unwrap();
+    let mut content = String::new();
+    std::io::Read::read_to_string(&mut ch, &mut content).unwrap();
+
+    // Must parse strictly as valid XML (no <span> crossing <em>/<strong> boundaries)
+    roxmltree::Document::parse(&content).expect("rich KEPUB XHTML must be valid XML");
+    assert!(content.contains(r#"<div id="book-columns"><div id="book-inner">"#));
+    assert!(content.contains("kobo-vellum-style"));
+    assert!(content.contains(r#"<em><span class="koboSpan""#));
+    // Code blocks must not be polluted with koboSpan
+    assert!(content.contains("<pre><code>let x = 1;</code></pre>"));
+}
+
+#[test]
+fn test_kobo_export_preserves_existing_file_by_default() {
+    let temp = TempDir::new().unwrap();
+    let kobo_mount = temp.path().join("KOBOeReader");
+    std::fs::create_dir_all(kobo_mount.join(".kobo")).unwrap();
+
+    let src_v1 = temp.path().join("book_v1.txt");
+    let src_v2 = temp.path().join("book_v2.txt");
+    std::fs::write(&src_v1, b"version-1-original").unwrap();
+    std::fs::write(&src_v2, b"version-2-new").unwrap();
+
+    let plugin = KoboSyncPlugin::new();
+    let book = Book::new("Dune", "Frank Herbert");
+
+    let exported1 = plugin
+        .export_book(
+            &book,
+            &src_v1,
+            &kobo_mount,
+            &std::collections::HashMap::new(),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&exported1).unwrap(), b"version-1-original");
+
+    // Re-exporting with default config must NOT overwrite the existing file (preserves Kobo reading position)
+    let exported2 = plugin
+        .export_book(
+            &book,
+            &src_v2,
+            &kobo_mount,
+            &std::collections::HashMap::new(),
+        )
+        .unwrap();
+    assert_eq!(exported1, exported2);
+    assert_eq!(std::fs::read(&exported2).unwrap(), b"version-1-original");
+
+    // Explicit overwriteExisting = true updates the file
+    let mut cfg = std::collections::HashMap::new();
+    cfg.insert(
+        "overwriteExisting".to_string(),
+        serde_json::Value::Bool(true),
+    );
+    let exported3 = plugin
+        .export_book(&book, &src_v2, &kobo_mount, &cfg)
+        .unwrap();
+    assert_eq!(std::fs::read(&exported3).unwrap(), b"version-2-new");
 }
 
 #[test]
@@ -171,13 +281,13 @@ fn test_kindle_sync_plugin_lifecycle() {
     let clippings = docs_dir.join("My Clippings.txt");
     std::fs::write(
         &clippings,
-        r#"
+        r"
 Hyperion (Dan Simmons)
 - Votre surlignement sur la page 15 | emplacement 210-212 | Ajouté le mardi 10 mars 2026 14:00:00
 
 Le criquet du temps chantait dans les herbes mortes.
 ==========
-"#,
+",
     )
     .unwrap();
 

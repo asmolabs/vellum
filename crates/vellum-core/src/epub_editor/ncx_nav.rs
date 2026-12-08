@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -164,7 +165,7 @@ impl EpubEditor {
                         if f.read_to_string(&mut html).is_ok() {
                             static HEADING_RE: std::sync::LazyLock<Regex> =
                                 std::sync::LazyLock::new(|| {
-                                    Regex::new(r#"(?is)<h[1-2][^>]*>(.*?)</h[1-2]>"#)
+                                    Regex::new(r"(?is)<h[1-2][^>]*>(.*?)</h[1-2]>")
                                         .expect("valid heading regex")
                                 });
                             let re = &*HEADING_RE;
@@ -202,10 +203,11 @@ impl EpubEditor {
         xml.push_str("    <meta name=\"dtb:totalPageCount\" content=\"0\"/>\n");
         xml.push_str("    <meta name=\"dtb:maxPageNumber\" content=\"0\"/>\n");
         xml.push_str("  </head>\n");
-        xml.push_str(&format!(
-            "  <docTitle><text>{}</text></docTitle>\n",
+        let _ = writeln!(
+            xml,
+            "  <docTitle><text>{}</text></docTitle>",
             escape_xml(doc_title)
-        ));
+        );
         xml.push_str("  <navMap>\n");
 
         for entry in toc {
@@ -219,24 +221,23 @@ impl EpubEditor {
 
     fn render_ncx_navpoint(xml: &mut String, entry: &EpubTocEntry, indent: usize) {
         let pad = " ".repeat(indent);
-        xml.push_str(&format!(
-            "{pad}<navPoint id=\"{}\" playOrder=\"{}\">\n",
+        let _ = writeln!(
+            xml,
+            "{pad}<navPoint id=\"{}\" playOrder=\"{}\">",
             escape_xml(&entry.id),
             entry.play_order
-        ));
-        xml.push_str(&format!(
-            "{pad}  <navLabel><text>{}</text></navLabel>\n",
+        );
+        let _ = writeln!(
+            xml,
+            "{pad}  <navLabel><text>{}</text></navLabel>",
             escape_xml(&entry.label)
-        ));
-        xml.push_str(&format!(
-            "{pad}  <content src=\"{}\"/>\n",
-            escape_xml(&entry.href)
-        ));
+        );
+        let _ = writeln!(xml, "{pad}  <content src=\"{}\"/>", escape_xml(&entry.href));
 
         for child in &entry.children {
             Self::render_ncx_navpoint(xml, child, indent + 2);
         }
 
-        xml.push_str(&format!("{pad}</navPoint>\n"));
+        let _ = writeln!(xml, "{pad}</navPoint>");
     }
 }

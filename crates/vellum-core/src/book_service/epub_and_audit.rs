@@ -35,8 +35,7 @@ impl BookService {
 
         if !path.exists() {
             return Err(VellumError::NotFound(format!(
-                "Fichier EPUB introuvable sur le disque: {:?}",
-                path
+                "Fichier EPUB introuvable sur le disque: {path:?}"
             )));
         }
 
@@ -201,7 +200,7 @@ impl BookService {
         }
 
         if target.series.is_none() {
-            target.series = source.series.clone();
+            target.series.clone_from(&source.series);
             target.series_index = source.series_index;
         }
 

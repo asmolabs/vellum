@@ -92,7 +92,7 @@ impl BookFormatPlugin for ComicFormatPlugin {
                             let summary = get_elem(&doc, "Summary");
                             let genre = get_elem(&doc, "Genre");
 
-                            series_name = series.clone();
+                            series_name.clone_from(&series);
                             series_idx = number.as_deref().and_then(|n| n.parse::<f64>().ok());
 
                             if let Some(t) = xml_title {
@@ -126,10 +126,18 @@ impl BookFormatPlugin for ComicFormatPlugin {
             // 2. First image as cover
             entry_names.retain(|n| {
                 let l = n.to_lowercase();
-                l.ends_with(".jpg")
-                    || l.ends_with(".jpeg")
-                    || l.ends_with(".png")
-                    || l.ends_with(".webp")
+                std::path::Path::new(&l)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+                    || std::path::Path::new(&l)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpeg"))
+                    || std::path::Path::new(&l)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                    || std::path::Path::new(&l)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
             });
             entry_names.sort();
 
@@ -140,8 +148,10 @@ impl BookFormatPlugin for ComicFormatPlugin {
                         let ext = Path::new(first_img)
                             .extension()
                             .and_then(|e| e.to_str())
-                            .map(|e| format!(".{}", e.to_lowercase()))
-                            .unwrap_or_else(|| ".jpg".to_string());
+                            .map_or_else(
+                                || ".jpg".to_string(),
+                                |e| format!(".{}", e.to_lowercase()),
+                            );
                         cover_data = Some(buf);
                         cover_ext = Some(ext);
                     }

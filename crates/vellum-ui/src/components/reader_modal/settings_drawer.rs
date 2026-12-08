@@ -114,7 +114,7 @@ pub(super) fn ReaderSettingsDrawer(
                         span { class: "settings-label", {translate(locale, "reader.direction_label")} }
                         div { style: "display: flex; gap: 8px;",
                             button {
-                                class: if !prefs.comic_rtl { "btn btn-secondary active" } else { "btn btn-secondary" },
+                                class: if prefs.comic_rtl { "btn btn-secondary" } else { "btn btn-secondary active" },
                                 style: "flex: 1; font-size: 11px;",
                                 onclick: move |_| {
                                     let mut mut_sess = session.write();

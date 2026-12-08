@@ -24,7 +24,12 @@ fn run_full_crud_suite(db: Database) {
     b1.series = Some("Dune Chronicles".to_string());
     b1.series_index = Some(1.0);
     b1.language = Some("en".to_string());
-    b1.add_format(BookFormat::new("epub", "dune.epub", "Frank Herbert/Dune/dune.epub", 12345));
+    b1.add_format(BookFormat::new(
+        "epub",
+        "dune.epub",
+        "Frank Herbert/Dune/dune.epub",
+        12345,
+    ));
     let tag_sf = Tag::new("Sci-Fi");
     tag_repo.save(&tag_sf).unwrap();
     b1.add_tag(tag_sf);
@@ -39,7 +44,9 @@ fn run_full_crud_suite(db: Database) {
     assert_eq!(loaded.tags.len(), 1);
 
     // Search & language batch update
-    let found = book_repo.search_books(Some("dune"), Some("Sci-Fi")).unwrap();
+    let found = book_repo
+        .search_books(Some("dune"), Some("Sci-Fi"))
+        .unwrap();
     assert_eq!(found.len(), 1);
 
     let updated = book_repo
@@ -53,7 +60,11 @@ fn run_full_crud_suite(db: Database) {
     book_repo
         .replace_book_content(
             &b1.id,
-            &[(0, "Chapter 1".to_string(), "Arrakis is a desert planet.".to_string())],
+            &[(
+                0,
+                "Chapter 1".to_string(),
+                "Arrakis is a desert planet.".to_string(),
+            )],
         )
         .unwrap();
     let hits = book_repo.search_book_content("Arrakis", 10).unwrap();
@@ -66,10 +77,16 @@ fn run_full_crud_suite(db: Database) {
 
     // 3. Params
     param_repo.set_value("theme", "dark").unwrap();
-    assert_eq!(param_repo.get_value("theme").unwrap().as_deref(), Some("dark"));
+    assert_eq!(
+        param_repo.get_value("theme").unwrap().as_deref(),
+        Some("dark")
+    );
     let p = Param::new("p1", "plug", "k1", "{\"a\":1}");
     param_repo.save(&p).unwrap();
-    assert!(param_repo.find_by_plugin_id_and_key("plug", "k1").unwrap().is_some());
+    assert!(param_repo
+        .find_by_plugin_id_and_key("plug", "k1")
+        .unwrap()
+        .is_some());
 
     // 4. Sync events & deltas
     let evt = SyncEvent {
@@ -85,7 +102,10 @@ fn run_full_crud_suite(db: Database) {
     sync_repo.record_event(&evt).unwrap();
     assert_eq!(sync_repo.count_unsynced_events().unwrap(), 1);
     sync_repo
-        .mark_events_synced(std::slice::from_ref(&evt.id), &chrono::Utc::now().to_rfc3339())
+        .mark_events_synced(
+            std::slice::from_ref(&evt.id),
+            &chrono::Utc::now().to_rfc3339(),
+        )
         .unwrap();
     assert_eq!(sync_repo.count_unsynced_events().unwrap(), 0);
     sync_repo.mark_delta_applied("delta_1.json", "c1").unwrap();

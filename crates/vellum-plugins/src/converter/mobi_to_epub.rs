@@ -52,11 +52,11 @@ impl VellumPlugin for MobiToEpubConverterPlugin {
 }
 
 impl BookConverterPlugin for MobiToEpubConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "mobi"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "epub"
     }
 

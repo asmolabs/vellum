@@ -152,7 +152,9 @@ async fn test_update_book_metadata_and_cover() {
         .unwrap();
     assert!(with_cover.cover_path.is_some());
     let cov_rel = with_cover.cover_path.unwrap();
-    assert!(cov_rel.ends_with(".jpg"));
+    assert!(std::path::Path::new(&cov_rel)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg")));
 
     let full_cov = book_service.library_path().join(&cov_rel);
     assert!(full_cov.exists());
@@ -446,14 +448,11 @@ async fn test_calibre_library_import_with_progress_and_cancel() {
 
     // 1. Test normal progress tracking
     let mut progress_events = Vec::new();
-    let report = book_service.import_calibre_library_with_progress(
-        calibre_root,
-        true,
-        None,
-        |done, total, title| {
+    let report = book_service
+        .import_calibre_library_with_progress(calibre_root, true, None, |done, total, title| {
             progress_events.push((done, total, title.to_string()));
-        },
-    ).expect("import success");
+        })
+        .expect("import success");
 
     assert_eq!(report.books_imported, 2);
     assert!(!report.cancelled);
@@ -463,12 +462,9 @@ async fn test_calibre_library_import_with_progress_and_cancel() {
 
     // 2. Test cancellation token
     let cancel = AtomicBool::new(true);
-    let cancel_report = book_service.import_calibre_library_with_progress(
-        calibre_root,
-        true,
-        Some(&cancel),
-        |_, _, _| {},
-    ).expect("import handled with cancel");
+    let cancel_report = book_service
+        .import_calibre_library_with_progress(calibre_root, true, Some(&cancel), |_, _, _| {})
+        .expect("import handled with cancel");
 
     assert!(cancel_report.cancelled);
     assert_eq!(cancel_report.books_imported, 0);
@@ -891,7 +887,10 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
     let b3 = vellum_domain::Book::new("[Warhammer] Wulfrik", "C.L. Werner");
     let b4 = vellum_domain::Book::new("Fondation", "Isaac Asimov");
 
-    book_service.book_repo().save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()]).unwrap();
+    book_service
+        .book_repo()
+        .save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
+        .unwrap();
 
     let scan = book_service.scan_bracket_series().unwrap();
     assert_eq!(scan.total_books, 4);

@@ -1,4 +1,4 @@
-//! Icônes SVG vectorielles monochromes style Lucide (inspirées de BookOrbit).
+//! Icônes SVG vectorielles monochromes style Lucide (inspirées de `BookOrbit`).
 
 use dioxus::prelude::*;
 

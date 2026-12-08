@@ -56,7 +56,7 @@ fn row_to_book_mysql(mut row: mysql::Row) -> VellumResult<Book> {
 }
 
 fn upsert_book_mysql(tx: &mut mysql::Transaction<'_>, book: &Book) -> VellumResult<()> {
-    let is_fin: i32 = if book.is_finished { 1 } else { 0 };
+    let is_fin: i32 = i32::from(book.is_finished);
     let args = Params::Positional(vec![
         Value::from(&book.id),
         Value::from(&book.title),

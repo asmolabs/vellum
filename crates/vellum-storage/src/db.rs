@@ -492,8 +492,7 @@ impl Database {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|c| c > 0)
-            .unwrap_or(false);
+            .is_ok_and(|c| c > 0);
 
         if !has_isbn {
             let _ = conn.execute("ALTER TABLE books ADD COLUMN isbn TEXT;", []);
@@ -506,8 +505,7 @@ impl Database {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|c| c > 0)
-            .unwrap_or(false);
+            .is_ok_and(|c| c > 0);
 
         if !has_series {
             let _ = conn.execute("ALTER TABLE books ADD COLUMN series TEXT;", []);
@@ -521,8 +519,7 @@ impl Database {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|c| c > 0)
-            .unwrap_or(false);
+            .is_ok_and(|c| c > 0);
 
         if !has_language {
             let _ = conn.execute("ALTER TABLE books ADD COLUMN language TEXT;", []);

@@ -200,6 +200,12 @@ impl WasmPluginRunner {
 
         let out_ptr = ((packed as u64) >> 32) as usize;
         let out_len = ((packed as u64) & 0xFFFF_FFFF) as usize;
+        if out_len > self.limits.max_memory_bytes {
+            return Err(VellumError::Plugin(format!(
+                "WASM output length ({out_len} bytes) exceeds sandbox memory limit ({})",
+                self.limits.max_memory_bytes
+            )));
+        }
         let mut out_buf = vec![0u8; out_len];
         memory
             .read(&store, out_ptr, &mut out_buf)
@@ -298,5 +304,29 @@ mod tests {
             .expect("JSON hook should succeed");
         assert_eq!(res.value, payload);
         assert!(res.fuel_consumed > 0);
+    }
+
+    #[test]
+    fn test_run_json_hook_rejects_oversized_output_length() {
+        let runner = WasmPluginRunner::new(WasmExecutionLimits {
+            max_memory_bytes: 64 * 1024,
+            ..Default::default()
+        });
+        // Module returning out_len = 0x7FFF_FFFF (2 GiB) to attempt host OOM allocation
+        let wat = r#"
+            (module
+                (memory (export "memory") 1)
+                (func (export "alloc") (param $len i32) (result i32)
+                    i32.const 64
+                )
+                (func (export "evil") (param $ptr i32) (param $len i32) (result i64)
+                    i64.const 2147483647
+                )
+            )
+        "#;
+        let err = runner
+            .run_json_hook(wat.as_bytes(), "alloc", "evil", "{}")
+            .expect_err("oversized WASM output length must be rejected before allocation");
+        assert!(err.to_string().contains("exceeds sandbox memory limit"));
     }
 }

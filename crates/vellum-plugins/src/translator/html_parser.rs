@@ -1,4 +1,5 @@
 use regex::Regex;
+use std::fmt::Write as _;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
@@ -92,7 +93,7 @@ pub fn should_translate(text: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    trimmed.chars().any(|c| c.is_alphabetic())
+    trimmed.chars().any(char::is_alphabetic)
 }
 
 pub fn get_context(spans: &[TextSpan], index: usize, max_len: usize) -> Context {
@@ -297,7 +298,7 @@ pub fn rebuild_chapter_html(
     for (p, translated) in paragraphs.iter().zip(translated_inners.iter()) {
         if p.start >= last_idx && p.end <= html.len() {
             out.push_str(&html[last_idx..p.start]);
-            let open_tag = &p.raw_html[..p.raw_html.find('>').unwrap_or(0) + 1];
+            let open_tag = &p.raw_html[..=p.raw_html.find('>').unwrap_or(0)];
             let close_tag = &p.raw_html[p.raw_html.rfind('<').unwrap_or(p.raw_html.len())..];
             out.push_str(open_tag);
             out.push_str(translated);
@@ -327,14 +328,16 @@ pub fn build_bilingual_chapter(
 
             // Source with class
             let tag_name = &p.tag;
-            out.push_str(&format!(
-                "<{tag_name} class=\"vellum-bilingual-source\">{}</{tag_name}>\n",
+            let _ = writeln!(
+                out,
+                "<{tag_name} class=\"vellum-bilingual-source\">{}</{tag_name}>",
                 p.inner_html
-            ));
+            );
             // Target with class
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "<{tag_name} class=\"vellum-bilingual-target\">{translated}</{tag_name}>"
-            ));
+            );
             last_idx = p.end;
         }
     }

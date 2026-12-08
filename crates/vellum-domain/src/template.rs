@@ -4,7 +4,7 @@ use std::path::PathBuf;
 pub const DEFAULT_NAMING_TEMPLATE: &str =
     "{author}/{if_series:{series}/T.{series_index:02} - }{title}";
 
-/// Evaluates a book against a naming template and produces a relative PathBuf.
+/// Evaluates a book against a naming template and produces a relative `PathBuf`.
 /// Supported tokens:
 /// - `{title}`
 /// - `{author}`
@@ -61,11 +61,7 @@ impl NamingTemplate {
     fn evaluate_template(book: &Book, template: &str) -> String {
         let processed = Self::process_conditionals(book, template);
 
-        let has_series = book
-            .series
-            .as_deref()
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false);
+        let has_series = book.series.as_deref().is_some_and(|s| !s.trim().is_empty());
         let series_val = if has_series {
             Self::sanitize_component(book.series.as_deref().unwrap_or("").trim())
         } else {
@@ -128,11 +124,7 @@ impl NamingTemplate {
     }
 
     fn process_conditionals(book: &Book, template: &str) -> String {
-        let has_series = book
-            .series
-            .as_deref()
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false);
+        let has_series = book.series.as_deref().is_some_and(|s| !s.trim().is_empty());
 
         let mut result = String::with_capacity(template.len());
         let mut rest = template;

@@ -107,11 +107,7 @@ pub fn levenshtein(s1: &str, s2: &str) -> usize {
     for i in 1..=m {
         curr_row[0] = i;
         for j in 1..=n {
-            let cost = if s1_chars[i - 1] == s2_chars[j - 1] {
-                0
-            } else {
-                1
-            };
+            let cost = usize::from(s1_chars[i - 1] != s2_chars[j - 1]);
             curr_row[j] = (prev_row[j] + 1)
                 .min(curr_row[j - 1] + 1)
                 .min(prev_row[j - 1] + cost);
@@ -193,7 +189,7 @@ struct BookAuditKey {
 impl BookAuditKey {
     fn from_book(b: &Book) -> Self {
         let clean_isbn = b.isbn.as_deref().and_then(|isbn| {
-            let clean: String = isbn.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let clean: String = isbn.chars().filter(char::is_ascii_alphanumeric).collect();
             if clean.len() >= 10 {
                 Some(clean)
             } else {
@@ -272,7 +268,7 @@ fn compute_similarity_with_keys(
 }
 
 /// Calcule la similarité entre deux livres.
-/// Renvoie (score_entre_0_et_1, raison).
+/// Renvoie (`score_entre_0_et_1`, raison).
 pub fn compute_similarity(b1: &Book, b2: &Book) -> (f64, String) {
     let k1 = BookAuditKey::from_book(b1);
     let k2 = BookAuditKey::from_book(b2);
@@ -398,13 +394,8 @@ pub fn audit_library(books: &[Book], library_path: &Path) -> LibraryHealthReport
         let missing_description = book
             .description
             .as_deref()
-            .map(|d| d.trim().is_empty())
-            .unwrap_or(true);
-        let missing_isbn = book
-            .isbn
-            .as_deref()
-            .map(|i| i.trim().is_empty())
-            .unwrap_or(true);
+            .is_none_or(|d| d.trim().is_empty());
+        let missing_isbn = book.isbn.as_deref().is_none_or(|i| i.trim().is_empty());
         let missing_tags = book.tags.is_empty();
 
         let has_incomplete =

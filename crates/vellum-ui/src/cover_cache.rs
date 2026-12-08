@@ -16,7 +16,7 @@ static COVER_DATA_CACHE: LazyLock<RwLock<CoverCacheMap>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 fn default_library_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".vellum").join("library"))
+    Some(vellum_domain::AppConfig::from_env().library_path)
 }
 
 fn encode_file_to_data_uri(path: &Path) -> Option<String> {

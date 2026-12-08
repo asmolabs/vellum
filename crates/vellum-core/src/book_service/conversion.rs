@@ -71,10 +71,7 @@ impl BookService {
         let total = book_ids.len();
 
         for (idx, book_id) in book_ids.iter().enumerate() {
-            if cancel
-                .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
-                .unwrap_or(false)
-            {
+            if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
                 report.cancelled = true;
                 break;
             }
@@ -157,8 +154,7 @@ impl BookService {
 
         let book_dir_abs = source_abs
             .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| self.library_path.clone());
+            .map_or_else(|| self.library_path.clone(), std::path::Path::to_path_buf);
 
         let file_ext = if target_ext == "kepub" {
             "kepub.epub"
@@ -182,7 +178,7 @@ impl BookService {
             .to_string_lossy()
             .to_string();
 
-        let file_size = fs::metadata(&dest_abs).map(|m| m.len()).unwrap_or(0);
+        let file_size = fs::metadata(&dest_abs).map_or(0, |m| m.len());
         let fmt = BookFormat::new(target_ext, target_filename, dest_file_rel, file_size);
         book.add_format(fmt);
 
@@ -283,8 +279,8 @@ impl BookService {
         };
 
         let mut new_book = Book::new(clean_title, book.author.clone());
-        new_book.publisher = book.publisher.clone();
-        new_book.description = book.description.clone();
+        new_book.publisher.clone_from(&book.publisher);
+        new_book.description.clone_from(&book.description);
         new_book.cover_path = cover_path;
         for t in &book.tags {
             new_book.add_tag(t.clone());
@@ -293,7 +289,7 @@ impl BookService {
         let _ = self.tag_repo.save(&tag_tr);
         new_book.add_tag(tag_tr);
 
-        let file_size = fs::metadata(&dest_abs).map(|m| m.len()).unwrap_or(0);
+        let file_size = fs::metadata(&dest_abs).map_or(0, |m| m.len());
         let dest_file_rel = dest_abs
             .strip_prefix(&self.library_path)
             .unwrap_or(&dest_abs)
@@ -375,8 +371,7 @@ impl BookService {
 
         if !source_path.exists() {
             return Err(VellumError::NotFound(format!(
-                "Fichier source introuvable: {:?}",
-                source_path
+                "Fichier source introuvable: {source_path:?}"
             )));
         }
 

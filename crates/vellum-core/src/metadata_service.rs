@@ -42,13 +42,9 @@ impl MetadataService {
             meta.title = Some(fallback_title);
         }
         if meta.author.as_deref().unwrap_or("").trim().is_empty()
-            || meta
-                .author
-                .as_deref()
-                .map(|a| {
-                    a.eq_ignore_ascii_case("unknown") || a.eq_ignore_ascii_case("unknown author")
-                })
-                .unwrap_or(false)
+            || meta.author.as_deref().is_some_and(|a| {
+                a.eq_ignore_ascii_case("unknown") || a.eq_ignore_ascii_case("unknown author")
+            })
         {
             meta.author = Some(fallback_author);
         }

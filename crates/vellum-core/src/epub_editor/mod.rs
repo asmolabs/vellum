@@ -64,7 +64,7 @@ pub(super) fn normalize_zip_path(base_dir: &str, rel_path: &str) -> String {
 
 pub(super) fn strip_html_tags(s: &str) -> String {
     static TAG_RE: std::sync::LazyLock<Regex> =
-        std::sync::LazyLock::new(|| Regex::new(r#"(?is)<[^>]*>"#).expect("valid tag regex"));
+        std::sync::LazyLock::new(|| Regex::new(r"(?is)<[^>]*>").expect("valid tag regex"));
     let unescaped = TAG_RE.replace_all(s, " ");
     unescaped
         .split_whitespace()
@@ -157,7 +157,7 @@ mod tests {
 
         zip.start_file("OEBPS/ch1.xhtml", deflated).unwrap();
         zip.write_all(
-            r#"<!DOCTYPE html><html><head><title>Chapitre 1</title></head><body><h1>Chapitre 1 : Le Réveil</h1><p>Texte</p></body></html>"#.as_bytes(),
+            r"<!DOCTYPE html><html><head><title>Chapitre 1</title></head><body><h1>Chapitre 1 : Le Réveil</h1><p>Texte</p></body></html>".as_bytes(),
         )
         .unwrap();
 

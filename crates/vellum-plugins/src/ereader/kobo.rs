@@ -71,6 +71,13 @@ impl KoboSyncPlugin {
                     Value::String(vellum_domain::DEFAULT_NAMING_TEMPLATE.to_string()),
                     "Modèle utilisé pour nommer les dossiers et fichiers sur la liseuse (ex: {author}/{series}/T.{series_index:02} - {title})",
                 ),
+                ConfigField::new(
+                    "overwriteExisting",
+                    "Écraser les livres déjà présents",
+                    "boolean",
+                    Value::Bool(false),
+                    "Si désactivé (recommandé), Vellum conserve les fichiers déjà présents sur la Kobo afin de ne jamais réinitialiser votre suivi de lecture.",
+                ),
             ],
         };
 
@@ -101,6 +108,24 @@ impl VellumPlugin for KoboSyncPlugin {
             )
         }
     }
+}
+
+fn open_kobo_readonly(db_path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    let uri = format!(
+        "file:{}?immutable=1",
+        db_path
+            .to_string_lossy()
+            .replace('%', "%25")
+            .replace('#', "%23")
+            .replace('?', "%3F")
+    );
+    rusqlite::Connection::open_with_flags(
+        uri,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+    )
+    .or_else(|_| {
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    })
 }
 
 impl DeviceSyncPlugin for KoboSyncPlugin {
@@ -147,16 +172,20 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
     fn list_books(&self, mount_point: &Path) -> VellumResult<Vec<DeviceBookInfo>> {
         let db_path = mount_point.join(".kobo/KoboReader.sqlite");
         if db_path.exists() {
-            if let Ok(conn) = rusqlite::Connection::open_with_flags(
-                &db_path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            ) {
+            if let Ok(conn) = open_kobo_readonly(&db_path) {
                 let mut stmt = conn
                     .prepare(
-                        "SELECT ContentID, Title, Attribution, ___PercentRead, MimeType 
+                        "SELECT ContentID, Title, Attribution, ___PercentRead, MimeType, ___FileSize 
                          FROM content 
                          WHERE ContentType = 6",
                     )
+                    .or_else(|_| {
+                        conn.prepare(
+                            "SELECT ContentID, Title, Attribution, ___PercentRead, MimeType, 0 
+                             FROM content 
+                             WHERE ContentType = 6",
+                        )
+                    })
                     .map_err(|e| VellumError::Plugin(format!("Erreur SQL Kobo: {e}")))?;
 
                 let rows = stmt
@@ -166,7 +195,8 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                         let author: Option<String> = row.get(2)?;
                         let pct: Option<f64> = row.get(3)?;
                         let _mime: Option<String> = row.get(4)?;
-                        Ok((content_id, title, author, pct))
+                        let file_size: Option<i64> = row.get(5)?;
+                        Ok((content_id, title, author, pct, file_size))
                     })
                     .map_err(|e| {
                         VellumError::Plugin(format!("Erreur lecture content Kobo: {e}"))
@@ -174,7 +204,7 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
 
                 let mut books = Vec::new();
                 for r in rows.flatten() {
-                    let (content_id, title, author, pct) = r;
+                    let (content_id, title, author, pct, file_size) = r;
                     let file_path = PathBuf::from(&content_id);
                     let full_path = if file_path.is_absolute() {
                         file_path.clone()
@@ -182,7 +212,7 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                         mount_point.join(&file_path)
                     };
 
-                    let size = std::fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0);
+                    let size = file_size.unwrap_or(0).max(0) as u64;
                     let ext = full_path
                         .extension()
                         .and_then(|e| e.to_str())
@@ -265,9 +295,30 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
         let is_kepub = export_fmt == "kepub" && src_ext == "epub";
         let target_ext = if is_kepub { "kepub.epub" } else { &src_ext };
 
+        let overwrite_existing = config
+            .get("overwriteExisting")
+            .and_then(|v| {
+                v.as_bool().or_else(|| {
+                    v.as_str().map(|s| {
+                        matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+                    })
+                })
+            })
+            .unwrap_or(false);
+
         let relative_dest =
             vellum_domain::NamingTemplate::format_filename(book, template_str, target_ext);
         let dest_file = mount_point.join(target_folder_name).join(relative_dest);
+
+        // Préserver le suivi de lecture Kobo : ne pas réécrire un fichier déjà présent sur la liseuse
+        // (sinon Kobo le ré-importe au débranchement et remet ___PercentRead à 0).
+        if dest_file.exists() && !overwrite_existing {
+            tracing::info!(
+                "Livre déjà présent sur la Kobo (suivi préservé, non écrasé): {}",
+                dest_file.display()
+            );
+            return Ok(dest_file);
+        }
 
         if let Some(parent) = dest_file.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
@@ -294,11 +345,8 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             return Ok(Vec::new());
         }
 
-        let conn = rusqlite::Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
+        let conn = open_kobo_readonly(&db_path)
+            .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
 
         let mut stmt = conn
             .prepare(
@@ -350,11 +398,8 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
             return Ok(Vec::new());
         }
 
-        let conn = rusqlite::Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
+        let conn = open_kobo_readonly(&db_path)
+            .map_err(|e| VellumError::Plugin(format!("Erreur accès KoboReader.sqlite: {e}")))?;
 
         let mut stmt = conn
             .prepare(
@@ -435,7 +480,7 @@ impl KoboSyncPlugin {
                             .and_then(|s| s.to_str())
                             .unwrap_or("book")
                             .to_string();
-                        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
 
                         out.push(DeviceBookInfo {

@@ -80,10 +80,9 @@ pub fn BracketSeriesModal(
             let bs_task = bs.clone();
             spawn(async move {
                 let count_to_apply = to_apply.len();
-                let res = tokio::task::spawn_blocking(move || {
-                    bs_task.apply_bracket_series(&to_apply)
-                })
-                .await;
+                let res =
+                    tokio::task::spawn_blocking(move || bs_task.apply_bracket_series(&to_apply))
+                        .await;
                 is_applying.set(false);
                 match res {
                     Ok(Ok(_updated)) => {
@@ -214,7 +213,7 @@ pub fn BracketSeriesModal(
                                         {
                                             let b_id = c.book_id.clone();
                                             let is_checked = selected_ids.read().contains(&b_id);
-                                            let idx_str = c.series_index.map(|i| if i.fract() == 0.0 { format!("{}", i as i64) } else { format!("{:.1}", i) }).unwrap_or_else(|| "—".to_string());
+                                            let idx_str = c.series_index.map_or_else(|| "—".to_string(), |i| if i.fract() == 0.0 { format!("{}", i as i64) } else { format!("{i:.1}") });
                                             let lang_str = c.language.as_deref().unwrap_or("—");
                                             rsx! {
                                                 tr {

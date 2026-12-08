@@ -18,12 +18,14 @@ pub fn default_data_dir() -> PathBuf {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".vellum")
-        })
+        .map_or_else(
+            || {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".vellum")
+            },
+            PathBuf::from,
+        )
 }
 
 pub fn load_connection_profile(data_dir: &Path) -> ConnectionProfile {

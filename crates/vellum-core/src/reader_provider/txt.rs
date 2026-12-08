@@ -49,8 +49,7 @@ impl TextContentProvider {
                     let formatted = section_text
                         .split("\n\n")
                         .map(|p| format!("<p>{}</p>", escape_html(p.trim()).replace('\n', "<br/>")))
-                        .collect::<Vec<_>>()
-                        .join("");
+                        .collect::<String>();
 
                     sections.push((title, formatted));
                 }

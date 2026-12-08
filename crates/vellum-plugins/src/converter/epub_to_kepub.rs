@@ -48,11 +48,11 @@ impl VellumPlugin for EpubToKepubConverterPlugin {
 }
 
 impl BookConverterPlugin for EpubToKepubConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "epub"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "kepub"
     }
 

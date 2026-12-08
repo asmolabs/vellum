@@ -34,8 +34,7 @@ impl CalibreImporter {
     pub fn is_calibre_library(path: &Path) -> bool {
         if path.is_file() {
             path.file_name()
-                .map(|n| n.to_string_lossy().eq_ignore_ascii_case("metadata.db"))
-                .unwrap_or(false)
+                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("metadata.db"))
         } else {
             path.join("metadata.db").exists()
         }
@@ -54,8 +53,7 @@ impl CalibreImporter {
             let db_path = path.join("metadata.db");
             if !db_path.exists() {
                 return Err(VellumError::NotFound(format!(
-                    "Aucun fichier 'metadata.db' trouvé dans {:?}",
-                    path
+                    "Aucun fichier 'metadata.db' trouvé dans {path:?}"
                 )));
             }
             Ok((path.to_path_buf(), db_path))
@@ -103,31 +101,57 @@ impl CalibreImporter {
         let existing_tables: std::collections::HashSet<String> = {
             let mut stmt = conn
                 .prepare("SELECT lower(name) FROM sqlite_master WHERE type='table'")
-                .map_err(|e| VellumError::Database(format!("Erreur lecture tables Calibre: {e}")))?;
+                .map_err(|e| {
+                    VellumError::Database(format!("Erreur lecture tables Calibre: {e}"))
+                })?;
             let rows = stmt
                 .query_map([], |row| row.get::<_, String>(0))
-                .map_err(|e| VellumError::Database(format!("Erreur parcours tables Calibre: {e}")))?;
+                .map_err(|e| {
+                    VellumError::Database(format!("Erreur parcours tables Calibre: {e}"))
+                })?;
             rows.filter_map(Result::ok).collect()
         };
 
         // Check which columns exist in the books table
         let books_columns: std::collections::HashSet<String> = {
-            let mut stmt = conn
-                .prepare("PRAGMA table_info(books)")
-                .map_err(|e| VellumError::Database(format!("Erreur lecture colonnes Calibre: {e}")))?;
+            let mut stmt = conn.prepare("PRAGMA table_info(books)").map_err(|e| {
+                VellumError::Database(format!("Erreur lecture colonnes Calibre: {e}"))
+            })?;
             let rows = stmt
                 .query_map([], |row| row.get::<_, String>(1))
-                .map_err(|e| VellumError::Database(format!("Erreur parcours colonnes Calibre: {e}")))?;
+                .map_err(|e| {
+                    VellumError::Database(format!("Erreur parcours colonnes Calibre: {e}"))
+                })?;
             rows.filter_map(Result::ok)
                 .map(|s| s.to_ascii_lowercase())
                 .collect()
         };
 
-        let pubdate_col = if books_columns.contains("pubdate") { "pubdate" } else { "NULL" };
-        let series_idx_col = if books_columns.contains("series_index") { "series_index" } else { "NULL" };
-        let isbn_col = if books_columns.contains("isbn") { "isbn" } else { "NULL" };
-        let path_col = if books_columns.contains("path") { "path" } else { "NULL" };
-        let has_cover_col = if books_columns.contains("has_cover") { "has_cover" } else { "0" };
+        let pubdate_col = if books_columns.contains("pubdate") {
+            "pubdate"
+        } else {
+            "NULL"
+        };
+        let series_idx_col = if books_columns.contains("series_index") {
+            "series_index"
+        } else {
+            "NULL"
+        };
+        let isbn_col = if books_columns.contains("isbn") {
+            "isbn"
+        } else {
+            "NULL"
+        };
+        let path_col = if books_columns.contains("path") {
+            "path"
+        } else {
+            "NULL"
+        };
+        let has_cover_col = if books_columns.contains("has_cover") {
+            "has_cover"
+        } else {
+            "0"
+        };
 
         // 1. Query all books in Calibre
         let books_query = format!(
@@ -144,7 +168,9 @@ impl CalibreImporter {
             .query_map([], |row| {
                 Ok(CalibreRawBook {
                     id: row.get::<_, i64>(0)?,
-                    title: row.get::<_, Option<String>>(1)?.unwrap_or_else(|| "Sans titre".to_string()),
+                    title: row
+                        .get::<_, Option<String>>(1)?
+                        .unwrap_or_else(|| "Sans titre".to_string()),
                     pubdate: row.get::<_, Option<String>>(2)?,
                     series_idx: row.get::<_, Option<f64>>(3)?,
                     isbn: row.get::<_, Option<String>>(4)?,
@@ -167,55 +193,67 @@ impl CalibreImporter {
             None
         };
 
-        let mut authors_stmt = if existing_tables.contains("authors") && existing_tables.contains("books_authors_link") {
+        let mut authors_stmt = if existing_tables.contains("authors")
+            && existing_tables.contains("books_authors_link")
+        {
             conn.prepare(
                 "SELECT a.name 
                  FROM authors a 
                  JOIN books_authors_link bal ON a.id = bal.author 
                  WHERE bal.book = ?1 
                  ORDER BY bal.id ASC",
-            ).ok()
+            )
+            .ok()
         } else {
             None
         };
 
-        let mut series_stmt = if existing_tables.contains("series") && existing_tables.contains("books_series_link") {
+        let mut series_stmt = if existing_tables.contains("series")
+            && existing_tables.contains("books_series_link")
+        {
             conn.prepare(
                 "SELECT s.name 
                  FROM series s 
                  JOIN books_series_link bsl ON s.id = bsl.series 
                  WHERE bsl.book = ?1 
                  LIMIT 1",
-            ).ok()
+            )
+            .ok()
         } else {
             None
         };
 
-        let mut tags_stmt = if existing_tables.contains("tags") && existing_tables.contains("books_tags_link") {
-            conn.prepare(
-                "SELECT t.name 
+        let mut tags_stmt =
+            if existing_tables.contains("tags") && existing_tables.contains("books_tags_link") {
+                conn.prepare(
+                    "SELECT t.name 
                  FROM tags t 
                  JOIN books_tags_link btl ON t.id = btl.tag 
                  WHERE btl.book = ?1",
-            ).ok()
-        } else {
-            None
-        };
+                )
+                .ok()
+            } else {
+                None
+            };
 
-        let mut pub_stmt = if existing_tables.contains("publishers") && existing_tables.contains("books_publishers_link") {
+        let mut pub_stmt = if existing_tables.contains("publishers")
+            && existing_tables.contains("books_publishers_link")
+        {
             conn.prepare(
                 "SELECT p.name 
                  FROM publishers p 
                  JOIN books_publishers_link bpl ON p.id = bpl.publisher 
                  WHERE bpl.book = ?1 
                  LIMIT 1",
-            ).ok()
+            )
+            .ok()
         } else {
             None
         };
 
         let mut comm_stmt = if existing_tables.contains("comments") {
-            conn.prepare("SELECT text FROM comments WHERE book = ?1 LIMIT 1").ok()
+            conn.prepare("SELECT text FROM comments WHERE book = ?1 LIMIT 1")
+                .ok()
         } else {
             None
         };
@@ -225,7 +263,8 @@ impl CalibreImporter {
                 "SELECT format, uncompressed_size, name 
                  FROM data 
                  WHERE book = ?1",
-            ).ok()
+            )
+            .ok()
         } else {
             None
         };
@@ -256,9 +295,10 @@ impl CalibreImporter {
             // Fetch ISBN: prefer identifiers table if isbn not on books table, or fallback
             let final_isbn = match raw.isbn {
                 Some(ref val) if !val.trim().is_empty() => Some(val.clone()),
-                _ => ident_stmt
-                    .as_mut()
-                    .and_then(|stmt| stmt.query_row([calibre_id], |row| row.get::<_, String>(0)).ok()),
+                _ => ident_stmt.as_mut().and_then(|stmt| {
+                    stmt.query_row([calibre_id], |row| row.get::<_, String>(0))
+                        .ok()
+                }),
             };
 
             // 2. Fetch authors for this book
@@ -348,8 +388,7 @@ impl CalibreImporter {
             // 9. Handle Cover
             let calibre_book_folder = rel_path
                 .as_ref()
-                .map(|p| root_dir.join(p))
-                .unwrap_or_else(|| root_dir.clone());
+                .map_or_else(|| root_dir.clone(), |p| root_dir.join(p));
 
             let mut cover_relative_path = None;
             if has_cover.unwrap_or(0) > 0 {

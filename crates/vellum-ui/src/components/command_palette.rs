@@ -25,6 +25,7 @@ pub enum PaletteAction {
     OpenContentSearch,
     OpenBulkRegex,
     OpenBracketSeries,
+    OpenBracketTitles,
     DetectLanguages,
     OpenImportRules,
     OpenDeviceManager,
@@ -150,6 +151,11 @@ pub fn CommandPalette(
             translate(locale, "tools.bracket_series"),
             PaletteAction::OpenBracketSeries,
             "série saga crochets extraire déduire tomes brackets",
+        ),
+        (
+            translate(locale, "tools.bracket_titles"),
+            PaletteAction::OpenBracketTitles,
+            "générer titre titres série crochets préfixer tomes brackets",
         ),
         (
             translate(locale, "tools.detect_languages"),
@@ -318,7 +324,7 @@ pub fn CommandPalette(
                                 let book_for_read = b.clone();
                                 let series_info = if let Some(ref s) = b.series {
                                     if let Some(idx) = b.series_index {
-                                        format!(" • {s} #{}", idx)
+                                        format!(" • {s} #{idx}")
                                     } else {
                                         format!(" • {s}")
                                     }

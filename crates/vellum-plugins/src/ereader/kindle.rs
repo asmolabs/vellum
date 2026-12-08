@@ -171,7 +171,7 @@ impl DeviceSyncPlugin for KindleSyncPlugin {
 
         let gen_thumbnails = config
             .get("generateThumbnails")
-            .and_then(|v| v.as_bool())
+            .and_then(serde_json::Value::as_bool)
             .unwrap_or(true);
 
         let template_str = config
@@ -284,7 +284,11 @@ impl KindleSyncPlugin {
                 if p.is_dir() {
                     let dir_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     // Skip hidden dirs and sidecar annotation folders (.sdr)
-                    if !dir_name.starts_with('.') && !dir_name.ends_with(".sdr") {
+                    if !dir_name.starts_with('.')
+                        && !std::path::Path::new(dir_name)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("sdr"))
+                    {
                         let _ = self.scan_documents_dir(&p, mount, out);
                     }
                 } else if p.is_file() {
@@ -309,7 +313,7 @@ impl KindleSyncPlugin {
                             .and_then(|s| s.to_str())
                             .unwrap_or("book")
                             .to_string();
-                        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
 
                         out.push(DeviceBookInfo {

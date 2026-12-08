@@ -54,7 +54,11 @@ impl EpubEditor {
             for item in opf_doc.descendants().filter(|n| n.has_tag_name("item")) {
                 let media_type = item.attribute("media-type").unwrap_or("");
                 let href = item.attribute("href").unwrap_or("");
-                if media_type == "application/x-dtbncx+xml" || href.ends_with(".ncx") {
+                if media_type == "application/x-dtbncx+xml"
+                    || std::path::Path::new(href)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ncx"))
+                {
                     ncx_path = Some(normalize_zip_path(&opf_dir, href));
                     break;
                 }
@@ -135,7 +139,11 @@ impl EpubEditor {
             for item in opf_doc.descendants().filter(|n| n.has_tag_name("item")) {
                 let media_type = item.attribute("media-type").unwrap_or("");
                 let href = item.attribute("href").unwrap_or("");
-                if media_type == "application/x-dtbncx+xml" || href.ends_with(".ncx") {
+                if media_type == "application/x-dtbncx+xml"
+                    || std::path::Path::new(href)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ncx"))
+                {
                     ncx_target_path = Some(normalize_zip_path(&opf_dir, href));
                     break;
                 }
@@ -233,6 +241,13 @@ impl EpubEditor {
 
     /// Automatically scans chapter HTML documents for headings (h1, h2, title) to build a clean TOC
     pub fn generate_toc_from_headings(epub_path: &Path) -> VellumResult<Vec<EpubTocEntry>> {
+        static HEADING_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+            Regex::new(r"(?is)<h([1-3])(\s+[^>]*)?>(.*?)</h[1-3]>").expect("valid heading regex")
+        });
+        static ID_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+            Regex::new(r#"id=["']([^"']+)["']"#).expect("valid id regex")
+        });
+
         let file = File::open(epub_path)?;
         let mut zip = ZipArchive::new(file)
             .map_err(|e| VellumError::InvalidArgument(format!("Archive zip invalide: {e}")))?;
@@ -276,12 +291,6 @@ impl EpubEditor {
 
         let mut entries = Vec::new();
         let mut play_order = 1usize;
-        static HEADING_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-            Regex::new(r#"(?is)<h([1-3])(\s+[^>]*)?>(.*?)</h[1-3]>"#).expect("valid heading regex")
-        });
-        static ID_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-            Regex::new(r#"id=["']([^"']+)["']"#).expect("valid id regex")
-        });
         let heading_re = &*HEADING_RE;
         let id_re = &*ID_RE;
 
@@ -306,8 +315,8 @@ impl EpubEditor {
 
             let mut file_headings = Vec::new();
             for cap in heading_re.captures_iter(&content) {
-                let attrs = cap.get(2).map(|m| m.as_str()).unwrap_or("");
-                let body = cap.get(3).map(|m| m.as_str()).unwrap_or("");
+                let attrs = cap.get(2).map_or("", |m| m.as_str());
+                let body = cap.get(3).map_or("", |m| m.as_str());
                 let clean_text = strip_html_tags(body);
 
                 if !clean_text.is_empty() {
@@ -321,21 +330,10 @@ impl EpubEditor {
                 }
             }
 
-            if !file_headings.is_empty() {
-                for (heading_text, target_href) in file_headings {
-                    entries.push(EpubTocEntry {
-                        id: format!("heading-{play_order}"),
-                        label: heading_text,
-                        href: target_href,
-                        play_order,
-                        children: Vec::new(),
-                    });
-                    play_order += 1;
-                }
-            } else {
+            if file_headings.is_empty() {
                 // Fallback to title tag or filename
                 static TITLE_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-                    Regex::new(r#"(?is)<title[^>]*>(.*?)</title>"#).expect("valid title regex")
+                    Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex")
                 });
                 let title_re = &*TITLE_RE;
                 let title = title_re
@@ -358,6 +356,17 @@ impl EpubEditor {
                     children: Vec::new(),
                 });
                 play_order += 1;
+            } else {
+                for (heading_text, target_href) in file_headings {
+                    entries.push(EpubTocEntry {
+                        id: format!("heading-{play_order}"),
+                        label: heading_text,
+                        href: target_href,
+                        play_order,
+                        children: Vec::new(),
+                    });
+                    play_order += 1;
+                }
             }
         }
 

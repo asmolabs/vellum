@@ -1,5 +1,6 @@
 //! Flux Atom OPDS v1.2, utilitaires XML/MIME et téléchargement de fichiers et couvertures.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxPath, Query, State};
@@ -105,64 +106,58 @@ pub(super) async fn books_catalog_handler(
 
     for b in books {
         xml.push_str("  <entry>\n");
-        xml.push_str(&format!("    <title>{}</title>\n", escape_xml(&b.title)));
-        xml.push_str(&format!("    <id>urn:vellum:book:{}</id>\n", b.id));
-        xml.push_str(&format!("    <updated>{}</updated>\n", b.added_at));
-        xml.push_str(&format!(
-            "    <author><name>{}</name></author>\n",
+        let _ = writeln!(xml, "    <title>{}</title>", escape_xml(&b.title));
+        let _ = writeln!(xml, "    <id>urn:vellum:book:{}</id>", b.id);
+        let _ = writeln!(xml, "    <updated>{}</updated>", b.added_at);
+        let _ = writeln!(
+            xml,
+            "    <author><name>{}</name></author>",
             escape_xml(&b.author)
-        ));
+        );
 
         if let Some(ref publ) = b.publisher {
             if !publ.trim().is_empty() {
-                xml.push_str(&format!(
-                    "    <dc:publisher>{}</dc:publisher>\n",
-                    escape_xml(publ)
-                ));
+                let _ = writeln!(xml, "    <dc:publisher>{}</dc:publisher>", escape_xml(publ));
             }
         }
         if let Some(ref date) = b.publish_date {
             if !date.trim().is_empty() {
-                xml.push_str(&format!("    <dc:date>{}</dc:date>\n", escape_xml(date)));
+                let _ = writeln!(xml, "    <dc:date>{}</dc:date>", escape_xml(date));
             }
         }
         if let Some(ref desc) = b.description {
             if !desc.trim().is_empty() {
-                xml.push_str(&format!(
-                    "    <summary type=\"text\">{}</summary>\n",
+                let _ = writeln!(
+                    xml,
+                    "    <summary type=\"text\">{}</summary>",
                     escape_xml(desc)
-                ));
+                );
             }
         }
 
         for t in &b.tags {
-            xml.push_str(&format!(
-                "    <category term=\"{}\" label=\"{}\"/>\n",
+            let _ = writeln!(
+                xml,
+                "    <category term=\"{}\" label=\"{}\"/>",
                 escape_xml(&t.name),
                 escape_xml(&t.name)
-            ));
+            );
         }
 
         if b.cover_path.is_some() {
-            xml.push_str(&format!(
-                "    <link rel=\"http://opds-spec.org/image\" href=\"/opds/covers/{}\" type=\"image/jpeg\"/>\n",
-                b.id
-            ));
-            xml.push_str(&format!(
-                "    <link rel=\"http://opds-spec.org/image/thumbnail\" href=\"/opds/covers/{}\" type=\"image/jpeg\"/>\n",
-                b.id
-            ));
+            let _ = writeln!(xml, "    <link rel=\"http://opds-spec.org/image\" href=\"/opds/covers/{}\" type=\"image/jpeg\"/>",
+                b.id);
+            let _ = writeln!(xml, "    <link rel=\"http://opds-spec.org/image/thumbnail\" href=\"/opds/covers/{}\" type=\"image/jpeg\"/>",
+                b.id);
         }
 
         for fmt in &b.formats {
             let mime = get_mime_type(&fmt.format);
-            xml.push_str(&format!(
-                "    <link rel=\"http://opds-spec.org/acquisition\" href=\"/opds/download/{}/{}\" type=\"{}\" length=\"{}\"/>\n",
+            let _ = writeln!(xml, "    <link rel=\"http://opds-spec.org/acquisition\" href=\"/opds/download/{}/{}\" type=\"{}\" length=\"{}\"/>",
                 b.id,
                 fmt.format.to_lowercase(),
                 mime,
-                fmt.filesize
-            ));
+                fmt.filesize);
         }
 
         xml.push_str("  </entry>\n");

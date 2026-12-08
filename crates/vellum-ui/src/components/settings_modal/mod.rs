@@ -56,11 +56,10 @@ pub fn SettingsModal(
     on_close: EventHandler<()>,
 ) -> Element {
     let opds_url = format!("http://localhost:{opds_port}/opds");
-    let folder_display = sync_config
-        .sync_folder_path
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| translate(locale, "settings.no_folder").to_string());
+    let folder_display = sync_config.sync_folder_path.as_ref().map_or_else(
+        || translate(locale, "settings.no_folder").to_string(),
+        |p| p.display().to_string(),
+    );
 
     let (sync_badge_text, sync_badge_style) = if sync_available && sync_config.enabled {
         (
@@ -238,7 +237,7 @@ pub fn SettingsModal(
                                 {translate(locale, "settings.sync_mode_api")}
                             }
                             button {
-                                class: if !is_api_mode { "btn btn-primary" } else { "btn btn-secondary" },
+                                class: if is_api_mode { "btn btn-secondary" } else { "btn btn-primary" },
                                 style: "flex: 1; font-size: 11px; padding: 6px 10px;",
                                 onclick: move |_| on_set_sync_mode.call(CloudSyncMode::GoogleDriveFolder),
                                 {translate(locale, "settings.sync_mode_folder")}

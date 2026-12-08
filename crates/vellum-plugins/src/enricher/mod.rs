@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 mod comicvine;
 mod google_books;
 mod hardcover;
@@ -137,7 +138,7 @@ impl VellumPlugin for GoogleBooksEnricherPlugin {
             let mut url =
                 "https://www.googleapis.com/books/v1/volumes?q=test&maxResults=1".to_string();
             if !api_key.is_empty() {
-                url.push_str(&format!("&key={api_key}"));
+                let _ = write!(url, "&key={api_key}");
             }
 
             let Some(client) = Self::shared_http_client() else {
@@ -147,10 +148,10 @@ impl VellumPlugin for GoogleBooksEnricherPlugin {
             match client.get(&url).send() {
                 Ok(resp) => match resp.status().as_u16() {
                     200 => {
-                        let suffix = if !api_key.is_empty() {
-                            " Clé API valide."
-                        } else {
+                        let suffix = if api_key.is_empty() {
                             " (Mode public sans quota)"
+                        } else {
+                            " Clé API valide."
                         };
                         TestResult::ok(format!(
                             "Connexion réussie à Google Books API (HTTP 200) !{suffix}"

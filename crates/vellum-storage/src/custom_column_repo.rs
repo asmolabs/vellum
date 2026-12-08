@@ -131,14 +131,16 @@ impl CustomColumnRepository {
                     .map_err(|e| VellumError::Database(e.to_string()))?;
                 Ok(rows
                     .into_iter()
-                    .map(|(id, key, label, raw_type, created_at)| CustomColumnDefinition {
-                        id,
-                        key,
-                        label,
-                        column_type: CustomColumnType::parse(&raw_type)
-                            .unwrap_or(CustomColumnType::Text),
-                        created_at,
-                    })
+                    .map(
+                        |(id, key, label, raw_type, created_at)| CustomColumnDefinition {
+                            id,
+                            key,
+                            label,
+                            column_type: CustomColumnType::parse(&raw_type)
+                                .unwrap_or(CustomColumnType::Text),
+                            created_at,
+                        },
+                    )
                     .collect())
             }
         }
@@ -200,16 +202,16 @@ impl CustomColumnRepository {
                         (key,),
                     )
                     .map_err(|e| VellumError::Database(e.to_string()))?;
-                Ok(row.map(|(id, key, label, raw_type, created_at)| {
-                    CustomColumnDefinition {
+                Ok(row.map(
+                    |(id, key, label, raw_type, created_at)| CustomColumnDefinition {
                         id,
                         key,
                         label,
                         column_type: CustomColumnType::parse(&raw_type)
                             .unwrap_or(CustomColumnType::Text),
                         created_at,
-                    }
-                }))
+                    },
+                ))
             }
         }
     }

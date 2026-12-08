@@ -1,4 +1,4 @@
-use regex::Regex;
+use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use vellum_domain::{VellumError, VellumResult};
 
@@ -41,9 +41,13 @@ pub struct BulkRegexReport {
 impl BookService {
     /// Applique (ou prévisualise si `dry_run`) un rechercher/remplacer par expression régulière sur un lot de livres.
     pub fn bulk_regex_replace(&self, req: BulkRegexRequest) -> VellumResult<BulkRegexReport> {
-        let re = Regex::new(&req.pattern).map_err(|e| {
-            VellumError::InvalidArgument(format!("Expression régulière invalide : {e}"))
-        })?;
+        let re = RegexBuilder::new(&req.pattern)
+            .size_limit(2 * 1024 * 1024)
+            .dfa_size_limit(2 * 1024 * 1024)
+            .build()
+            .map_err(|e| {
+                VellumError::InvalidArgument(format!("Expression régulière invalide : {e}"))
+            })?;
 
         let mut report = BulkRegexReport::default();
 

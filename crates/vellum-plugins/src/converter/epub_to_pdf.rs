@@ -1,6 +1,7 @@
 use crate::converter::epub_to_text::html_to_plain_text;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -58,11 +59,11 @@ impl VellumPlugin for EpubToPdfConverterPlugin {
 }
 
 impl BookConverterPlugin for EpubToPdfConverterPlugin {
-    fn source_format(&self) -> &str {
+    fn source_format(&self) -> &'static str {
         "epub"
     }
 
-    fn target_format(&self) -> &str {
+    fn target_format(&self) -> &'static str {
         "pdf"
     }
 
@@ -99,7 +100,14 @@ fn extract_lines_from_epub(epub_file: &Path) -> VellumResult<Vec<String>> {
                 .ok()
                 .and_then(|e| e.name().ok().map(|n| n.to_string()))
         })
-        .filter(|n| n.ends_with(".xhtml") || n.ends_with(".html"))
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+                || std::path::Path::new(n)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+        })
         .collect();
     names.sort();
 
@@ -140,9 +148,10 @@ fn generate_a4_text_pdf(lines: &[String], font_size: f32) -> Vec<u8> {
                 y = page_height - margin;
             }
             let safe = sanitize_pdf_string(&wrapped);
-            cur_stream.push_str(&format!(
-                "BT /F1 {font_size:.1} Tf {margin:.1} {y:.1} Td ({safe}) Tj ET\n"
-            ));
+            let _ = writeln!(
+                cur_stream,
+                "BT /F1 {font_size:.1} Tf {margin:.1} {y:.1} Td ({safe}) Tj ET"
+            );
             y -= leading;
         }
     }

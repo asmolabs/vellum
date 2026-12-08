@@ -26,7 +26,7 @@ pub fn compute_media_counts(books: &[Book]) -> (usize, usize, usize) {
     (books_count, audio_count, comics_count)
 }
 
-/// Computes metadata completeness `(percentage 0..=100, missing_field_labels)` for a book (BookOrbit MetadataScore).
+/// Computes metadata completeness `(percentage 0..=100, missing_field_labels)` for a book (`BookOrbit` `MetadataScore`).
 pub fn compute_metadata_score(book: &Book) -> (u8, Vec<&'static str>) {
     let checks: [(&'static str, bool); 8] = [
         ("Titre", !book.title.trim().is_empty()),

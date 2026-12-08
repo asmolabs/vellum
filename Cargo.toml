@@ -66,17 +66,42 @@ tempfile = "3.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unreachable_pub = "allow"
 
 [workspace.lints.clippy]
 unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+uninlined_format_args = "warn"
+map_unwrap_or = "warn"
+format_push_string = "warn"
+redundant_closure_for_method_calls = "warn"
+needless_raw_string_hashes = "warn"
+items_after_statements = "warn"
+doc_markdown = "warn"
+unnecessary_literal_bound = "warn"
+assigning_clones = "warn"
+if_not_else = "warn"
+bool_to_int_with_if = "warn"
+single_match_else = "warn"
+manual_let_else = "warn"
+trivially_copy_pass_by_ref = "warn"
+unnecessary_join = "warn"
+match_same_arms = "warn"
+needless_continue = "warn"
+implicit_clone = "warn"
+default_trait_access = "warn"
+range_plus_one = "warn"
+case_sensitive_file_extension_comparisons = "warn"
 
 # Optimisations d'espace disque et de mémoire pour Dev & Tests
 [profile.dev]
-debug = 1 # Conserve les numéros de ligne pour les backtraces tout en divisant la taille par 4
+debug = "line-tables-only" # Numéros de ligne pour les backtraces avec un minimum d'espace disque
 split-debuginfo = "unpacked"
 
 [profile.test]
-debug = 1
+debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
 # Zéro symbole de debug pour les dépendances externes tierces (Tokio, Dioxus, Wry...)

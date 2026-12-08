@@ -1,4 +1,4 @@
-//! Écrans dédiés inspirés de BookOrbit : Auteurs, Séries/Sagas, Historique de lecture et Annotations.
+//! Écrans dédiés inspirés de `BookOrbit` : Auteurs, Séries/Sagas, Historique de lecture et Annotations.
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,7 +31,11 @@ pub fn AuthorsView(
     let mut visible_count = use_signal(|| 60_usize);
 
     use_effect(move || {
-        let _ = (local_q.read().clone(), *active_letter.read(), *sort_by_count.read());
+        let _ = (
+            local_q.read().clone(),
+            *active_letter.read(),
+            *sort_by_count.read(),
+        );
         visible_count.set(60);
     });
 
@@ -193,6 +197,7 @@ struct SeriesItem {
     name: String,
     total: usize,
     finished: usize,
+    on_device_count: usize,
     covers: Vec<(String, Option<String>)>,
     lang_counts: HashMap<String, usize>,
 }
@@ -203,6 +208,8 @@ pub fn SeriesView(
     books: Vec<Book>,
     mut selected_series: Signal<Option<String>>,
     mut view_mode: Signal<ViewMode>,
+    #[props(default)] has_connected_device: bool,
+    #[props(default)] on_device_book_ids: HashSet<String>,
 ) -> Element {
     let mut local_q = use_signal(String::new);
     let mut sort_by_count = use_signal(|| false);
@@ -210,7 +217,11 @@ pub fn SeriesView(
     let mut visible_count = use_signal(|| 60_usize);
 
     use_effect(move || {
-        let _ = (local_q.read().clone(), *active_letter.read(), *sort_by_count.read());
+        let _ = (
+            local_q.read().clone(),
+            *active_letter.read(),
+            *sort_by_count.read(),
+        );
         visible_count.set(60);
     });
 
@@ -220,16 +231,22 @@ pub fn SeriesView(
             if let Some(ref s) = b.series {
                 let trimmed = s.trim();
                 if !trimmed.is_empty() {
-                    let entry = map.entry(trimmed.to_string()).or_insert_with(|| SeriesItem {
-                        name: trimmed.to_string(),
-                        total: 0,
-                        finished: 0,
-                        covers: Vec::with_capacity(3),
-                        lang_counts: HashMap::new(),
-                    });
+                    let entry = map
+                        .entry(trimmed.to_string())
+                        .or_insert_with(|| SeriesItem {
+                            name: trimmed.to_string(),
+                            total: 0,
+                            finished: 0,
+                            on_device_count: 0,
+                            covers: Vec::with_capacity(3),
+                            lang_counts: HashMap::new(),
+                        });
                     entry.total += 1;
                     if b.is_finished {
                         entry.finished += 1;
+                    }
+                    if on_device_book_ids.contains(&b.id) {
+                        entry.on_device_count += 1;
                     }
                     if let Some(lang) = vellum_core::effective_book_language(b) {
                         *entry.lang_counts.entry(lang).or_insert(0) += 1;
@@ -368,7 +385,16 @@ pub fn SeriesView(
                                                     }
                                                     div { style: "font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{series_item.name}" }
                                                 }
-                                                div { style: "font-size: 11.5px; color: var(--text-muted);", "{count} vol. • {finished_count} terminé(s)" }
+                                                div { style: "font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;",
+                                                    span { "{count} vol. • {finished_count} terminé(s)" }
+                                                    if has_connected_device && series_item.on_device_count > 0 {
+                                                        span {
+                                                            class: "format-pill",
+                                                            style: "background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 10px; padding: 1px 6px;",
+                                                            "📱 {series_item.on_device_count}/{count}"
+                                                        }
+                                                    }
+                                                }
                                                 div { style: "height: 5px; background: var(--border-subtle); border-radius: 4px; overflow: hidden;",
                                                     div { style: "width: {pct}%; height: 100%; background: var(--accent-primary);" }
                                                 }
@@ -621,7 +647,7 @@ pub fn AnnotationsView(
                     for h in filtered {
                         {
                             let book_opt = book_map.get(&h.book_id).cloned();
-                            let book_title = book_opt.as_ref().map(|b| b.title.clone()).unwrap_or_else(|| "Livre".to_string());
+                            let book_title = book_opt.as_ref().map_or_else(|| "Livre".to_string(), |b| b.title.clone());
                             let book_author = book_opt.as_ref().map(|b| b.author.clone()).unwrap_or_default();
                             let bg = h.color_rgba();
                             rsx! {

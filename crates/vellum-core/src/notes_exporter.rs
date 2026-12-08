@@ -1,5 +1,6 @@
 //! Export des notes, surlignages et signets au format Markdown (compatible Obsidian / Notion).
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -15,13 +16,13 @@ impl NotesExporter {
     pub fn to_markdown(book: &Book, user_data: &BookUserData) -> String {
         let mut out = String::new();
         out.push_str("---\n");
-        out.push_str(&format!("title: \"{}\"\n", escape_yaml(&book.title)));
-        out.push_str(&format!("author: \"{}\"\n", escape_yaml(&book.author)));
+        let _ = writeln!(out, "title: \"{}\"", escape_yaml(&book.title));
+        let _ = writeln!(out, "author: \"{}\"", escape_yaml(&book.author));
         if let Some(ref s) = book.series {
-            out.push_str(&format!("series: \"{}\"\n", escape_yaml(s)));
+            let _ = writeln!(out, "series: \"{}\"", escape_yaml(s));
         }
         if let Some(ref isbn) = book.isbn {
-            out.push_str(&format!("isbn: \"{}\"\n", escape_yaml(isbn)));
+            let _ = writeln!(out, "isbn: \"{}\"", escape_yaml(isbn));
         }
         if !book.tags.is_empty() {
             let tags_yaml: Vec<String> = book
@@ -29,27 +30,28 @@ impl NotesExporter {
                 .iter()
                 .map(|t| format!("\"{}\"", escape_yaml(&t.name)))
                 .collect();
-            out.push_str(&format!("tags: [{}]\n", tags_yaml.join(", ")));
+            let _ = writeln!(out, "tags: [{}]", tags_yaml.join(", "));
         }
-        out.push_str(&format!("progress: {:.1}%\n", book.progress_percent));
+        let _ = writeln!(out, "progress: {:.1}%", book.progress_percent);
         out.push_str("---\n\n");
 
-        out.push_str(&format!("# {} — {}\n\n", book.title, book.author));
+        let _ = write!(out, "# {} — {}\n\n", book.title, book.author);
 
         if !user_data.highlights.is_empty() {
             out.push_str("## Surlignages & Notes\n\n");
             for h in &user_data.highlights {
-                out.push_str(&format!(
-                    "- **{}** *(couleur : {}, {})*\n",
+                let _ = writeln!(
+                    out,
+                    "- **{}** *(couleur : {}, {})*",
                     h.chapter_title, h.color, h.created_at
-                ));
+                );
                 for line in h.selected_text.lines() {
-                    out.push_str(&format!("  > {}\n", line));
+                    let _ = writeln!(out, "  > {line}");
                 }
                 if let Some(ref note) = h.note {
                     let trimmed = note.trim();
                     if !trimmed.is_empty() {
-                        out.push_str(&format!("  - 📝 *Note :* {}\n", trimmed));
+                        let _ = writeln!(out, "  - 📝 *Note :* {trimmed}");
                     }
                 }
                 out.push('\n');
@@ -59,13 +61,14 @@ impl NotesExporter {
         if !user_data.bookmarks.is_empty() {
             out.push_str("## Signets\n\n");
             for bm in &user_data.bookmarks {
-                out.push_str(&format!(
-                    "- **{}** (page {}, {:.1}%) — \"{}\"\n",
+                let _ = writeln!(
+                    out,
+                    "- **{}** (page {}, {:.1}%) — \"{}\"",
                     bm.chapter_title,
                     bm.page_in_chapter + 1,
                     bm.progress_percent,
                     bm.preview.trim()
-                ));
+                );
             }
             out.push('\n');
         }

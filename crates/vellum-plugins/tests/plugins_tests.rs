@@ -135,7 +135,7 @@ fn test_palmdoc_decompression() {
 
 #[test]
 fn test_translator_html_parser_qa_glossary_and_cache() {
-    let html = r#"<html><body><h1>Chapter 1</h1><p>She whispered <em>quietly</em> in the dark.</p></body></html>"#;
+    let html = r"<html><body><h1>Chapter 1</h1><p>She whispered <em>quietly</em> in the dark.</p></body></html>";
     let paragraphs = extract_paragraphs(html);
     assert_eq!(paragraphs.len(), 2);
     assert_eq!(paragraphs[0].marked_text, "Chapter 1");

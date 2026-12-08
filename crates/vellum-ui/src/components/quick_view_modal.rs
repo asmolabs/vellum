@@ -1,4 +1,4 @@
-//! Aperçu rapide d'un livre (inspiré de BookQuickView dans BookOrbit).
+//! Aperçu rapide d'un livre (inspiré de `BookQuickView` dans `BookOrbit`).
 
 use crate::components::{IconKind, LucideIcon};
 use crate::cover_cache::resolve_cover_src;

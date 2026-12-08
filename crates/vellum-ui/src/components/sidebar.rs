@@ -39,11 +39,13 @@ pub fn Sidebar(
     on_open_import_rules: EventHandler<()>,
     on_open_bulk_regex: EventHandler<()>,
     on_open_bracket_series: EventHandler<()>,
+    on_open_bracket_titles: EventHandler<()>,
     on_detect_languages: EventHandler<()>,
     on_open_device_manager: EventHandler<()>,
     on_open_news: EventHandler<()>,
     on_open_web_companion: EventHandler<()>,
     on_sync_device: EventHandler<DeviceKind>,
+    #[props(default)] on_eject_device: Option<EventHandler<(DeviceKind, std::path::PathBuf)>>,
     on_sync_cloud: EventHandler<()>,
     on_open_settings: EventHandler<()>,
 ) -> Element {
@@ -377,6 +379,44 @@ pub fn Sidebar(
                             span { "{translate(locale, \"nav.statistics\")}" }
                         }
                     }
+                    for dev in connected_devices.iter() {
+                        {
+                            let icon = match dev.kind {
+                                DeviceKind::Kobo => "📖",
+                                DeviceKind::Kindle => "📱",
+                                DeviceKind::Generic => "📲",
+                            };
+                            let dev_name = dev.name.clone();
+                            let dev_kind = dev.kind;
+                            let dev_mount = dev.mount_point.clone();
+                            rsx! {
+                                div {
+                                    class: "nav-item",
+                                    style: "color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.08);",
+                                    title: translate(locale, "header.device_manager_tooltip"),
+                                    onclick: move |_| on_open_device_manager.call(()),
+                                    span { style: "display: flex; align-items: center; gap: 8px; overflow: hidden; flex: 1; min-width: 0;",
+                                        span { "{icon}" }
+                                        span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{dev_name}" }
+                                    }
+                                    if let Some(eject_cb) = on_eject_device {
+                                        button {
+                                            class: "btn btn-icon",
+                                            style: "width: 22px; height: 22px; font-size: 11px; color: #f87171; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.3); flex-shrink: 0;",
+                                            title: "Démonter / éjecter la liseuse",
+                                            onclick: move |e| {
+                                                e.stop_propagation();
+                                                eject_cb.call((dev_kind, dev_mount.clone()));
+                                            },
+                                            "⏏"
+                                        }
+                                    } else {
+                                        span { style: "width: 7px; height: 7px; border-radius: 999px; background: #10b981; flex-shrink: 0;" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -565,6 +605,31 @@ pub fn Sidebar(
 
             // Dock Thème & Actions (inspiré de SidebarDock dans BookOrbit — remplace la barre du haut)
             div { style: "margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 10px; display: flex; flex-direction: column; gap: 10px; position: relative;",
+                if !connected_devices.is_empty() {
+                    div { style: "display: flex; flex-direction: column; gap: 6px;",
+                        for dev in connected_devices.iter() {
+                            {
+                                let icon = match dev.kind {
+                                    DeviceKind::Kobo => "📖",
+                                    DeviceKind::Kindle => "📱",
+                                    DeviceKind::Generic => "📲",
+                                };
+                                let dev_name = dev.name.clone();
+                                rsx! {
+                                    button {
+                                        class: "btn btn-secondary",
+                                        style: "width: 100%; justify-content: flex-start; gap: 8px; padding: 7px 10px; font-size: 12px; font-weight: 600; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;",
+                                        title: translate(locale, "header.device_manager_tooltip"),
+                                        onclick: move |_| on_open_device_manager.call(()),
+                                        span { "{icon}" }
+                                        span { style: "flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{dev_name}" }
+                                        span { style: "width: 7px; height: 7px; border-radius: 999px; background: #10b981; flex-shrink: 0;" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 // Ligne 1 : Pastilles de thème
                 div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
                     span { style: "display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);",
@@ -720,6 +785,15 @@ pub fn Sidebar(
                             },
                             span { "📚" }
                             span { "{translate(locale, \"tools.bracket_series\")}" }
+                        }
+                        button {
+                            class: "tools-menu-item",
+                            onclick: move |_| {
+                                tools_open.set(false);
+                                on_open_bracket_titles.call(());
+                            },
+                            span { "🏷️" }
+                            span { "{translate(locale, \"tools.bracket_titles\")}" }
                         }
                         button {
                             class: "tools-menu-item",

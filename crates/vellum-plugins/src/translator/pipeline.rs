@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -28,16 +29,11 @@ pub struct PipelineStats {
 pub fn build_llm_client(config: &HashMap<String, String>) -> LlmTranslationClient {
     let provider = config
         .get("provider")
-        .map(String::as_str)
-        .unwrap_or("Ollama (Local - Gratuit)");
+        .map_or("Ollama (Local - Gratuit)", String::as_str);
     let base_url = config
         .get("baseUrl")
-        .map(String::as_str)
-        .unwrap_or("http://localhost:11434");
-    let model = config
-        .get("model")
-        .map(String::as_str)
-        .unwrap_or("qwen2.5:14b");
+        .map_or("http://localhost:11434", String::as_str);
+    let model = config.get("model").map_or("qwen2.5:14b", String::as_str);
     let api_key = config.get("apiKey").cloned();
     let temperature = config
         .get("temperature")
@@ -52,32 +48,32 @@ pub fn translate_epub(
     output_file: &Path,
     config: &HashMap<String, String>,
 ) -> VellumResult<PipelineStats> {
+    static LANG_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?is)(<dc:language[^>]*>)(.*?)(</dc:language>)")
+            .expect("valid dc:language regex")
+    });
+
     let llm = build_llm_client(config);
     let target_lang = config
         .get("targetLanguage")
-        .map(String::as_str)
-        .unwrap_or("Français");
+        .map_or("Français", String::as_str);
     let bilingual_mode = config
         .get("bilingualMode")
-        .map(|s| s.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-    let style_notes = config.get("styleNotes").map(String::as_str).unwrap_or("");
+        .is_some_and(|s| s.eq_ignore_ascii_case("true"));
+    let style_notes = config.get("styleNotes").map_or("", String::as_str);
     let max_chapters = config
         .get("maxChapters")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(0);
     let enable_charter = config
         .get("enableCharter")
-        .map(|s| !s.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
+        .is_none_or(|s| !s.eq_ignore_ascii_case("false"));
     let enable_qa = config
         .get("enableQa")
-        .map(|s| !s.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
+        .is_none_or(|s| !s.eq_ignore_ascii_case("false"));
     let enable_cache = config
         .get("enableCache")
-        .map(|s| !s.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
+        .is_none_or(|s| !s.eq_ignore_ascii_case("false"));
 
     let cache_dir = if enable_cache {
         Some(
@@ -90,10 +86,7 @@ pub fn translate_epub(
         None
     };
 
-    let model_key = config
-        .get("model")
-        .map(String::as_str)
-        .unwrap_or("qwen2.5:14b");
+    let model_key = config.get("model").map_or("qwen2.5:14b", String::as_str);
     let cache = TranslationSegmentCache::new(cache_dir, model_key, target_lang);
 
     let mut glossary = GlossaryManager::new();
@@ -167,8 +160,6 @@ pub fn translate_epub(
     }
 
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let lang_re =
-        Regex::new(r"(?is)(<dc:language[^>]*>)(.*?)(</dc:language>)").expect("valid regex");
 
     for (name, bytes) in entries {
         if name == "mimetype" {
@@ -179,10 +170,13 @@ pub fn translate_epub(
             .start_file(&name, deflated)
             .map_err(|e| VellumError::Zip(e.to_string()))?;
 
-        if name.to_lowercase().ends_with(".opf") {
+        if std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("opf"))
+        {
             if let Ok(opf_str) = String::from_utf8(bytes.clone()) {
                 let lang_code = language_to_iso_code(target_lang);
-                let updated_opf = lang_re
+                let updated_opf = LANG_RE
                     .replace_all(&opf_str, format!("${{1}}{lang_code}${{3}}"))
                     .into_owned();
                 writer.write_all(updated_opf.as_bytes())?;
@@ -239,7 +233,11 @@ pub fn translate_epub(
             let mut batch_prompt = String::new();
             for (local_i, &p_idx) in batch.iter().enumerate() {
                 let num = local_i + 1;
-                batch_prompt.push_str(&format!("[{num}] {}\n\n", paragraphs[p_idx].marked_text));
+                let _ = write!(
+                    batch_prompt,
+                    "[{num}] {}\n\n",
+                    paragraphs[p_idx].marked_text
+                );
             }
 
             let glossary_section = glossary.format_for_prompt(&batch_prompt);
@@ -323,7 +321,16 @@ pub fn translate_epub(
 
 fn is_translatable_xhtml(name: &str) -> bool {
     let lower = name.to_lowercase();
-    if !(lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")) {
+    if !(std::path::Path::new(&lower)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+        || std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("htm")))
+    {
         return false;
     }
     let file_part = lower.rsplit('/').next().unwrap_or(&lower);

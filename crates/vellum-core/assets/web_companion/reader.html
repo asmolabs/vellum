@@ -218,7 +218,7 @@
 
   <header>
     <div class="nav-left">
-      <a class="btn-icon" href="/"><span class="label" id="back-library-label">← Bibliothèque</span><span style="font-size:18px">📚</span></a>
+      <a class="btn-icon" id="back-library-link" href="/"><span class="label" id="back-library-label">← Bibliothèque</span><span style="font-size:18px">📚</span></a>
       <button class="btn-icon" onclick="toggleToc(true)">📑 <span class="label" id="toc-btn-label">TOC</span></button>
     </div>
     <div class="chapter-title-header" id="header-chapter-title">Chargement...</div>
@@ -243,7 +243,18 @@
 
   <script>
     const pathParts = window.location.pathname.split('/');
-    const bookId = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2];
+    const rawBookId = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2] || '';
+    const bookId = decodeURIComponent(rawBookId);
+    const urlToken = new URLSearchParams(window.location.search).get('token') || '';
+    const authQs = urlToken ? `?token=${encodeURIComponent(urlToken)}` : '';
+    const currentUser = localStorage.getItem('vellum_user') || '';
+
+    function authHeaders(extra = {}) {
+      const h = { ...extra };
+      if (currentUser) h['X-Vellum-User'] = currentUser;
+      if (urlToken) h['Authorization'] = `Bearer ${urlToken}`;
+      return h;
+    }
 
     let currentChapter = 0;
     let totalChapters = 0;
@@ -275,7 +286,7 @@
 
     async function loadI18n() {
       try {
-        const res = await fetch('/api/i18n');
+        const res = await fetch('/api/i18n', { headers: authHeaders() });
         if (!res.ok) return;
         const data = await res.json();
         if (data && data.locale) {
@@ -297,9 +308,11 @@
     }
 
     function applyTheme(theme) {
-      document.body.className = `theme-${theme}`;
-      localStorage.setItem('vellum_reader_theme', theme);
-      currentTheme = theme;
+      const themes = ['dark', 'sepia', 'light'];
+      const safeTheme = themes.includes(theme) ? theme : 'dark';
+      document.body.className = `theme-${safeTheme}`;
+      localStorage.setItem('vellum_reader_theme', safeTheme);
+      currentTheme = safeTheme;
     }
 
     function cycleTheme() {
@@ -320,13 +333,17 @@
     }
 
     async function initReader() {
+      if (authQs) {
+        const backLink = document.getElementById('back-library-link');
+        if (backLink) backLink.href = `/${authQs}`;
+      }
       applyTheme(currentTheme);
       document.documentElement.style.setProperty('--font-size', `${currentFontSize}px`);
       await loadI18n();
 
       try {
         // Load TOC
-        const tocRes = await fetch(`/api/books/${bookId}/toc`);
+        const tocRes = await fetch(`/api/books/${encodeURIComponent(bookId)}/toc`, { headers: authHeaders() });
         if (tocRes.ok) {
           tocEntries = await tocRes.json();
           renderToc();
@@ -349,11 +366,14 @@
         list.innerHTML = `<p style="padding:16px; color:gray;">${escapeHtml(t('web.toc_empty'))}</p>`;
         return;
       }
-      list.innerHTML = tocEntries.map((item, idx) => `
-        <div class="toc-item ${idx === currentChapter ? 'active' : ''}" onclick="goToChapter(${item.index}); toggleToc(false);">
+      list.innerHTML = tocEntries.map((item, idx) => {
+        const safeIdx = Number.isInteger(item.index) ? item.index : parseInt(item.index, 10) || 0;
+        return `
+        <div class="toc-item ${idx === currentChapter ? 'active' : ''}" data-ch-idx="${safeIdx}" onclick="goToChapter(Number(this.dataset.chIdx)); toggleToc(false);">
           ${escapeHtml(item.title)}
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     async function goToChapter(idx) {
@@ -365,7 +385,7 @@
       `;
 
       try {
-        const res = await fetch(`/api/books/${bookId}/chapter/${idx}`);
+        const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/chapter/${encodeURIComponent(idx)}`, { headers: authHeaders() });
         if (!res.ok) throw new Error(t('web.chapter_not_found'));
         const data = await res.json();
 
@@ -384,9 +404,9 @@
         window.scrollTo(0, 0);
 
         // Sync progress with backend silently
-        fetch(`/api/books/${bookId}/progress`, {
+        fetch(`/api/books/${encodeURIComponent(bookId)}/progress`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             chapter_index: currentChapter,
             percentage: totalChapters > 0 ? (currentChapter + 1) / totalChapters : 0

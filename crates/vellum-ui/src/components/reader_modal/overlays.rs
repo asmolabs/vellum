@@ -83,7 +83,7 @@ pub(super) fn ReaderSelectionOverlays(
                                             Ok(Err(e)) => ai_result.set(Some(translate_fmt(
                                                 locale,
                                                 "reader.ai_error",
-                                                &[("error", &e.to_string())],
+                                                &[("error", &e.clone())],
                                             ))),
                                             Err(e) => ai_result.set(Some(translate_fmt(
                                                 locale,

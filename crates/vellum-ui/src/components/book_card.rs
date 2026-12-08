@@ -14,6 +14,8 @@ pub fn BookCard(
     on_read: EventHandler<Book>,
     #[props(default)] series_stack: Option<(String, usize)>,
     #[props(default)] series_language: Option<String>,
+    #[props(default)] on_device: bool,
+    #[props(default)] series_on_device: Option<(usize, usize)>,
     #[props(default)] on_quick_view: Option<EventHandler<Book>>,
     #[props(default = false)] show_label: bool,
 ) -> Element {
@@ -125,6 +127,23 @@ pub fn BookCard(
                     }
                     for fmt in formats.iter().take(2) {
                         span { class: "format-pill", "{fmt.format.to_uppercase()}" }
+                    }
+                    if let Some((on_dev, total)) = series_on_device {
+                        if on_dev > 0 {
+                            span {
+                                class: "format-pill",
+                                title: "{on_dev} sur {total} présent(s) sur la liseuse",
+                                style: "background: rgba(16, 185, 129, 0.9); color: #fff; border-color: rgba(16, 185, 129, 0.9);",
+                                "📱 {on_dev}/{total}"
+                            }
+                        }
+                    } else if on_device {
+                        span {
+                            class: "format-pill",
+                            title: "Présent sur la liseuse",
+                            style: "background: rgba(16, 185, 129, 0.9); color: #fff; border-color: rgba(16, 185, 129, 0.9);",
+                            "📱"
+                        }
                     }
                 }
 

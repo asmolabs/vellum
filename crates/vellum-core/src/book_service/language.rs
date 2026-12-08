@@ -199,29 +199,72 @@ pub fn detect_language_from_text(text: &str) -> Option<String> {
     }
 
     let fr_words = [
-        "le", "la", "les", "un", "une", "des", "du", "de", "d", "et", "est", "en", "dans", "pour",
-        "avec", "sur", "par", "qui", "que", "au", "aux", "ce", "cette", "ces", "son", "sa", "ses",
-        "tome", "intégrale", "integrale", "édition", "edition", "histoire", "monde", "vie",
+        "le",
+        "la",
+        "les",
+        "un",
+        "une",
+        "des",
+        "du",
+        "de",
+        "d",
+        "et",
+        "est",
+        "en",
+        "dans",
+        "pour",
+        "avec",
+        "sur",
+        "par",
+        "qui",
+        "que",
+        "au",
+        "aux",
+        "ce",
+        "cette",
+        "ces",
+        "son",
+        "sa",
+        "ses",
+        "tome",
+        "intégrale",
+        "integrale",
+        "édition",
+        "edition",
+        "histoire",
+        "monde",
+        "vie",
     ];
     let en_words = [
         "the", "and", "of", "to", "in", "is", "that", "for", "with", "on", "from", "by", "an",
         "as", "at", "this", "his", "her", "book", "volume", "edition", "story", "world", "life",
     ];
     let es_words = [
-        "el", "la", "los", "las", "del", "por", "para", "una", "uno", "unos", "sobre",
-        "entre", "historia", "mundo", "vida", "edición",
+        "el", "la", "los", "las", "del", "por", "para", "una", "uno", "unos", "sobre", "entre",
+        "historia", "mundo", "vida", "edición",
     ];
     let de_words = [
-        "der", "die", "das", "und", "ist", "ein", "eine", "mit", "von", "für", "auf", "dem",
-        "den", "des", "zu", "im", "band", "welt", "leben",
+        "der", "die", "das", "und", "ist", "ein", "eine", "mit", "von", "für", "auf", "dem", "den",
+        "des", "zu", "im", "band", "welt", "leben",
     ];
     let it_words = [
-        "il", "lo", "gli", "che", "per", "una", "della", "delle", "degli", "nel",
-        "nella", "storia", "mondo", "vita",
+        "il", "lo", "gli", "che", "per", "una", "della", "delle", "degli", "nel", "nella",
+        "storia", "mondo", "vita",
     ];
     let pt_words = [
-        "não", "com", "uma", "para", "dos", "das", "pelo", "pela", "sobre", "entre", "história",
-        "mundo", "vida",
+        "não",
+        "com",
+        "uma",
+        "para",
+        "dos",
+        "das",
+        "pelo",
+        "pela",
+        "sobre",
+        "entre",
+        "história",
+        "mundo",
+        "vida",
     ];
 
     let mut scores: [(&str, i32); 6] = [
@@ -405,7 +448,10 @@ mod tests {
         assert_eq!(detect_book_language(&b2, None).as_deref(), Some("fr"));
 
         let b3 = Book::new("Dune", "Frank Herbert");
-        assert_eq!(detect_book_language(&b3, Some("en-US")).as_deref(), Some("en"));
+        assert_eq!(
+            detect_book_language(&b3, Some("en-US")).as_deref(),
+            Some("en")
+        );
 
         let b4 = Book::new("La Horde du Contrevent", "Alain Damasio");
         assert_eq!(detect_book_language(&b4, None).as_deref(), Some("fr"));

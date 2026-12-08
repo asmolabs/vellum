@@ -94,9 +94,21 @@ impl ExternalPluginLoader {
             let wasm_manifest_path = dir.join("plugin.wasm.json");
             if wasm_manifest_path.exists() {
                 if let Ok(manifest) = WasmPluginRunner::load_manifest(&wasm_manifest_path) {
-                    let wasm_path = dir.join(&manifest.wasm_file);
-                    let plugin = Arc::new(WasmExternalPlugin::new(wasm_path, manifest));
-                    loaded.push(LibraryPlugin::Enricher(plugin));
+                    let rel = Path::new(manifest.wasm_file.trim());
+                    let safe_rel = !rel.as_os_str().is_empty()
+                        && !rel.components().any(|c| {
+                            matches!(
+                                c,
+                                std::path::Component::ParentDir
+                                    | std::path::Component::RootDir
+                                    | std::path::Component::Prefix(_)
+                            )
+                        });
+                    if safe_rel {
+                        let wasm_path = dir.join(rel);
+                        let plugin = Arc::new(WasmExternalPlugin::new(wasm_path, manifest));
+                        loaded.push(LibraryPlugin::Enricher(plugin));
+                    }
                 }
             }
         }

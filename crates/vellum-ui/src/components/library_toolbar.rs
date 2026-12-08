@@ -1,4 +1,4 @@
-//! Barre d'en-tête de la vue bibliothèque (inspirée de BrowseHeader dans BookOrbit).
+//! Barre d'en-tête de la vue bibliothèque (inspirée de `BrowseHeader` dans `BookOrbit`).
 
 use std::collections::HashSet;
 

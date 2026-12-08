@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn test_parse_kindle_clippings() {
-        let sample = r#"
+        let sample = r"
 Fondation (Isaac Asimov)
 - Votre surlignement au format page 42 | emplacement 640-642 | Ajouté le lundi 15 octobre 2026 14:20:00
 
@@ -137,7 +137,7 @@ La violence est le dernier refuge de l'incompétence.
 
 Une remarque essentielle.
 ==========
-"#;
+";
 
         let res = parse_kindle_clippings(sample);
         assert_eq!(res.len(), 2);

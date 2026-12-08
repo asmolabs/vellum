@@ -145,12 +145,24 @@ fn clean_epub(
             .start_file(&name, opts)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-        if name_lower.ends_with(".html")
-            || name_lower.ends_with(".xhtml")
-            || name_lower.ends_with(".htm")
-            || name_lower.ends_with(".xml")
-            || name_lower.ends_with(".ncx")
-            || name_lower.ends_with(".opf")
+        if std::path::Path::new(&name_lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+            || std::path::Path::new(&name_lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml"))
+            || std::path::Path::new(&name_lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("htm"))
+            || std::path::Path::new(&name_lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+            || std::path::Path::new(&name_lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("ncx"))
+            || std::path::Path::new(&name_lower)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("opf"))
         {
             let mut content = String::new();
             entry.read_to_string(&mut content)?;
