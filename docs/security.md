@@ -117,6 +117,7 @@ Ce document recense la surface d'attaque de **Vellum**, la cartographie de confo
 
 ### E. Fichiers non fiables
 - Toute lecture d'une entrée d'archive passe par `vellum_domain::io::ReadLimitExt` (`read_to_end_limited` / `read_to_string_limited`, plafond `MAX_ARCHIVE_ENTRY_BYTES` = 128 Mio) : protection contre les bombes de décompression.
+- Conversion AZW3 native (`converter::kf8`) : entrées EPUB lues via `read_to_end_limited`, chemins internes normalisés sans jamais remonter au-dessus de la racine de l'archive, XHTML invalide repris via `ammonia` (`html5ever`), profondeur d'imbrication bornée (200 niveaux) ; la relecture MOBI/KF8 (`kf8::reader`) vérifie toutes les bornes et plafonne le texte décompressé à 256 Mio.
 - Les flux RSS/Atom sont lus par morceaux avec un plafond de 16 Mio.
 - Les analyseurs binaires (MOBI) bornent tous les index par la taille réelle des tables lues.
 

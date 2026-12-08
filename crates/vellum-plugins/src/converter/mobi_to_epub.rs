@@ -1,9 +1,11 @@
+use crate::converter::kf8::reader::{kf8_parts, read_fdst, read_text, MobiHeader, PalmDb};
 use crate::converter::text_to_epub::escape_xml;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use uuid::Uuid;
 use vellum_domain::{
     BookConverterPlugin, PluginDescriptor, PluginType, TestResult, VellumPlugin, VellumResult,
@@ -78,77 +80,21 @@ impl BookConverterPlugin for MobiToEpubConverterPlugin {
             .and_then(|s| s.to_str())
             .unwrap_or("Livre Kindle")
             .to_string();
-        let book_author = "Auteur inconnu";
+        let mut book_author = "Auteur inconnu".to_string();
 
         let data = std::fs::read(input_file)?;
         let mut text_bytes = Vec::new();
-
-        if data.len() >= 78 {
-            let num_records = u16::from_be_bytes([data[76], data[77]]) as usize;
-            if num_records > 0 && 78 + num_records * 8 <= data.len() {
-                let mut offsets = Vec::with_capacity(num_records);
-                for i in 0..num_records {
-                    let base = 78 + i * 8;
-                    let off = u32::from_be_bytes([
-                        data[base],
-                        data[base + 1],
-                        data[base + 2],
-                        data[base + 3],
-                    ]) as usize;
-                    offsets.push(off);
+        if let Some(db) = PalmDb::parse(&data) {
+            if let Some(header) = db.record(0).and_then(MobiHeader::parse) {
+                let title = header.title.trim();
+                if !title.is_empty() && title.len() < 1024 {
+                    book_title = title.to_string();
                 }
-
-                let rec0 = offsets[0];
-                if rec0 + 16 <= data.len() {
-                    let compression = u16::from_be_bytes([data[rec0], data[rec0 + 1]]);
-                    let text_record_count =
-                        u16::from_be_bytes([data[rec0 + 8], data[rec0 + 9]]) as usize;
-
-                    if rec0 + 92 <= data.len() && &data[rec0 + 16..rec0 + 20] == b"MOBI" {
-                        let name_off = u32::from_be_bytes([
-                            data[rec0 + 84],
-                            data[rec0 + 85],
-                            data[rec0 + 86],
-                            data[rec0 + 87],
-                        ]) as usize;
-                        let name_len = u32::from_be_bytes([
-                            data[rec0 + 88],
-                            data[rec0 + 89],
-                            data[rec0 + 90],
-                            data[rec0 + 91],
-                        ]) as usize;
-                        if name_len > 0
-                            && name_len < 1024
-                            && rec0 + name_off + name_len <= data.len()
-                        {
-                            let t = String::from_utf8_lossy(
-                                &data[rec0 + name_off..rec0 + name_off + name_len],
-                            )
-                            .trim()
-                            .to_string();
-                            if !t.is_empty() {
-                                book_title = t;
-                            }
-                        }
-                    }
-
-                    let limit = (text_record_count + 1).min(num_records);
-                    for i in 1..limit {
-                        let start = offsets[i];
-                        let end = if i + 1 < num_records {
-                            offsets[i + 1]
-                        } else {
-                            data.len()
-                        };
-                        if end > start && end <= data.len() {
-                            let raw = &data[start..end];
-                            if compression == 2 {
-                                text_bytes.extend_from_slice(&decompress_palmdoc(raw));
-                            } else if compression == 1 {
-                                text_bytes.extend_from_slice(raw);
-                            }
-                        }
-                    }
+                if let Some(author) = header.exth_string(100).filter(|a| !a.trim().is_empty()) {
+                    book_author = author.trim().to_string();
+                }
+                if header.encryption == 0 {
+                    text_bytes = extract_html(&db, &header);
                 }
             }
         }
@@ -194,7 +140,7 @@ impl BookConverterPlugin for MobiToEpubConverterPlugin {
         let opf = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"BookId\" version=\"2.0\">\n  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n    <dc:title>{}</dc:title>\n    <dc:creator>{}</dc:creator>\n    <dc:identifier id=\"BookId\">urn:uuid:{uuid}</dc:identifier>\n    <dc:language>fr</dc:language>\n  </metadata>\n  <manifest>\n    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n    <item id=\"css\" href=\"stylesheet.css\" media-type=\"text/css\"/>\n    <item id=\"content\" href=\"content.xhtml\" media-type=\"application/xhtml+xml\"/>\n  </manifest>\n  <spine toc=\"ncx\"><itemref idref=\"content\"/></spine>\n</package>",
             escape_xml(&book_title),
-            escape_xml(book_author)
+            escape_xml(&book_author)
         );
         zip.start_file("OEBPS/content.opf", deflate)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -214,6 +160,46 @@ impl BookConverterPlugin for MobiToEpubConverterPlugin {
     }
 }
 
+/// HTML text of an unencrypted MOBI/AZW/AZW3 file (see [`extract_html`]).
+pub fn extract_mobi_html(data: &[u8]) -> Option<Vec<u8>> {
+    let db = PalmDb::parse(data)?;
+    let header = db.record(0).and_then(MobiHeader::parse)?;
+    (header.encryption == 0).then(|| extract_html(&db, &header))
+}
+
+static RE_BODY: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+    regex::bytes::Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid body regex")
+});
+
+/// HTML of a MOBI/KF8 book: trailing entries stripped from the text records; for KF8 only the
+/// text flow is kept and its skeletons/fragments are reassembled (bodies joined by page breaks).
+fn extract_html(db: &PalmDb<'_>, header: &MobiHeader) -> Vec<u8> {
+    let text = read_text(db, header);
+    let flow0 = read_fdst(db, header)
+        .first()
+        .and_then(|&(start, end)| text.get(start..end.min(text.len())))
+        .unwrap_or(&text);
+    if header.version >= 8 {
+        if let Some(parts) = kf8_parts(db, header, flow0) {
+            // Parts are joined with MOBI page breaks, the chapter separator of MOBI 6 text
+            let mut out = Vec::new();
+            for (i, part) in parts.iter().enumerate() {
+                if i > 0 {
+                    out.extend_from_slice(b"\n<mbp:pagebreak/>\n");
+                }
+                let body = RE_BODY
+                    .captures(part)
+                    .and_then(|c| c.get(1))
+                    .map_or(part.as_slice(), |m| m.as_bytes());
+                out.extend_from_slice(body);
+            }
+            return out;
+        }
+    }
+    flow0.to_vec()
+}
+
+/// `PalmDOC` (LZ77) decompression of one text record (trailing entries already removed).
 pub fn decompress_palmdoc(compressed: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(compressed.len() * 2);
     let mut i = 0;
@@ -236,10 +222,12 @@ pub fn decompress_palmdoc(compressed: &[u8]) -> Vec<u8> {
             if i < compressed.len() {
                 let b2 = compressed[i];
                 i += 1;
-                let pair = ((b as u16) << 8) | (b2 as u16);
-                let distance = ((pair & 0x3FFC) >> 2) as usize;
-                let length = ((pair & 0x0003) + 3) as usize;
+                // 2 marker bits, 11-bit distance, 3-bit length (3..=10)
+                let pair = (u16::from(b) << 8) | u16::from(b2);
+                let distance = ((pair & 0x3FFF) >> 3) as usize;
+                let length = ((pair & 0x0007) + 3) as usize;
                 if distance > 0 && distance <= out.len() {
+                    // Byte by byte: the source may overlap the bytes being written
                     let start = out.len() - distance;
                     for k in 0..length {
                         let byte = out[start + k];

@@ -6375,10 +6375,12 @@ dependencies = [
 name = "vellum-plugins"
 version = "1.0.0"
 dependencies = [
+ "ammonia",
  "base64 0.23.1",
  "chrono",
  "crc32fast",
  "dirs 7.0.0",
+ "flate2",
  "image",
  "md-5",
  "nusb",
