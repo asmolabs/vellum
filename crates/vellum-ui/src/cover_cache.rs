@@ -7,7 +7,7 @@ use std::sync::{LazyLock, OnceLock, RwLock};
 use base64::Engine;
 use vellum_core::book_service::ensure_thumbnail_for_cover;
 
-const MAX_MEMORY_ENTRIES: usize = 2_000;
+const MAX_MEMORY_ENTRIES: usize = 4_000;
 
 type CoverCacheKey = (String, String, bool);
 type CoverCacheMap = HashMap<CoverCacheKey, Option<String>>;
@@ -88,7 +88,11 @@ pub fn resolve_cover_src(
 
     if let Ok(mut guard) = COVER_DATA_CACHE.write() {
         if guard.len() >= MAX_MEMORY_ENTRIES {
-            guard.clear();
+            let evict_keys: Vec<CoverCacheKey> =
+                guard.keys().take(MAX_MEMORY_ENTRIES / 4).cloned().collect();
+            for k in evict_keys {
+                guard.remove(&k);
+            }
         }
         guard.insert(key, resolved.clone());
     }

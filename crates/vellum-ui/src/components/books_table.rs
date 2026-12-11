@@ -29,6 +29,11 @@ pub fn BooksTable(
     let show_tags = use_signal(|| true);
     let show_progress = use_signal(|| true);
 
+    let mut total_books_sig = use_signal(|| total_books);
+    if *total_books_sig.peek() != total_books {
+        total_books_sig.set(total_books);
+    }
+
     use_effect(move || {
         let mut eval = document::eval(
             r"
@@ -51,9 +56,12 @@ pub fn BooksTable(
         spawn(async move {
             while let Ok(msg) = eval.recv::<String>().await {
                 if msg == "load_more" {
-                    let cur = *visible_table_count.peek();
-                    if cur < total_books {
-                        visible_table_count.set((cur + 100).min(total_books));
+                    let tot = *total_books_sig.peek();
+                    if tot <= crate::library_logic::GRID_VIRTUALIZE_THRESHOLD {
+                        let cur = *visible_table_count.peek();
+                        if cur < tot {
+                            visible_table_count.set((cur + 100).min(tot));
+                        }
                     }
                 }
             }
@@ -61,27 +69,47 @@ pub fn BooksTable(
     });
 
     // Measures the real row height and scroll position so large tables render only the
-    // rows in view (spacer rows stand for the others).
+    // rows in view (spacer rows stand for the others), without DOM MutationObserver feedback loops.
     use_effect(move || {
         let mut eval = document::eval(
             r#"
             let pending = false;
+            let cachedRowPx = 0;
+            let lastSentKey = '';
             const measure = () => {
                 pending = false;
                 const wrap = document.getElementById('vellum-books-table-wrap');
                 const row = wrap && wrap.querySelector('tbody tr[data-book-row]');
                 if (!wrap || !row) return;
+                if (cachedRowPx <= 0) {
+                    const h = Math.round(row.getBoundingClientRect().height);
+                    if (h <= 0) return;
+                    cachedRowPx = h;
+                }
                 const firstRowTop = row.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop
                     - (parseFloat(row.dataset.offsetPx) || 0);
-                dioxus.send([wrap.scrollTop - firstRowTop, wrap.clientHeight, row.offsetHeight]);
+                const scrollPx = wrap.scrollTop - firstRowTop;
+                const viewportPx = wrap.clientHeight;
+                const firstRow = Math.max(0, Math.floor(scrollPx / cachedRowPx));
+                const visRows = Math.ceil(Math.max(viewportPx, cachedRowPx) / cachedRowPx) + 1;
+                const sendKey = `${cachedRowPx}:${firstRow}:${visRows}`;
+                if (sendKey === lastSentKey) return;
+                lastSentKey = sendKey;
+                dioxus.send([scrollPx, viewportPx, cachedRowPx]);
             };
             const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(measure); } };
+            window.__vellumScheduleTableMeasure = () => {
+                cachedRowPx = 0;
+                lastSentKey = '';
+                schedule();
+            };
             const attach = () => {
                 const wrap = document.getElementById('vellum-books-table-wrap');
                 if (!wrap) { setTimeout(attach, 300); return; }
                 wrap.addEventListener('scroll', schedule, { passive: true });
-                window.addEventListener('resize', schedule);
-                new MutationObserver(schedule).observe(wrap, { childList: true, subtree: true });
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(() => { cachedRowPx = 0; lastSentKey = ''; schedule(); }).observe(wrap);
+                }
                 schedule();
             };
             attach();
@@ -89,11 +117,21 @@ pub fn BooksTable(
         );
         spawn(async move {
             while let Ok(m) = eval.recv::<(f64, f64, f64)>().await {
-                if *table_metrics.peek() != Some(m) {
+                let unchanged = table_metrics
+                    .peek()
+                    .is_some_and(|prev| crate::library_logic::same_table_window(prev, m));
+                if !unchanged {
                     table_metrics.set(Some(m));
                 }
             }
         });
+    });
+
+    use_effect(move || {
+        let _tot = *total_books_sig.read();
+        let _ = document::eval(
+            "if (window.__vellumScheduleTableMeasure) window.__vellumScheduleTableMeasure();",
+        );
     });
 
     let active_idx =

@@ -14,7 +14,7 @@ use vellum_domain::{Book, VirtualLibrary};
 
 use crate::app_actions;
 use crate::library_logic;
-use crate::state::{FilterStatus, ReaderSession, SortOption};
+use crate::state::{FilterStatus, ReaderSession, SortOption, ViewMode};
 
 #[derive(Clone)]
 pub(crate) struct KeyboardNavContext {
@@ -59,7 +59,11 @@ pub(crate) struct DetailExtraHandlers {
 }
 
 /// Observe l'arrivée près du bas de la liste pour charger les lots suivants de façon fluide, sans à-coups ni re-rendus intempestifs.
-pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, total_count: usize) {
+pub(crate) fn use_infinite_scroll_observer(
+    mut visible_count: Signal<usize>,
+    filtered_books: Memo<Vec<Book>>,
+    collapse_series: Signal<bool>,
+) {
     use_effect(move || {
         let mut eval = document::eval(
             r"
@@ -82,9 +86,14 @@ pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, tot
         spawn(async move {
             while let Ok(msg) = eval.recv::<String>().await {
                 if msg == "load_more" {
-                    let cur = *visible_count.peek();
-                    if cur < total_count {
-                        visible_count.set((cur + 80).min(total_count));
+                    let total_count = filtered_books.peek().len();
+                    let is_virtualized = !*collapse_series.peek()
+                        && total_count > library_logic::GRID_VIRTUALIZE_THRESHOLD;
+                    if !is_virtualized {
+                        let cur = *visible_count.peek();
+                        if cur < total_count {
+                            visible_count.set((cur + 80).min(total_count));
+                        }
                     }
                 }
             }
@@ -93,45 +102,70 @@ pub(crate) fn use_infinite_scroll_observer(mut visible_count: Signal<usize>, tot
 }
 
 /// Mesure en continu la grille de couvertures (colonnes réelles, pas d'une rangée, défilement)
-/// pour n'afficher que les rangées visibles. Les mesures viennent du DOM : aucune dimension
-/// de carte n'est supposée côté Rust.
-pub(crate) fn use_grid_metrics(mut metrics: Signal<Option<library_logic::GridMetrics>>) {
+/// pour n'afficher que les rangées visibles, sans boucle de rétroaction DOM ni re-rendu à chaque pixel.
+pub(crate) fn use_grid_metrics(
+    mut metrics: Signal<Option<library_logic::GridMetrics>>,
+    view_mode: Signal<ViewMode>,
+    grid_card_size: Signal<u32>,
+    grid_show_labels: Signal<bool>,
+    collapse_series: Signal<bool>,
+    filtered_books: Memo<Vec<Book>>,
+) {
     use_effect(move || {
         let mut eval = document::eval(
             r#"
             let pending = false;
+            let lastGeomKey = '';
+            let cachedRowPx = 0;
+            let lastSentKey = '';
             const measure = () => {
                 pending = false;
                 const scroller = document.getElementById('vellum-library-scroll');
                 const grid = document.getElementById('vellum-books-grid');
                 if (!scroller || !grid) return;
-                const cards = grid.querySelectorAll(':scope > .book-card');
-                if (cards.length === 0) return;
-                const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
-                const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
-                const rows = Math.ceil(cards.length / cols);
-                const first = cards[0];
-                const lastRowFirst = cards[(rows - 1) * cols];
-                const rowPx = rows > 1 && lastRowFirst
-                    ? (lastRowFirst.offsetTop - first.offsetTop) / (rows - 1)
-                    : first.offsetHeight + gap;
-                // Row k always starts at gridTop + k * rowPx: the top padding stands for the
-                // rows that are not rendered.
+                const card = grid.querySelector(':scope > .book-card');
+                if (!card) return;
+                const style = getComputedStyle(grid);
+                const cols = Math.max(1, style.gridTemplateColumns.split(' ').filter(Boolean).length);
+                const gap = parseFloat(style.rowGap) || 0;
+                const cardW = Math.round(card.offsetWidth);
+                const hasMeta = !!card.querySelector('.book-card-meta');
+                const geomKey = `${cols}:${cardW}:${hasMeta ? 1 : 0}:${Math.round(gap)}`;
+                if (geomKey !== lastGeomKey || cachedRowPx <= 0) {
+                    const cardH = Math.round(card.getBoundingClientRect().height);
+                    if (cardH <= 0) return;
+                    cachedRowPx = Math.round(cardH + gap);
+                    lastGeomKey = geomKey;
+                }
                 const gridTop = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+                const scrollPx = scroller.scrollTop - gridTop;
+                const viewportPx = scroller.clientHeight;
+                const firstRow = Math.max(0, Math.floor(scrollPx / cachedRowPx));
+                const visRows = Math.ceil(Math.max(viewportPx, cachedRowPx) / cachedRowPx) + 1;
+                const sendKey = `${cols}:${cachedRowPx}:${firstRow}:${visRows}`;
+                if (sendKey === lastSentKey) return;
+                lastSentKey = sendKey;
                 dioxus.send(JSON.stringify({
                     cols,
-                    row_px: rowPx,
-                    scroll_px: scroller.scrollTop - gridTop,
-                    viewport_px: scroller.clientHeight,
+                    row_px: cachedRowPx,
+                    scroll_px: scrollPx,
+                    viewport_px: viewportPx,
                 }));
             };
             const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(measure); } };
+            window.__vellumScheduleGridMeasure = () => {
+                lastGeomKey = '';
+                lastSentKey = '';
+                schedule();
+            };
             const attach = () => {
                 const scroller = document.getElementById('vellum-library-scroll');
                 if (!scroller) { setTimeout(attach, 300); return; }
                 scroller.addEventListener('scroll', schedule, { passive: true });
-                window.addEventListener('resize', schedule);
-                new MutationObserver(schedule).observe(scroller, { childList: true, subtree: true });
+                window.addEventListener('resize', () => { lastGeomKey = ''; lastSentKey = ''; schedule(); });
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(() => { lastGeomKey = ''; lastSentKey = ''; schedule(); }).observe(scroller);
+                }
                 schedule();
             };
             attach();
@@ -140,12 +174,27 @@ pub(crate) fn use_grid_metrics(mut metrics: Signal<Option<library_logic::GridMet
         spawn(async move {
             while let Ok(raw) = eval.recv::<String>().await {
                 if let Ok(m) = serde_json::from_str::<library_logic::GridMetrics>(&raw) {
-                    if metrics.peek().as_ref() != Some(&m) {
+                    let unchanged = metrics
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|prev| library_logic::same_grid_window(prev, &m));
+                    if !unchanged {
                         metrics.set(Some(m));
                     }
                 }
             }
         });
+    });
+
+    use_effect(move || {
+        let _vm = *view_mode.read();
+        let _sz = *grid_card_size.read();
+        let _lbl = *grid_show_labels.read();
+        let _col = *collapse_series.read();
+        let _len = filtered_books.read().len();
+        let _ = document::eval(
+            "if (window.__vellumScheduleGridMeasure) window.__vellumScheduleGridMeasure();",
+        );
     });
 }
 

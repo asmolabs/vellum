@@ -326,6 +326,18 @@ fn App() -> Element {
         list
     });
 
+    let available_languages = use_memo(move || {
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for b in books.read().iter() {
+            if let Some(code) = vellum_core::effective_book_language(b) {
+                *counts.entry(code).or_insert(0) += 1;
+            }
+        }
+        let mut langs: Vec<(String, usize)> = counts.into_iter().collect();
+        langs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        langs.into_iter().map(|(c, _)| c).collect::<Vec<String>>()
+    });
+
     let home_recent_books = use_memo(move || {
         let all = books.read();
         all.iter().take(8).cloned().collect::<Vec<Book>>()
@@ -485,9 +497,23 @@ fn App() -> Element {
         on_read: actions.on_read,
     };
 
-    let total_filtered_books = filtered_books.read().len();
-    app_effects::use_infinite_scroll_observer(visible_grid_count, total_filtered_books);
-    app_effects::use_grid_metrics(grid_metrics);
+    let filtered_ids_memo = use_memo(move || {
+        filtered_books
+            .read()
+            .iter()
+            .map(|b| b.id.clone())
+            .collect::<Vec<String>>()
+    });
+
+    app_effects::use_infinite_scroll_observer(visible_grid_count, filtered_books, collapse_series);
+    app_effects::use_grid_metrics(
+        grid_metrics,
+        view_mode,
+        grid_card_size,
+        grid_show_labels,
+        collapse_series,
+        filtered_books,
+    );
     app_effects::use_keyboard_shortcuts(kb_ctx.clone());
     app_effects::use_accessibility_enhancements();
 
@@ -761,34 +787,22 @@ fn App() -> Element {
                             selected_tag,
                             format_filter,
                             language_filter,
-                            available_languages: {
-                                let mut counts: std::collections::HashMap<String, usize> =
-                                    std::collections::HashMap::new();
-                                for b in books.read().iter() {
-                                    if let Some(code) = vellum_core::effective_book_language(b) {
-                                        *counts.entry(code).or_insert(0) += 1;
-                                    }
-                                }
-                                let mut langs: Vec<(String, usize)> = counts.into_iter().collect();
-                                langs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-                                langs.into_iter().map(|(c, _)| c).collect()
-                            },
+                            available_languages: available_languages.read().clone(),
                             min_rating,
                             collapse_series,
-                            on_shuffle: {
-                                let pool = filtered_books.read().clone();
-                                move |_| {
-                                    if !pool.is_empty() {
-                                        let seed = std::time::SystemTime::now()
-                                            .duration_since(std::time::UNIX_EPOCH)
-                                            .map_or(0, |d| d.subsec_nanos() as usize);
-                                        let pick = pool[seed % pool.len()].clone();
-                                        quick_view_book.set(Some(pick));
-                                    }
+                            on_shuffle: move |_| {
+                                let pool = filtered_books.peek();
+                                if !pool.is_empty() {
+                                    let seed = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map_or(0, |d| d.subsec_nanos() as usize);
+                                    let pick = pool[seed % pool.len()].clone();
+                                    drop(pool);
+                                    quick_view_book.set(Some(pick));
                                 }
                             },
                             filtered_count: filtered_books.read().len(),
-                            filtered_ids: filtered_books.read().iter().map(|b| b.id.clone()).collect(),
+                            filtered_ids: filtered_ids_memo.read().clone(),
                             selected_ids,
                             view_mode,
                             current_sort,

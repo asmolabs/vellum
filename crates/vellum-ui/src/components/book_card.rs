@@ -106,7 +106,6 @@ pub fn BookCard(
                         class: "cover-image",
                         src: "{src}",
                         alt: "{title}",
-                        loading: "lazy",
                     }
                 } else {
                     div { class: "cover-fallback",

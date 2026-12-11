@@ -620,6 +620,33 @@ mod tests {
         assert_eq!(scrolled.end_idx, 140);
         assert!(scrolled.top_spacer_px > 0.0);
         assert!(scrolled.bottom_spacer_px > 0.0);
+
+        // Small sub-row / intra-block scroll deltas must NOT trigger a new window
+        assert!(same_table_window(
+            (0.0, 570.0, TABLE_ROW_HEIGHT_PX),
+            (180.0, 570.0, TABLE_ROW_HEIGHT_PX),
+        ));
+        assert!(!same_table_window(
+            (0.0, 570.0, TABLE_ROW_HEIGHT_PX),
+            (5700.0, 570.0, TABLE_ROW_HEIGHT_PX),
+        ));
+
+        let gm_a = GridMetrics {
+            cols: 6,
+            row_px: 260.0,
+            scroll_px: 10.0,
+            viewport_px: 780.0,
+        };
+        let gm_b = GridMetrics {
+            scroll_px: 195.0,
+            ..gm_a
+        };
+        let gm_far = GridMetrics {
+            scroll_px: 3200.0,
+            ..gm_a
+        };
+        assert!(same_grid_window(&gm_a, &gm_b));
+        assert!(!same_grid_window(&gm_a, &gm_far));
     }
 }
 
@@ -661,4 +688,22 @@ pub fn grid_window_from_metrics(total_items: usize, m: &GridMetrics) -> GridWind
         top_spacer_px: start_row as f64 * m.row_px,
         bottom_spacer_px: total_rows.saturating_sub(end_row) as f64 * m.row_px,
     }
+}
+
+/// Retourne `true` si deux mesures de grille produisent exactement la même fenêtre de virtualisation,
+/// afin d'éviter un re-rendu complet à chaque pixel de défilement.
+pub fn same_grid_window(a: &GridMetrics, b: &GridMetrics) -> bool {
+    const SENTINEL_ITEMS: usize = 10_000_000;
+    a.cols == b.cols
+        && (a.row_px - b.row_px).abs() < 0.5
+        && grid_window_from_metrics(SENTINEL_ITEMS, a)
+            == grid_window_from_metrics(SENTINEL_ITEMS, b)
+}
+
+/// Retourne `true` si deux mesures de tableau `(scroll_px, viewport_px, row_px)` produisent la même fenêtre de lignes.
+pub fn same_table_window(a: (f64, f64, f64), b: (f64, f64, f64)) -> bool {
+    const SENTINEL_ROWS: usize = 10_000_000;
+    (a.2 - b.2).abs() < 0.5
+        && compute_table_window(SENTINEL_ROWS, a.0, a.1, a.2)
+            == compute_table_window(SENTINEL_ROWS, b.0, b.1, b.2)
 }
