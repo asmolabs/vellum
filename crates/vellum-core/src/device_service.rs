@@ -38,7 +38,7 @@ impl DeviceService {
         }
     }
 
-    pub fn book_repo(&self) -> &dyn vellum_domain::BookStore {
+    pub(crate) fn book_repo(&self) -> &dyn vellum_domain::BookStore {
         self.book_service.book_repo()
     }
 
@@ -84,7 +84,7 @@ impl DeviceService {
     pub fn get_device_naming_template(&self, kind: DeviceKind) -> VellumResult<String> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
         let cfg = self.plugin_service.get_plugin_config(plugin.id())?;
         Ok(cfg
             .get("namingTemplate")
@@ -97,7 +97,7 @@ impl DeviceService {
     pub fn set_device_naming_template(&self, kind: DeviceKind, template: &str) -> VellumResult<()> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
         let mut cfg = self.plugin_service.get_plugin_config(plugin.id())?;
         cfg.insert(
             "namingTemplate".to_string(),
@@ -114,11 +114,11 @@ impl DeviceService {
     ) -> VellumResult<Vec<DeviceBookInfo>> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         plugin.list_books(&mount)
     }
@@ -144,11 +144,11 @@ impl DeviceService {
     ) -> VellumResult<PathBuf> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let book = self
             .book_repo()
@@ -171,12 +171,14 @@ impl DeviceService {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(str::to_lowercase)
-                .unwrap_or_else(|| match kind {
-                    DeviceKind::Kobo => "kepub".to_string(),
-                    DeviceKind::Kindle => "azw3".to_string(),
-                    DeviceKind::Generic => "epub".to_string(),
-                })
+                .map_or_else(
+                    || match kind {
+                        DeviceKind::Kobo => "kepub".to_string(),
+                        DeviceKind::Kindle => "azw3".to_string(),
+                        DeviceKind::Generic => "epub".to_string(),
+                    },
+                    str::to_lowercase,
+                )
         });
 
         config.insert(
@@ -285,11 +287,11 @@ impl DeviceService {
     ) -> VellumResult<Vec<Book>> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let device_books = plugin.list_books(&mount)?;
         let mut imported = Vec::new();
@@ -351,11 +353,11 @@ impl DeviceService {
     ) -> VellumResult<(Vec<DeviceReadingProgress>, usize)> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let states = plugin.get_reading_progress(&mount)?;
         let all_books = self.book_repo().find_all()?;
@@ -393,10 +395,10 @@ impl DeviceService {
 
             // Fallback: tolerant substring match for titles >= 8 chars
             if matched_indices.is_empty() {
-                let s_key = if !norm_state_stripped.is_empty() {
-                    &norm_state_stripped
-                } else {
+                let s_key = if norm_state_stripped.is_empty() {
                     &norm_state_title
+                } else {
+                    &norm_state_stripped
                 };
                 if s_key.chars().count() >= 8 {
                     for (idx, b) in all_books.iter().enumerate() {
@@ -454,11 +456,11 @@ impl DeviceService {
     ) -> VellumResult<Vec<DeviceAnnotation>> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         plugin.get_annotations(&mount)
     }
@@ -497,11 +499,11 @@ impl DeviceService {
     ) -> VellumResult<DeviceComparison> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let device_books = plugin.list_books(&mount)?;
         let all_books = self.book_repo().find_all()?;
@@ -587,10 +589,10 @@ impl DeviceService {
 
         // Pass 2: tolerant substring fallback for remaining unmatched books (min 12 chars & >= 75% length overlap to avoid collisions like "Atlantis" vs "Les Dieux d'Atlantis")
         for (book, norm_title, norm_stripped, volume) in unmatched_books {
-            let key = if !norm_stripped.is_empty() {
-                &norm_stripped
-            } else {
+            let key = if norm_stripped.is_empty() {
                 &norm_title
+            } else {
+                &norm_stripped
             };
             let norm_author = normalize_for_match(&book.author);
             let mut found = false;
@@ -603,7 +605,7 @@ impl DeviceService {
                     if matched_device_indices.contains(&idx) {
                         continue;
                     }
-                    let d_key = if !d_ts.is_empty() { d_ts } else { d_t };
+                    let d_key = if d_ts.is_empty() { d_t } else { d_ts };
                     let d_len = d_key.chars().count();
                     let stem_len = d_stem.chars().count();
                     let title_matches = (d_len >= 12
@@ -706,11 +708,11 @@ impl DeviceService {
     ) -> VellumResult<Vec<Book>> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let mut imported = Vec::new();
         for rel in relative_paths {
@@ -742,11 +744,11 @@ impl DeviceService {
     ) -> VellumResult<usize> {
         let plugin = self
             .get_plugin_for_kind(kind)
-            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
 
         let mount = plugin
             .detect_device(custom_mount)
-            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?;
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
 
         let mut deleted = 0usize;
         for rel in relative_paths {
@@ -770,10 +772,10 @@ impl DeviceService {
         } else {
             let plugin = self
                 .get_plugin_for_kind(kind)
-                .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{:?}", kind)))?;
+                .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
             plugin
                 .detect_device(None)
-                .ok_or_else(|| VellumError::DeviceNotConnected(format!("{:?}", kind)))?
+                .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?
         };
 
         if mount == Path::new("mtp://kindle") {
@@ -892,10 +894,10 @@ fn strip_brackets_and_parens(s: &str) -> String {
     while out.ends_with(')') {
         if let Some(start) = out.rfind('(') {
             let candidate = out[..start].trim();
-            if !candidate.is_empty() {
-                out = candidate.to_string();
-            } else {
+            if candidate.is_empty() {
                 break;
+            } else {
+                out = candidate.to_string();
             }
         } else {
             break;
@@ -997,7 +999,7 @@ impl TransferFilter {
 
     pub fn matches(&self, b: &Book) -> bool {
         let q = self.query.to_lowercase();
-        let series = b.series.as_deref().map(str::trim).unwrap_or("");
+        let series = b.series.as_deref().map_or("", str::trim);
         let text_ok = q.is_empty()
             || b.title.to_lowercase().contains(&q)
             || b.author.to_lowercase().contains(&q)

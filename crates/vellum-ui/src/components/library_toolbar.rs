@@ -268,16 +268,12 @@ pub fn LibraryToolbar(
 
                             // Langue
                             div {
-                                div { style: "font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px;",
+                                div { class: "fs-xs font-bold uppercase tracking-wider muted mb-4",
                                     "Langue"
                                 }
-                                div { style: "display: flex; flex-wrap: wrap; gap: 5px;",
+                                div { class: "flex flex-wrap gap-5",
                                     button {
-                                        style: if cur_lang.is_none() {
-                                            "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
-                                        } else {
-                                            "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
-                                        },
+                                        class: if cur_lang.is_none() { "toolbar-filter-chip active" } else { "toolbar-filter-chip" },
                                         onclick: move |_| language_filter.set(None),
                                         "Toutes"
                                     }
@@ -291,11 +287,7 @@ pub fn LibraryToolbar(
                                             rsx! {
                                                 button {
                                                     title: "{lang_name}",
-                                                    style: if is_on {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
-                                                    } else {
-                                                        "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
-                                                    },
+                                                    class: if is_on { "toolbar-filter-chip active" } else { "toolbar-filter-chip" },
                                                     onclick: move |_| language_filter.set(Some(code_click.clone())),
                                                     "{flag} {short_code}"
                                                 }
@@ -303,11 +295,7 @@ pub fn LibraryToolbar(
                                         }
                                     }
                                     button {
-                                        style: if cur_lang.as_deref() == Some("unknown") {
-                                            "padding: 5px 8px; border-radius: 6px; background: var(--accent-primary); color: #fff; border: 1px solid var(--accent-primary); font-size: 11.5px; font-weight: 600; cursor: pointer;"
-                                        } else {
-                                            "padding: 5px 8px; border-radius: 6px; background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-subtle); font-size: 11.5px; cursor: pointer;"
-                                        },
+                                        class: if cur_lang.as_deref() == Some("unknown") { "toolbar-filter-chip active" } else { "toolbar-filter-chip" },
                                         onclick: move |_| language_filter.set(Some("unknown".to_string())),
                                         "Inconnue"
                                     }

@@ -325,7 +325,7 @@ pub fn SeriesSuggestionModal(
                                                     return;
                                                 }
                                                 if let Err(e) = vellum_core::validate_title_series_pattern(&p) {
-                                                    rule_error.set(Some(translate_fmt(locale, "series_suggest.rule_invalid_regex", &[("error", &e.to_string())])));
+                                                    rule_error.set(Some(translate_fmt(locale, "series_suggest.rule_invalid_regex", &[("error", &e.clone())])));
                                                     return;
                                                 }
                                                 rule_error.set(None);

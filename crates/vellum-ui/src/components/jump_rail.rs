@@ -85,3 +85,17 @@ pub fn JumpRail(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::letter_bucket;
+
+    #[test]
+    fn test_letter_bucket_groups_ascii_and_symbols() {
+        assert_eq!(letter_bucket("Dune"), 'D');
+        assert_eq!(letter_bucket("  asimov"), 'A');
+        assert_eq!(letter_bucket("1984"), '#');
+        assert_eq!(letter_bucket("[Dune-01] Dune"), '#');
+        assert_eq!(letter_bucket(""), '#');
+    }
+}

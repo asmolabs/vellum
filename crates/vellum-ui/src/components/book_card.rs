@@ -130,17 +130,15 @@ pub fn BookCard(
                     if let Some((on_dev, total)) = series_on_device {
                         if on_dev > 0 {
                             span {
-                                class: "format-pill",
+                                class: "format-pill format-pill-device",
                                 title: "{on_dev} sur {total} présent(s) sur la liseuse",
-                                style: "background: rgba(16, 185, 129, 0.9); color: #fff; border-color: rgba(16, 185, 129, 0.9);",
                                 "📱 {on_dev}/{total}"
                             }
                         }
                     } else if on_device {
                         span {
-                            class: "format-pill",
+                            class: "format-pill format-pill-device",
                             title: "Présent sur la liseuse",
-                            style: "background: rgba(16, 185, 129, 0.9); color: #fff; border-color: rgba(16, 185, 129, 0.9);",
                             "📱"
                         }
                     }

@@ -42,7 +42,3 @@ sha2.workspace = true
 md-5.workspace = true
 url.workspace = true
 open = { workspace = true, optional = true }
-
-[dev-dependencies]
-tempfile.workspace = true
-reqwest.workspace = true

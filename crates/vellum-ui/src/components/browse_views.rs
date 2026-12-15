@@ -641,7 +641,7 @@ pub fn AnnotationsView(
                     for h in filtered {
                         {
                             let book_opt = book_map.get(&h.book_id).cloned();
-                            let book_title = book_opt.as_ref().map(|b| b.title.clone()).unwrap_or_else(|| translate(locale, "browse.unknown_book").to_string());
+                            let book_title = book_opt.as_ref().map_or_else(|| translate(locale, "browse.unknown_book").to_string(), |b| b.title.clone());
                             let book_author = book_opt.as_ref().map(|b| b.author.clone()).unwrap_or_default();
                             let bg = h.color_rgba();
                             rsx! {

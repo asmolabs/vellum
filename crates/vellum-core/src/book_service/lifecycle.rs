@@ -255,7 +255,7 @@ impl BookService {
         let existing = self
             .book_repo
             .find_by_id(&updated.id)?
-            .ok_or_else(|| VellumError::BookNotFound(updated.id.to_string()))?;
+            .ok_or_else(|| VellumError::BookNotFound(updated.id.clone()))?;
 
         let old_author = existing.author.clone();
         let old_title = existing.title.clone();

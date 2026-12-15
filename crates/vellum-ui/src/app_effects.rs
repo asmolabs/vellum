@@ -113,7 +113,7 @@ pub(crate) fn use_grid_metrics(
 ) {
     use_effect(move || {
         let mut eval = document::eval(
-            r#"
+            r"
             let pending = false;
             let lastGeomKey = '';
             let cachedRowPx = 0;
@@ -169,7 +169,7 @@ pub(crate) fn use_grid_metrics(
                 schedule();
             };
             attach();
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(raw) = eval.recv::<String>().await {

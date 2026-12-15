@@ -1,5 +1,7 @@
 //! Gestionnaires de synchronisation cloud, liseuses connectées et envoi SMTP/Kindle.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use vellum_core::book_service::BookService;
 use vellum_core::{translate, translate_fmt, FolderSyncBackend, SyncService};
@@ -11,6 +13,7 @@ pub(super) struct SyncAndDeviceHandlers {
     pub on_export_to_device: EventHandler<(String, DeviceKind)>,
     pub on_sync_device: EventHandler<DeviceKind>,
     pub on_sync_now: EventHandler<()>,
+    pub on_sync_full_catalog: EventHandler<()>,
     pub on_pick_sync_folder: EventHandler<()>,
     pub on_auto_detect_folder: EventHandler<()>,
     pub on_toggle_auto_download: EventHandler<bool>,
@@ -35,6 +38,103 @@ fn persist_sync_config(
         "Enregistrement de la configuration de synchronisation impossible",
     );
     sync_config.set(cfg);
+}
+
+fn trigger_cloud_sync(
+    mut ctx: AppActionContext,
+    ss: Arc<SyncService>,
+    pr: Arc<BookService>,
+    on_refresh: EventHandler<()>,
+    seed_full_catalog: bool,
+) {
+    if *ctx.is_syncing.read() {
+        return;
+    }
+    let locale = *ctx.ui_locale.read();
+    ctx.is_syncing.set(true);
+    let initial_key = if seed_full_catalog {
+        "actions.sync_seeding"
+    } else {
+        "actions.sync_running"
+    };
+    ctx.sync_message
+        .set(Some(translate(locale, initial_key).to_string()));
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(usize, usize, usize)>();
+    let mut progress_msg = ctx.sync_message;
+    spawn(async move {
+        while let Some(mut latest) = rx.recv().await {
+            while let Ok(next) = rx.try_recv() {
+                latest = next;
+            }
+            let (done, total, uploaded) = latest;
+            if total > 0 {
+                progress_msg.set(Some(translate_fmt(
+                    locale,
+                    "actions.sync_progress",
+                    &[
+                        ("done", &done.to_string()),
+                        ("total", &total.to_string()),
+                        ("uploaded", &uploaded.to_string()),
+                    ],
+                )));
+            }
+        }
+    });
+
+    spawn(async move {
+        let res = tokio::task::spawn_blocking(move || {
+            let r = (|| {
+                if seed_full_catalog {
+                    ss.enqueue_full_catalog()?;
+                }
+                ss.sync_now_with_progress(|done, total, uploaded| {
+                    let _ = tx.send((done, total, uploaded));
+                })
+            })();
+            drop(tx);
+            let cfg = ss.config();
+            crate::platform::warn_on_err(
+                pr.settings().save_cloud_sync_config(&cfg),
+                "Enregistrement de la configuration de synchronisation impossible",
+            );
+            (r, cfg)
+        })
+        .await;
+
+        ctx.is_syncing.set(false);
+        match res {
+            Ok((Ok(report), updated_cfg)) => {
+                ctx.sync_config.set(updated_cfg);
+                let msg = translate_fmt(
+                    locale,
+                    "actions.sync_ok",
+                    &[
+                        ("uploaded", &report.uploaded_books.to_string()),
+                        ("downloaded", &report.downloaded_books.to_string()),
+                        ("events", &report.pulled_events.to_string()),
+                    ],
+                );
+                tracing::info!("{msg}");
+                ctx.sync_message.set(Some(msg.clone()));
+                show_toast(ctx.toast_msg, msg, true);
+                on_refresh.call(());
+            }
+            Ok((Err(e), _)) => {
+                let err_msg =
+                    translate_fmt(locale, "actions.sync_err", &[("error", &e.to_string())]);
+                tracing::error!("{err_msg}");
+                ctx.sync_message.set(Some(err_msg.clone()));
+                show_toast(ctx.toast_msg, err_msg, false);
+            }
+            Err(e) => {
+                tracing::error!("Async sync task error: {e}");
+                let msg = translate(locale, "actions.sync_unexpected").to_string();
+                ctx.sync_message.set(Some(msg.clone()));
+                show_toast(ctx.toast_msg, msg, false);
+            }
+        }
+    });
 }
 
 pub(super) fn build_sync_handlers(
@@ -139,63 +239,20 @@ pub(super) fn build_sync_handlers(
     });
 
     let on_sync_now = EventHandler::new({
+        let ctx_sync = ctx.clone();
         let ss = ctx.sync_service.clone();
         let pr = ctx.book_service.clone();
         move |()| {
-            if *ctx.is_syncing.read() {
-                return;
-            }
-            let locale = *ctx.ui_locale.read();
-            ctx.is_syncing.set(true);
-            ctx.sync_message
-                .set(Some(translate(locale, "actions.sync_running").to_string()));
-            let ss_cloned = ss.clone();
-            let pr_cloned = pr.clone();
-            spawn(async move {
-                let res = tokio::task::spawn_blocking(move || {
-                    let r = ss_cloned.sync_now();
-                    let cfg = ss_cloned.config();
-                    crate::platform::warn_on_err(
-                        pr_cloned.settings().save_cloud_sync_config(&cfg),
-                        "Enregistrement de la configuration de synchronisation impossible",
-                    );
-                    (r, cfg)
-                })
-                .await;
+            trigger_cloud_sync(ctx_sync.clone(), ss.clone(), pr.clone(), on_refresh, false);
+        }
+    });
 
-                ctx.is_syncing.set(false);
-                match res {
-                    Ok((Ok(report), updated_cfg)) => {
-                        ctx.sync_config.set(updated_cfg);
-                        let msg = translate_fmt(
-                            locale,
-                            "actions.sync_ok",
-                            &[
-                                ("uploaded", &report.uploaded_books.to_string()),
-                                ("downloaded", &report.downloaded_books.to_string()),
-                                ("events", &report.pulled_events.to_string()),
-                            ],
-                        );
-                        tracing::info!("{msg}");
-                        ctx.sync_message.set(Some(msg.clone()));
-                        show_toast(ctx.toast_msg, msg, true);
-                        on_refresh.call(());
-                    }
-                    Ok((Err(e), _)) => {
-                        let err_msg =
-                            translate_fmt(locale, "actions.sync_err", &[("error", &e.to_string())]);
-                        tracing::error!("{err_msg}");
-                        ctx.sync_message.set(Some(err_msg.clone()));
-                        show_toast(ctx.toast_msg, err_msg, false);
-                    }
-                    Err(e) => {
-                        tracing::error!("Async sync task error: {e}");
-                        let msg = translate(locale, "actions.sync_unexpected").to_string();
-                        ctx.sync_message.set(Some(msg.clone()));
-                        show_toast(ctx.toast_msg, msg, false);
-                    }
-                }
-            });
+    let on_sync_full_catalog = EventHandler::new({
+        let ctx_sync = ctx.clone();
+        let ss = ctx.sync_service.clone();
+        let pr = ctx.book_service.clone();
+        move |()| {
+            trigger_cloud_sync(ctx_sync.clone(), ss.clone(), pr.clone(), on_refresh, true);
         }
     });
 
@@ -418,6 +475,7 @@ pub(super) fn build_sync_handlers(
         on_export_to_device,
         on_sync_device,
         on_sync_now,
+        on_sync_full_catalog,
         on_pick_sync_folder,
         on_auto_detect_folder,
         on_toggle_auto_download,

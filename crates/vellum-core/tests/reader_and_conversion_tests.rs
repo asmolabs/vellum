@@ -553,3 +553,35 @@ fn test_polish_book_metadata_cover_and_toc() {
     assert_eq!(toc.len(), 1);
     assert_eq!(toc[0].label, "Chapitre Un");
 }
+
+#[test]
+fn test_pdf_content_provider_valid_and_corrupt() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+
+    let txt_path = temp.path().join("sample.txt");
+    std::fs::write(
+        &txt_path,
+        "Chapitre 1\nContenu PDF pour le lecteur intégré.",
+    )
+    .unwrap();
+    let pdf_path = temp.path().join("sample.pdf");
+    book_service
+        .conversion_service()
+        .convert_file("text", "pdf", &txt_path, &pdf_path, None)
+        .expect("convert text to pdf");
+
+    let provider = create_content_provider(&pdf_path);
+    assert!(provider.is_fixed_layout());
+    assert!(provider.total_pages() >= 1);
+    let page_html = provider.get_page_html(0, "dark", 18, true);
+    assert!(!page_html.is_empty());
+    assert_eq!(provider.get_page_html(999, "dark", 18, true), "");
+    assert_eq!(provider.get_section_title(0).as_deref(), Some("Page 1"));
+    assert!(provider.get_page_info(0).is_some());
+
+    let corrupt_pdf = temp.path().join("corrupt.pdf");
+    std::fs::write(&corrupt_pdf, b"not-a-valid-pdf").unwrap();
+    let corrupt_provider = create_content_provider(&corrupt_pdf);
+    assert_eq!(corrupt_provider.total_pages(), 0);
+}

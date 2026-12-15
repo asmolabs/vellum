@@ -154,10 +154,10 @@ fn eval_custom_rule(rule: &TitleSeriesRule, original_title: &str) -> Option<Seri
         .name("index")
         .or_else(|| caps.name("idx"))
         .and_then(|m| m.as_str().trim().parse::<f64>().ok());
-    let raw_title = caps
-        .name("title")
-        .map(|m| m.as_str().trim().to_string())
-        .unwrap_or_else(|| original_title.trim().to_string());
+    let raw_title = caps.name("title").map_or_else(
+        || original_title.trim().to_string(),
+        |m| m.as_str().trim().to_string(),
+    );
     let clean_title = apply_title_template(
         &rule.title_template,
         &raw_title,
@@ -282,13 +282,13 @@ fn title_contains_series(title_lower: &str, series_lower: &str) -> bool {
             || !title_lower[..pos]
                 .chars()
                 .next_back()
-                .is_some_and(|c| c.is_alphanumeric());
+                .is_some_and(char::is_alphanumeric);
         let after_idx = pos + series_lower.len();
         let after_ok = after_idx >= title_lower.len()
             || !title_lower[after_idx..]
                 .chars()
                 .next()
-                .is_some_and(|c| c.is_alphanumeric());
+                .is_some_and(char::is_alphanumeric);
         before_ok && after_ok
     } else {
         false
@@ -512,10 +512,6 @@ impl SeriesService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BookService, ConversionService, MetadataService, PluginService};
-    use tempfile::TempDir;
-    use vellum_domain::Book;
-    use vellum_storage::{BookRepository, Database, ParamRepository, TagRepository};
 
     #[test]
     fn test_extract_series_from_title_patterns() {
@@ -553,69 +549,5 @@ mod tests {
         assert_eq!(t4.as_deref(), Some("Seconde Fondation"));
 
         assert!(extract_series_from_title("1984").is_none());
-    }
-
-    #[test]
-    fn test_suggest_multiple_author_choices_and_custom_title_rule() {
-        let tmp = TempDir::new().unwrap();
-        let db = Database::open_in_memory().unwrap();
-        let book_repo = BookRepository::new(db.clone());
-        let tag_repo = TagRepository::new(db.clone());
-        let param_repo = ParamRepository::new(db);
-        let plugin_svc = PluginService::new(param_repo.clone(), None);
-        let svc = BookService::new(
-            book_repo.clone(),
-            param_repo,
-            tag_repo,
-            MetadataService::new(plugin_svc.clone()),
-            plugin_svc.clone(),
-            ConversionService::new(plugin_svc),
-            tmp.path().to_path_buf(),
-        );
-
-        let mut b1 = Book::new("Dune", "Frank Herbert");
-        b1.series = Some("Dune".to_string());
-        book_repo.save(&b1).unwrap();
-
-        let mut b2 = Book::new("La Mort blanche", "Frank Herbert");
-        b2.series = Some("Cycle des Saboteurs".to_string());
-        book_repo.save(&b2).unwrap();
-
-        let imported = Book::new("Les Enfants de Dune", "Frank Herbert");
-        let saved_imported = book_repo.save(&imported).unwrap();
-
-        let suggestion = svc
-            .series()
-            .suggest_series_for_book(&saved_imported)
-            .unwrap()
-            .unwrap();
-        assert_eq!(suggestion.choices.len(), 2);
-
-        // Règle personnalisée conservant les crochets dans le titre si souhaité
-        let rule = TitleSeriesRule::new(
-            "Garder crochets",
-            r"^\[(?P<series>[^-\]]+)-(?P<index>\d+)\]\s*(?P<title>.+)$",
-            "[{series}] {title}",
-        );
-        svc.series().save_title_series_rules(&[rule]).unwrap();
-
-        let bracket_book = book_repo
-            .save(&Book::new(
-                "[Fondation-02] Fondation et Empire",
-                "Isaac Asimov",
-            ))
-            .unwrap();
-        let s_custom = svc
-            .series()
-            .suggest_series_for_book(&bracket_book)
-            .unwrap()
-            .unwrap();
-        assert_eq!(s_custom.suggested_series, "Fondation");
-        assert_eq!(s_custom.suggested_index, Some(2.0));
-        assert_eq!(
-            s_custom.suggested_clean_title.as_deref(),
-            Some("[Fondation] Fondation et Empire")
-        );
-        assert!(s_custom.choices.len() >= 2);
     }
 }

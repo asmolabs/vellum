@@ -52,9 +52,7 @@ impl OpdsAccess {
     /// Base URL: this computer's LAN address when LAN sharing is on, `localhost` otherwise.
     pub fn base_url(&self) -> String {
         let host = if self.lan_enabled {
-            lan_ip_address()
-                .map(|ip| ip.to_string())
-                .unwrap_or_else(|| "localhost".to_string())
+            lan_ip_address().map_or_else(|| "localhost".to_string(), |ip| ip.to_string())
         } else {
             "localhost".to_string()
         };
@@ -336,7 +334,7 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 /// Checks the token presented by the client, from (in order): `Authorization: Bearer`,
-/// `Authorization: Basic` password (OPDS readers such as KOReader), KOReader Progress Sync
+/// `Authorization: Basic` password (OPDS readers such as `KOReader`), `KOReader` Progress Sync
 /// `x-auth-key` (raw or MD5 of the token), the session cookie, or the `?token=` query parameter
 /// (GET/HEAD only).
 /// Returns `(authorized, upgrade_to_session_cookie)`.
@@ -402,8 +400,7 @@ fn is_cross_site_write(req: &Request) -> bool {
         .unwrap_or("");
     let origin_host = origin
         .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(origin)
+        .map_or(origin, |(_, rest)| rest)
         .trim_end_matches('/');
     !origin_host.eq_ignore_ascii_case(host)
 }

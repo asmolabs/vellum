@@ -129,12 +129,38 @@ impl SyncRecorder {
             }
         }
     }
+
+    pub(crate) fn record_books_created_batch(&self, books: &[Book]) {
+        if let Some(ref repo) = self.repo {
+            let events: Vec<vellum_domain::SyncEvent> = books
+                .iter()
+                .map(|book| {
+                    vellum_domain::SyncEvent::new(
+                        &self.client_id,
+                        vellum_domain::SyncAction::BookCreated {
+                            book: book.clone(),
+                            formats: book.formats.clone(),
+                            tags: book.tags.clone(),
+                        },
+                    )
+                })
+                .collect();
+            if let Err(e) = repo.record_events_batch(&events) {
+                tracing::warn!("Lot d'événements de synchronisation non enregistré : {e}");
+            }
+        }
+    }
 }
 
 impl BookService {
     /// Records a sync event for other clients (see [`SyncRecorder`]).
     pub(crate) fn record_sync_action(&self, action: vellum_domain::SyncAction) {
         self.sync.record(action);
+    }
+
+    /// Records a batch of `BookCreated` sync events (used by bulk imports).
+    pub(crate) fn record_books_created_sync_batch(&self, books: &[Book]) {
+        self.sync.record_books_created_batch(books);
     }
 
     /// Series detection, suggestions and `[Series-NN]` title prefixes.
@@ -172,6 +198,24 @@ impl BookService {
     /// Every book of the library (used to fill the library view).
     pub fn all_books(&self) -> VellumResult<Vec<Book>> {
         self.book_repo.find_all()
+    }
+
+    /// Récupère un livre par son identifiant.
+    pub fn get_book(&self, id: &str) -> VellumResult<Option<Book>> {
+        self.book_repo.find_by_id(id)
+    }
+
+    /// Persiste directement un livre (et ses éventuels tags associés).
+    pub fn save_book(&self, book: &Book) -> VellumResult<Book> {
+        for tag in &book.tags {
+            let _ = self.tag_repo.save(tag);
+        }
+        self.book_repo.save(book)
+    }
+
+    /// Persiste un lot de livres en une seule transaction.
+    pub fn save_books_batch(&self, books: &[Book]) -> VellumResult<()> {
+        self.book_repo.save_batch(books)
     }
 
     /// Builds the service on any persistence implementing the domain ports
@@ -223,21 +267,7 @@ impl BookService {
 
     /// Vérifie qu'un chemin relatif ne sort pas d'un répertoire racine (`..`, chemin absolu, préfixe disque).
     pub fn resolve_within_root(root: &Path, rel_path: &str) -> Option<PathBuf> {
-        let rel = Path::new(rel_path.trim());
-        if rel.as_os_str().is_empty() {
-            return None;
-        }
-        if rel.components().any(|c| {
-            matches!(
-                c,
-                std::path::Component::ParentDir
-                    | std::path::Component::RootDir
-                    | std::path::Component::Prefix(_)
-            )
-        }) {
-            return None;
-        }
-        Some(root.join(rel))
+        vellum_domain::safe_join(root, Path::new(rel_path.trim()))
     }
 
     /// Résout le chemin local d'un format, et le télécharge depuis le serveur distant si configuré et absent localement.
@@ -259,20 +289,15 @@ impl BookService {
         &self.library_path
     }
 
-    pub fn book_repo(&self) -> &dyn BookStore {
+    pub(crate) fn book_repo(&self) -> &dyn BookStore {
         self.book_repo.as_ref()
     }
 
-    pub fn param_repo(&self) -> &dyn ParamStore {
+    pub(crate) fn param_repo(&self) -> &dyn ParamStore {
         self.param_repo.as_ref()
     }
 
-    /// Shared handle on the parameter store, for services built on top of `BookService`.
-    pub fn param_store(&self) -> Arc<dyn ParamStore> {
-        self.param_repo.clone()
-    }
-
-    pub fn tag_repo(&self) -> &dyn TagStore {
+    pub(crate) fn tag_repo(&self) -> &dyn TagStore {
         self.tag_repo.as_ref()
     }
 

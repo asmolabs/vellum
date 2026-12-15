@@ -132,7 +132,8 @@ impl CloudSyncBackend for FolderSyncBackend {
         let safe_ts = crate::BookService::sanitize_filename(
             &delta.created_at.replace([':', '-'], "").replace('.', "_"),
         );
-        let filename = format!("{safe_client}_{safe_ts}.json");
+        let short_id = &uuid::Uuid::new_v4().simple().to_string()[..8];
+        let filename = format!("{safe_client}_{safe_ts}_{short_id}.json");
         let target_path = deltas_dir.join(&filename);
         let temp_path = deltas_dir.join(format!(".tmp_{filename}"));
 

@@ -135,11 +135,7 @@ async fn test_update_book_metadata_and_cover() {
     assert!(updated.tags.iter().any(|t| t.name == "Chef-d'œuvre"));
 
     // Verify persistence
-    let fetched = book_service
-        .book_repo()
-        .find_by_id(&book.id)
-        .unwrap()
-        .unwrap();
+    let fetched = book_service.get_book(&book.id).unwrap().unwrap();
     assert_eq!(fetched.title, "Le Nouveau Titre");
     assert_eq!(fetched.author, "Auteur Célèbre");
 
@@ -262,7 +258,7 @@ async fn test_bulk_update_and_bulk_delete_books() {
     assert!(report.failed.is_empty());
 
     for id in &book_ids {
-        let found = book_service.book_repo().find_by_id(id).unwrap();
+        let found = book_service.get_book(id).unwrap();
         assert!(found.is_none());
     }
 }
@@ -350,7 +346,7 @@ async fn test_calibre_library_import() {
     assert_eq!(report.errors.len(), 0);
 
     // 5. Verify book in Vellum repository
-    let all_books = book_service.book_repo().find_all().unwrap();
+    let all_books = book_service.all_books().unwrap();
     assert_eq!(all_books.len(), 1);
     let imported_book = &all_books[0];
     assert_eq!(imported_book.title, "Foundation");
@@ -427,7 +423,7 @@ async fn test_calibre_library_import_real_schema_identifiers() {
     assert_eq!(report.formats_imported, 1);
     assert_eq!(report.errors.len(), 0);
 
-    let all_books = book_service.book_repo().find_all().unwrap();
+    let all_books = book_service.all_books().unwrap();
     assert_eq!(all_books.len(), 1);
     assert_eq!(all_books[0].title, "Dune");
     assert_eq!(all_books[0].author, "Frank Herbert");
@@ -528,10 +524,7 @@ async fn test_library_health_audit_and_merge_books() {
     b1.isbn = Some("9782070409228".to_string());
     b1.progress_percent = 25.0;
     b1.add_tag(vellum_domain::Tag::new("Classique"));
-    let _ = book_service
-        .tag_repo()
-        .save(&vellum_domain::Tag::new("Classique"));
-    let b1 = book_service.book_repo().save(&b1).unwrap();
+    let b1 = book_service.save_book(&b1).unwrap();
     let b1 = book_service
         .add_format_to_book(&b1.id, &dummy_epub)
         .unwrap();
@@ -541,10 +534,7 @@ async fn test_library_health_audit_and_merge_books() {
         vellum_domain::Book::new("Les Misérables - Tome 1 (Édition Collector)", "Hugo Victor");
     b2.progress_percent = 60.0;
     b2.add_tag(vellum_domain::Tag::new("Roman"));
-    let _ = book_service
-        .tag_repo()
-        .save(&vellum_domain::Tag::new("Roman"));
-    let b2 = book_service.book_repo().save(&b2).unwrap();
+    let b2 = book_service.save_book(&b2).unwrap();
     let b2 = book_service.add_format_to_book(&b2.id, &dummy_pdf).unwrap();
 
     // 1. Audit: Should detect 1 duplicate pair with high similarity
@@ -580,7 +570,7 @@ async fn test_library_health_audit_and_merge_books() {
         .contains("roman social"));
 
     // Verify Book 2 was deleted from repository
-    let b2_check = book_service.book_repo().find_by_id(&b2.id).unwrap();
+    let b2_check = book_service.get_book(&b2.id).unwrap();
     assert!(b2_check.is_none());
 
     // 3. Re-audit: Now only 1 book and 0 duplicates!
@@ -787,7 +777,7 @@ fn test_notes_export_markdown_and_bulk_regex_and_import_rules() {
     // 1. NotesExporter Markdown
     let mut book = vellum_domain::Book::new("Dune", "Herbert, Frank");
     book.add_tag(vellum_domain::Tag::new("SF"));
-    let saved = book_service.book_repo().save(&book).unwrap();
+    let saved = book_service.save_book(&book).unwrap();
 
     let mut user_data = vellum_core::BookUserData::default();
     user_data.highlights.push(vellum_core::Highlight::new(
@@ -905,8 +895,7 @@ fn test_bracket_series_detection_and_apply_without_modifying_title() {
     let b4 = vellum_domain::Book::new("Fondation", "Isaac Asimov");
 
     book_service
-        .book_repo()
-        .save_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
+        .save_books_batch(&[b1.clone(), b2.clone(), b3.clone(), b4.clone()])
         .unwrap();
 
     let scan = book_service.series().scan_bracket_series().unwrap();
@@ -1039,7 +1028,7 @@ async fn test_renaming_a_book_stored_at_library_root_does_not_move_the_library()
         "loose.epub".to_string(),
         4,
     ));
-    let book = book_service.book_repo().save(&book).unwrap();
+    let book = book_service.save_book(&book).unwrap();
 
     let mut renamed = book.clone();
     renamed.title = "Nouveau titre".to_string();
@@ -1048,4 +1037,54 @@ async fn test_renaming_a_book_stored_at_library_root_does_not_move_the_library()
     assert_eq!(saved.formats[0].filepath, "loose.epub");
     assert!(library.join("loose.epub").exists());
     assert!(library.join("other.epub").exists());
+}
+
+#[test]
+fn test_suggest_multiple_author_choices_and_custom_title_rule() {
+    let temp = TempDir::new().expect("tempdir");
+    let svc = create_test_services(&temp);
+
+    let mut b1 = vellum_domain::Book::new("Dune", "Frank Herbert");
+    b1.series = Some("Dune".to_string());
+    svc.save_book(&b1).unwrap();
+
+    let mut b2 = vellum_domain::Book::new("La Mort blanche", "Frank Herbert");
+    b2.series = Some("Cycle des Saboteurs".to_string());
+    svc.save_book(&b2).unwrap();
+
+    let imported = vellum_domain::Book::new("Les Enfants de Dune", "Frank Herbert");
+    let saved_imported = svc.save_book(&imported).unwrap();
+
+    let suggestion = svc
+        .series()
+        .suggest_series_for_book(&saved_imported)
+        .unwrap()
+        .unwrap();
+    assert_eq!(suggestion.choices.len(), 2);
+
+    let rule = vellum_core::TitleSeriesRule::new(
+        "Garder crochets",
+        r"^\[(?P<series>[^-\]]+)-(?P<index>\d+)\]\s*(?P<title>.+)$",
+        "[{series}] {title}",
+    );
+    svc.series().save_title_series_rules(&[rule]).unwrap();
+
+    let bracket_book = svc
+        .save_book(&vellum_domain::Book::new(
+            "[Fondation-02] Fondation et Empire",
+            "Isaac Asimov",
+        ))
+        .unwrap();
+    let s_custom = svc
+        .series()
+        .suggest_series_for_book(&bracket_book)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s_custom.suggested_series, "Fondation");
+    assert_eq!(s_custom.suggested_index, Some(2.0));
+    assert_eq!(
+        s_custom.suggested_clean_title.as_deref(),
+        Some("[Fondation] Fondation et Empire")
+    );
+    assert!(s_custom.choices.len() >= 2);
 }

@@ -1,17 +1,20 @@
-use vellum_domain::{Book, VellumError, VellumResult, VirtualLibrary};
-use vellum_storage::VirtualLibraryRepository;
+use std::sync::Arc;
+
+use vellum_domain::{Book, VellumError, VellumResult, VirtualLibrary, VirtualLibraryStore};
 
 use crate::SearchQuery;
 
 /// Service métier pour la gestion des bibliothèques virtuelles (vues enregistrées).
 #[derive(Clone)]
 pub struct VirtualLibraryService {
-    repo: VirtualLibraryRepository,
+    repo: Arc<dyn VirtualLibraryStore>,
 }
 
 impl VirtualLibraryService {
-    pub fn new(repo: VirtualLibraryRepository) -> Self {
-        Self { repo }
+    pub fn new(repo: impl VirtualLibraryStore + 'static) -> Self {
+        Self {
+            repo: Arc::new(repo),
+        }
     }
 
     /// Crée et persiste une nouvelle bibliothèque virtuelle.

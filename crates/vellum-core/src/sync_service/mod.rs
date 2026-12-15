@@ -19,6 +19,9 @@ pub use folder_backend::{CloudSyncBackend, FolderSyncBackend};
 pub use gdrive_api_backend::GoogleDriveApiBackend;
 pub use gdrive_oauth::GoogleDriveTokens;
 
+/// Taille d'un lot d'événements poussés par fichier delta (point de reprise en cas de coupure réseau).
+const PUSH_CHUNK_SIZE: usize = 25;
+
 /// Service principal de synchronisation décentralisée
 #[derive(Clone)]
 pub struct SyncService {
@@ -211,8 +214,58 @@ impl SyncService {
         self.sync_repo.record_event(&event)
     }
 
+    /// Nombre d'événements locaux en attente d'envoi vers le cloud.
+    pub fn count_unsynced_events(&self) -> VellumResult<usize> {
+        self.sync_repo.count_unsynced_events()
+    }
+
+    /// Ajoute au journal de synchronisation tous les livres de la bibliothèque qui n'ont pas encore
+    /// d'événement `BOOK_CREATED` (cas des bibliothèques importées en masse avant l'activation du cloud).
+    /// Renvoie le nombre de livres nouvellement mis en file d'attente.
+    pub fn enqueue_full_catalog(&self) -> VellumResult<usize> {
+        let all_books = self.book_repo.find_all()?;
+        let already_created = self.sync_repo.get_created_book_ids()?;
+        let client_id = self.client_id();
+
+        let mut events = Vec::new();
+        for book in all_books {
+            if already_created.contains(&book.id) {
+                continue;
+            }
+            let formats = book.formats.clone();
+            let tags = book.tags.clone();
+            events.push(SyncEvent::new(
+                &client_id,
+                SyncAction::BookCreated {
+                    book,
+                    formats,
+                    tags,
+                },
+            ));
+        }
+
+        let count = events.len();
+        if count > 0 {
+            self.sync_repo.record_events_batch(&events)?;
+            info!(
+                "Sync: {} livres existants ajoutés à la file de synchronisation complète",
+                count
+            );
+        }
+        Ok(count)
+    }
+
     /// Exécute la synchronisation bidirectionnelle complète.
     pub fn sync_now(&self) -> VellumResult<SyncReport> {
+        self.sync_now_with_progress(|_, _, _| {})
+    }
+
+    /// Exécute la synchronisation bidirectionnelle avec rappel de progression
+    /// `(événements_traités, total_événements, fichiers_envoyés)`.
+    pub fn sync_now_with_progress<F>(&self, mut on_progress: F) -> VellumResult<SyncReport>
+    where
+        F: FnMut(usize, usize, usize),
+    {
         let client_id = self.client_id();
         let auto_download = self.config().auto_download_books;
 
@@ -230,14 +283,14 @@ impl SyncService {
             return Err(VellumError::NotFound(
                 "Le dossier Google Drive est inaccessible ou non monté.".to_string(),
             ));
-        }
+        };
 
         let mut report = SyncReport {
             timestamp: Utc::now().to_rfc3339(),
             ..Default::default()
         };
 
-        self.push_local_events(&**backend, &client_id, &mut report)?;
+        self.push_local_events(&**backend, &client_id, &mut report, &mut on_progress)?;
         self.pull_remote_deltas(&**backend, &client_id, auto_download, &mut report)?;
 
         if let Ok(mut cfg) = self.config.write() {
@@ -252,58 +305,71 @@ impl SyncService {
         Ok(report)
     }
 
-    fn push_local_events(
+    fn push_local_events<F>(
         &self,
         backend: &dyn CloudSyncBackend,
         client_id: &str,
         report: &mut SyncReport,
-    ) -> VellumResult<()> {
+        on_progress: &mut F,
+    ) -> VellumResult<()>
+    where
+        F: FnMut(usize, usize, usize),
+    {
         let unsynced_events = self.sync_repo.get_unsynced_events()?;
         if unsynced_events.is_empty() {
             return Ok(());
         }
 
+        let total = unsynced_events.len();
         info!(
-            "Sync: {} événements locaux à pousser vers Google Drive",
-            unsynced_events.len()
+            "Sync: {} événements locaux à pousser vers Google Drive (par lots de {})",
+            total, PUSH_CHUNK_SIZE
         );
 
-        for ev in &unsynced_events {
-            if let SyncAction::BookCreated { book, formats, .. } = &ev.action {
-                for fmt in formats {
-                    let local_file = self.library_path.join(&fmt.filepath);
-                    if local_file.exists() && !backend.file_exists(&fmt.filepath)? {
-                        backend.upload_file(&local_file, &fmt.filepath)?;
-                        report.uploaded_books += 1;
-                        info!("Sync: Upload du livre '{}' ({})", fmt.filename, fmt.format);
-                    }
-                }
+        let mut processed = 0usize;
+        on_progress(0, total, report.uploaded_books);
 
-                if let Some(ref cover_rel) = book.cover_path {
-                    let local_cover = self.library_path.join(cover_rel);
-                    if local_cover.exists() && !backend.file_exists(cover_rel)? {
-                        if let Err(e) = backend.upload_file(&local_cover, cover_rel) {
-                            warn!("Sync: couverture {cover_rel} non envoyée: {e}");
+        for chunk in unsynced_events.chunks(PUSH_CHUNK_SIZE) {
+            for ev in chunk {
+                if let SyncAction::BookCreated { book, formats, .. } = &ev.action {
+                    for fmt in formats {
+                        let local_file = self.library_path.join(&fmt.filepath);
+                        if local_file.exists() && !backend.file_exists(&fmt.filepath)? {
+                            backend.upload_file(&local_file, &fmt.filepath)?;
+                            report.uploaded_books += 1;
+                            info!("Sync: Upload du livre '{}' ({})", fmt.filename, fmt.format);
+                        }
+                    }
+
+                    if let Some(ref cover_rel) = book.cover_path {
+                        let local_cover = self.library_path.join(cover_rel);
+                        if local_cover.exists() && !backend.file_exists(cover_rel)? {
+                            if let Err(e) = backend.upload_file(&local_cover, cover_rel) {
+                                warn!("Sync: couverture {cover_rel} non envoyée: {e}");
+                            }
                         }
                     }
                 }
+                processed += 1;
+                on_progress(processed, total, report.uploaded_books);
             }
+
+            let delta = SyncDelta {
+                client_id: client_id.to_string(),
+                created_at: Utc::now().to_rfc3339(),
+                events: chunk.to_vec(),
+            };
+
+            let delta_filename = backend.write_delta(&delta)?;
+            let chunk_ids: Vec<String> = chunk.iter().map(|e| e.id.clone()).collect();
+            self.sync_repo
+                .mark_events_synced(&chunk_ids, &report.timestamp)?;
+            self.sync_repo
+                .mark_delta_applied(&delta_filename, client_id)?;
+
+            report.pushed_events += chunk.len();
         }
 
-        let delta = SyncDelta {
-            client_id: client_id.to_string(),
-            created_at: Utc::now().to_rfc3339(),
-            events: unsynced_events.clone(),
-        };
-
-        let delta_filename = backend.write_delta(&delta)?;
-        let event_ids: Vec<String> = unsynced_events.iter().map(|e| e.id.clone()).collect();
-        self.sync_repo
-            .mark_events_synced(&event_ids, &report.timestamp)?;
-        self.sync_repo
-            .mark_delta_applied(&delta_filename, client_id)?;
-
-        report.pushed_events = unsynced_events.len();
         Ok(())
     }
 

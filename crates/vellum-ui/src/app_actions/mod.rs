@@ -51,7 +51,6 @@ pub(crate) struct AppActionContext {
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
     pub bracket_titles_open: Signal<bool>,
-    pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
@@ -127,7 +126,7 @@ pub(crate) fn import_paths_with_duplicate_check(
             _ => match bs.import_book(&path) {
                 Ok(book) => {
                     ok_count += 1;
-                    last_title = book.title.clone();
+                    last_title.clone_from(&book.title);
                     last_book = Some(book);
                 }
                 Err(e) => {
@@ -325,6 +324,7 @@ pub(crate) fn build_app_actions(mut ctx: AppActionContext) -> AppActions {
         on_bulk_export: lib.on_bulk_export,
         on_bulk_merge: lib.on_bulk_merge,
         on_sync_now,
+        on_sync_full_catalog: sync.on_sync_full_catalog,
         on_pick_sync_folder: sync.on_pick_sync_folder,
         on_auto_detect_folder: sync.on_auto_detect_folder,
         on_toggle_auto_download: sync.on_toggle_auto_download,

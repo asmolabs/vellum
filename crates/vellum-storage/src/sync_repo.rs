@@ -1,7 +1,34 @@
+use std::collections::HashSet;
+
 use crate::db::{Database, DbBackend};
 use mysql::prelude::Queryable as _;
 use rusqlite::params;
+use serde::Deserialize;
 use vellum_domain::{SyncAction, SyncEvent, VellumError, VellumResult};
+
+#[derive(Deserialize)]
+struct BookCreatedEnvelope {
+    payload: BookCreatedPayloadRef,
+}
+
+#[derive(Deserialize)]
+struct BookCreatedPayloadRef {
+    book: BookIdRef,
+}
+
+#[derive(Deserialize)]
+struct BookIdRef {
+    id: String,
+}
+
+fn sync_action_type(action: &SyncAction) -> &'static str {
+    match action {
+        SyncAction::BookCreated { .. } => "BOOK_CREATED",
+        SyncAction::BookUpdated { .. } => "BOOK_UPDATED",
+        SyncAction::BookDeleted { .. } => "BOOK_DELETED",
+        SyncAction::ProgressUpdated { .. } => "PROGRESS_UPDATED",
+    }
+}
 
 #[derive(Clone)]
 pub struct SyncRepository {
@@ -14,12 +41,7 @@ impl SyncRepository {
     }
 
     pub fn record_event(&self, event: &SyncEvent) -> VellumResult<()> {
-        let action_type = match &event.action {
-            SyncAction::BookCreated { .. } => "BOOK_CREATED",
-            SyncAction::BookUpdated { .. } => "BOOK_UPDATED",
-            SyncAction::BookDeleted { .. } => "BOOK_DELETED",
-            SyncAction::ProgressUpdated { .. } => "PROGRESS_UPDATED",
-        };
+        let action_type = sync_action_type(&event.action);
         let payload = serde_json::to_string(&event.action).map_err(VellumError::Json)?;
 
         match self.db.backend() {
@@ -71,6 +93,136 @@ impl SyncRepository {
             }
         }
         Ok(())
+    }
+
+    pub fn record_events_batch(&self, events: &[SyncEvent]) -> VellumResult<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+
+        let mut prepared = Vec::with_capacity(events.len());
+        for ev in events {
+            let action_type = sync_action_type(&ev.action);
+            let payload = serde_json::to_string(&ev.action).map_err(VellumError::Json)?;
+            prepared.push((ev, action_type, payload));
+        }
+
+        match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let mut conn = self.db.lock()?;
+                let tx = conn
+                    .transaction()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                {
+                    let mut stmt = tx
+                        .prepare(
+                            "INSERT OR IGNORE INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                        )
+                        .map_err(|e| VellumError::Database(e.to_string()))?;
+                    for (ev, action_type, payload) in &prepared {
+                        stmt.execute(params![
+                            ev.id,
+                            ev.client_id,
+                            ev.timestamp,
+                            action_type,
+                            payload
+                        ])
+                        .map_err(|e| VellumError::Database(e.to_string()))?;
+                    }
+                }
+                tx.commit()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                let mut tx = client
+                    .transaction()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                for (ev, action_type, payload) in &prepared {
+                    tx.execute(
+                        "INSERT INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                         VALUES ($1, $2, $3, $4, $5, NULL)
+                         ON CONFLICT (id) DO NOTHING",
+                        &[
+                            &ev.id,
+                            &ev.client_id,
+                            &ev.timestamp,
+                            action_type,
+                            payload,
+                        ],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                }
+                tx.commit()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                let mut tx = conn
+                    .start_transaction(mysql::TxOpts::default())
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                for (ev, action_type, payload) in &prepared {
+                    tx.exec_drop(
+                        "INSERT IGNORE INTO sync_events (id, client_id, timestamp, action_type, payload, synced_at)
+                         VALUES (?, ?, ?, ?, ?, NULL)",
+                        (
+                            &ev.id,
+                            &ev.client_id,
+                            &ev.timestamp,
+                            *action_type,
+                            payload,
+                        ),
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                }
+                tx.commit()
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get_created_book_ids(&self) -> VellumResult<HashSet<String>> {
+        let payloads: Vec<String> = match self.db.backend() {
+            DbBackend::Sqlite(_) => {
+                let conn = self.db.read()?;
+                let mut stmt = conn
+                    .prepare("SELECT payload FROM sync_events WHERE action_type = 'BOOK_CREATED'")
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                let rows = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r.map_err(|e| VellumError::Database(e.to_string()))?);
+                }
+                out
+            }
+            DbBackend::Postgres(_) => {
+                let mut client = self.db.lock_postgres()?;
+                let rows = client
+                    .query(
+                        "SELECT payload FROM sync_events WHERE action_type = 'BOOK_CREATED'",
+                        &[],
+                    )
+                    .map_err(|e| VellumError::Database(e.to_string()))?;
+                rows.into_iter().map(|r| r.get(0)).collect()
+            }
+            DbBackend::Mysql(_) => {
+                let mut conn = self.db.mysql_conn()?;
+                conn.query("SELECT payload FROM sync_events WHERE action_type = 'BOOK_CREATED'")
+                    .map_err(|e| VellumError::Database(e.to_string()))?
+            }
+        };
+
+        let mut ids = HashSet::with_capacity(payloads.len());
+        for payload in payloads {
+            if let Ok(parsed) = serde_json::from_str::<BookCreatedEnvelope>(&payload) {
+                ids.insert(parsed.payload.book.id);
+            }
+        }
+        Ok(ids)
     }
 
     pub fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
@@ -315,6 +467,12 @@ impl SyncRepository {
 impl vellum_domain::SyncStore for SyncRepository {
     fn record_event(&self, event: &SyncEvent) -> VellumResult<()> {
         SyncRepository::record_event(self, event)
+    }
+    fn record_events_batch(&self, events: &[SyncEvent]) -> VellumResult<()> {
+        SyncRepository::record_events_batch(self, events)
+    }
+    fn get_created_book_ids(&self) -> VellumResult<HashSet<String>> {
+        SyncRepository::get_created_book_ids(self)
     }
     fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>> {
         SyncRepository::get_unsynced_events(self)

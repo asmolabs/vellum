@@ -273,6 +273,9 @@ impl BookContentProvider for EpubContentProvider {
 
 /// `full-path` of the OPF package declared in `META-INF/container.xml`.
 fn container_rootfile_path(container_xml: &str) -> Option<String> {
+    static RE_ROOT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#).expect("valid rootfile regex")
+    });
     if let Ok(doc) = roxmltree::Document::parse(container_xml) {
         return doc
             .descendants()
@@ -281,9 +284,6 @@ fn container_rootfile_path(container_xml: &str) -> Option<String> {
             .map(str::to_string);
     }
     // Malformed XML: tolerant fallback
-    static RE_ROOT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-        Regex::new(r#"<rootfile[^>]+full-path=["']([^"']+)["']"#).expect("valid rootfile regex")
-    });
     RE_ROOT
         .captures(container_xml)
         .map(|caps| caps[1].to_string())
@@ -294,8 +294,11 @@ fn container_rootfile_path(container_xml: &str) -> Option<String> {
 /// tolerant regex fallback for malformed packages.
 fn opf_spine_documents(opf_xml: &str, opf_dir: &str) -> Vec<String> {
     let is_html = |p: &str| {
-        let lower = p.to_lowercase();
-        lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
+        std::path::Path::new(p).extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("xhtml")
+                || ext.eq_ignore_ascii_case("html")
+                || ext.eq_ignore_ascii_case("htm")
+        })
     };
     let mut manifest: HashMap<String, String> = HashMap::new();
     let spine: Vec<String>;
@@ -314,7 +317,7 @@ fn opf_spine_documents(opf_xml: &str, opf_dir: &str) -> Vec<String> {
             .collect();
     } else {
         static RE_ITEM: std::sync::LazyLock<Regex> =
-            std::sync::LazyLock::new(|| Regex::new(r#"<item\s+[^>]*>"#).expect("valid item regex"));
+            std::sync::LazyLock::new(|| Regex::new(r"<item\s+[^>]*>").expect("valid item regex"));
         static RE_ID: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
             Regex::new(r#"\sid=["']([^"']+)["']"#).expect("valid id regex")
         });

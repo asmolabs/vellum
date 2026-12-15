@@ -52,6 +52,7 @@ struct UploadMetadataBody<'a> {
 
 /// Backend de synchronisation directe via Google Drive REST API v3 (OAuth 2.0 PKCE).
 pub struct GoogleDriveApiBackend {
+    http: Client,
     token_manager: TokenManager,
     root_folder_name: String,
     api_base_url: String,
@@ -71,21 +72,19 @@ impl GoogleDriveApiBackend {
         } else {
             root_folder_name.trim().to_string()
         };
+        let http = Client::builder()
+            .timeout(Duration::from_secs(120))
+            .build()
+            .map_err(|e| VellumError::System(format!("Erreur client HTTP Google Drive: {e}")))?;
 
         Ok(Self {
+            http,
             token_manager: TokenManager::new(client_id, client_secret, tokens_path),
             root_folder_name: folder_name,
             api_base_url: DEFAULT_DRIVE_API_BASE.to_string(),
             upload_base_url: DEFAULT_DRIVE_UPLOAD_BASE.to_string(),
             folder_cache: RwLock::new(HashMap::new()),
         })
-    }
-
-    fn http_client(&self) -> VellumResult<Client> {
-        Client::builder()
-            .timeout(Duration::from_secs(120))
-            .build()
-            .map_err(|e| VellumError::System(format!("Erreur client HTTP Google Drive: {e}")))
     }
 
     pub fn with_endpoints(
@@ -105,8 +104,8 @@ impl GoogleDriveApiBackend {
         self
     }
 
-    fn access_token(&self, http: &Client) -> VellumResult<String> {
-        self.token_manager.valid_access_token(http)
+    fn access_token(&self) -> VellumResult<String> {
+        self.token_manager.valid_access_token(&self.http)
     }
 
     fn escape_query(value: &str) -> String {
@@ -147,8 +146,7 @@ impl GoogleDriveApiBackend {
         name: &str,
         folders_only: Option<bool>,
     ) -> VellumResult<Option<String>> {
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let escaped_name = Self::escape_query(name);
         let escaped_parent = Self::escape_query(parent_id);
 
@@ -166,7 +164,8 @@ impl GoogleDriveApiBackend {
         }
 
         let url = format!("{}/files", self.api_base_url);
-        let resp = http
+        let resp = self
+            .http
             .get(&url)
             .bearer_auth(&token)
             .query(&[
@@ -198,8 +197,7 @@ impl GoogleDriveApiBackend {
             id: String,
         }
 
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let url = format!("{}/files?fields=id", self.api_base_url);
         let body = CreateFolderBody {
             name,
@@ -207,7 +205,8 @@ impl GoogleDriveApiBackend {
             parents: [parent_id],
         };
 
-        let resp = http
+        let resp = self
+            .http
             .post(&url)
             .bearer_auth(&token)
             .json(&body)
@@ -275,13 +274,14 @@ impl GoogleDriveApiBackend {
     }
 
     fn download_file_bytes(&self, file_id: &str) -> VellumResult<Vec<u8>> {
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let url = format!("{}/files/{file_id}?alt=media", self.api_base_url);
-        let resp =
-            http.get(&url).bearer_auth(&token).send().map_err(|e| {
-                VellumError::System(format!("Erreur téléchargement Google Drive: {e}"))
-            })?;
+        let resp = self
+            .http
+            .get(&url)
+            .bearer_auth(&token)
+            .send()
+            .map_err(|e| VellumError::System(format!("Erreur téléchargement Google Drive: {e}")))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -303,8 +303,7 @@ impl GoogleDriveApiBackend {
         filename: &str,
         json_bytes: &[u8],
     ) -> VellumResult<()> {
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let boundary = format!("vellum_{}", Uuid::new_v4().simple());
         let meta = serde_json::to_string(&UploadMetadataBody {
             name: filename,
@@ -321,7 +320,8 @@ impl GoogleDriveApiBackend {
         body.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
 
         let url = format!("{}/files?uploadType=multipart", self.upload_base_url);
-        let resp = http
+        let resp = self
+            .http
             .post(&url)
             .bearer_auth(&token)
             .header(
@@ -350,8 +350,7 @@ impl GoogleDriveApiBackend {
         filename: &str,
         local_path: &Path,
     ) -> VellumResult<()> {
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let file_bytes = fs::read(local_path)?;
         let total_len = file_bytes.len();
 
@@ -361,7 +360,8 @@ impl GoogleDriveApiBackend {
                 name: filename,
                 parents: None,
             };
-            http.patch(&url)
+            self.http
+                .patch(&url)
                 .bearer_auth(&token)
                 .header("X-Upload-Content-Length", total_len.to_string())
                 .json(&meta)
@@ -372,7 +372,8 @@ impl GoogleDriveApiBackend {
                 name: filename,
                 parents: Some([parent_id]),
             };
-            http.post(&url)
+            self.http
+                .post(&url)
                 .bearer_auth(&token)
                 .header("X-Upload-Content-Length", total_len.to_string())
                 .json(&meta)
@@ -399,7 +400,8 @@ impl GoogleDriveApiBackend {
             })?
             .to_string();
 
-        let put_resp = http
+        let put_resp = self
+            .http
             .put(&upload_uri)
             .header(CONTENT_LENGTH, total_len.to_string())
             .header(CONTENT_TYPE, "application/octet-stream")
@@ -435,8 +437,7 @@ impl CloudSyncBackend for GoogleDriveApiBackend {
             return Ok(Vec::new());
         };
 
-        let http = self.http_client()?;
-        let token = self.access_token(&http)?;
+        let token = self.access_token()?;
         let escaped_parent = Self::escape_query(&deltas_folder_id);
         let query = format!(
             "'{escaped_parent}' in parents and trashed = false and mimeType != '{FOLDER_MIME_TYPE}'"
@@ -447,7 +448,7 @@ impl CloudSyncBackend for GoogleDriveApiBackend {
 
         loop {
             let url = format!("{}/files", self.api_base_url);
-            let mut req = http.get(&url).bearer_auth(&token).query(&[
+            let mut req = self.http.get(&url).bearer_auth(&token).query(&[
                 ("q", query.as_str()),
                 ("fields", "nextPageToken,files(id,name)"),
                 ("pageSize", "1000"),
@@ -516,11 +517,12 @@ impl CloudSyncBackend for GoogleDriveApiBackend {
                 )
             })?;
 
-        let filename = format!(
-            "{}_{}.json",
-            delta.client_id,
-            delta.created_at.replace([':', '-'], "").replace('.', "_")
+        let safe_client = crate::BookService::sanitize_filename(&delta.client_id);
+        let safe_ts = crate::BookService::sanitize_filename(
+            &delta.created_at.replace([':', '-'], "").replace('.', "_"),
         );
+        let short_id = &Uuid::new_v4().simple().to_string()[..8];
+        let filename = format!("{safe_client}_{safe_ts}_{short_id}.json");
         let content = serde_json::to_vec_pretty(delta)?;
         self.upload_multipart_json(&deltas_folder_id, &filename, &content)?;
         Ok(filename)

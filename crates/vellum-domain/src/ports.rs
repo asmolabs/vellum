@@ -2,9 +2,12 @@
 //! `vellum-storage` les implémente sur SQLite. Ils permettent aussi de tester les services
 //! avec des dépôts en mémoire.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use crate::{Book, ContentSearchHit, Param, SyncEvent, Tag, VellumResult};
+use crate::{
+    Book, ContentSearchHit, CustomColumnDefinition, Param, SyncEvent, Tag, VellumResult,
+    VirtualLibrary,
+};
 
 /// Persistance des livres, de leurs formats et de l'index plein texte.
 pub trait BookStore: Send + Sync {
@@ -52,10 +55,36 @@ pub trait TagStore: Send + Sync {
 /// Journal des événements de synchronisation multi-clients.
 pub trait SyncStore: Send + Sync {
     fn record_event(&self, event: &SyncEvent) -> VellumResult<()>;
+    fn record_events_batch(&self, events: &[SyncEvent]) -> VellumResult<()> {
+        for event in events {
+            self.record_event(event)?;
+        }
+        Ok(())
+    }
+    fn get_created_book_ids(&self) -> VellumResult<HashSet<String>>;
     fn get_unsynced_events(&self) -> VellumResult<Vec<SyncEvent>>;
     fn count_unsynced_events(&self) -> VellumResult<usize>;
     fn mark_events_synced(&self, ids: &[String], synced_at: &str) -> VellumResult<()>;
     fn is_delta_applied(&self, filename: &str) -> VellumResult<bool>;
     fn mark_delta_applied(&self, filename: &str, client_id: &str) -> VellumResult<()>;
     fn get_applied_deltas(&self) -> VellumResult<Vec<String>>;
+}
+
+/// Persistance des bibliothèques virtuelles (vues de recherche enregistrées).
+pub trait VirtualLibraryStore: Send + Sync {
+    fn save(&self, vl: &VirtualLibrary) -> VellumResult<()>;
+    fn find_all(&self) -> VellumResult<Vec<VirtualLibrary>>;
+    fn find_by_id(&self, id: &str) -> VellumResult<Option<VirtualLibrary>>;
+    fn delete(&self, id: &str) -> VellumResult<bool>;
+}
+
+/// Persistance des définitions et valeurs de colonnes personnalisées.
+pub trait CustomColumnStore: Send + Sync {
+    fn save_definition(&self, col: &CustomColumnDefinition) -> VellumResult<()>;
+    fn list_definitions(&self) -> VellumResult<Vec<CustomColumnDefinition>>;
+    fn find_by_key(&self, key: &str) -> VellumResult<Option<CustomColumnDefinition>>;
+    fn delete_definition(&self, id: &str) -> VellumResult<bool>;
+    fn set_value(&self, book_id: &str, column_id: &str, value: &str) -> VellumResult<()>;
+    fn clear_value(&self, book_id: &str, column_id: &str) -> VellumResult<bool>;
+    fn get_values_for_book(&self, book_id: &str) -> VellumResult<BTreeMap<String, String>>;
 }

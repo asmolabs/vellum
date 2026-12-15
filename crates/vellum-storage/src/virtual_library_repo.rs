@@ -1,7 +1,7 @@
 use crate::db::{Database, DbBackend};
 use mysql::prelude::Queryable as _;
 use rusqlite::{params, OptionalExtension};
-use vellum_domain::{VellumError, VellumResult, VirtualLibrary};
+use vellum_domain::{VellumError, VellumResult, VirtualLibrary, VirtualLibraryStore};
 
 /// Dépôt multi-backend pour la persistance des bibliothèques virtuelles.
 #[derive(Clone)]
@@ -218,5 +218,23 @@ impl VirtualLibraryRepository {
                 Ok(conn.affected_rows() > 0)
             }
         }
+    }
+}
+
+impl VirtualLibraryStore for VirtualLibraryRepository {
+    fn save(&self, vl: &VirtualLibrary) -> VellumResult<()> {
+        Self::save(self, vl)
+    }
+
+    fn find_all(&self) -> VellumResult<Vec<VirtualLibrary>> {
+        Self::find_all(self)
+    }
+
+    fn find_by_id(&self, id: &str) -> VellumResult<Option<VirtualLibrary>> {
+        Self::find_by_id(self, id)
+    }
+
+    fn delete(&self, id: &str) -> VellumResult<bool> {
+        Self::delete(self, id)
     }
 }

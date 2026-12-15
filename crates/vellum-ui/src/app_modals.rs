@@ -18,9 +18,9 @@ use vellum_domain::{
 use crate::components::bulk_edit_modal::BulkEditRequest;
 use crate::components::{
     BracketSeriesModal, BracketTitleModal, BulkConvertModal, BulkEditModal, BulkRegexModal,
-    CalibreImportModal, CommandPalette, ContentSearchModal, DeviceManagerModal, EpubEditorModal,
-    ImportRulesModal, LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal,
-    ReadingStatsModal, SeriesSuggestionModal, SettingsModal, TranslateModal, TranslationRequest,
+    CalibreImportModal, CommandPalette, ContentSearchModal, EpubEditorModal, ImportRulesModal,
+    LibraryAuditModal, NewsRecipesModal, PaletteAction, ReaderModal, ReadingStatsModal,
+    SeriesSuggestionModal, SettingsModal, TranslateModal, TranslationRequest,
 };
 use crate::state::ReaderSession;
 
@@ -72,7 +72,6 @@ pub(crate) struct OverlayState {
     pub bulk_regex_open: Signal<bool>,
     pub bracket_series_open: Signal<bool>,
     pub bracket_titles_open: Signal<bool>,
-    pub device_manager_open: Signal<bool>,
     pub import_rules_open: Signal<bool>,
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
@@ -94,6 +93,7 @@ pub(crate) struct OverlayHandlers {
     pub on_bulk_export: EventHandler<()>,
     pub on_bulk_merge: EventHandler<()>,
     pub on_sync_now: EventHandler<()>,
+    pub on_sync_full_catalog: EventHandler<()>,
     pub on_pick_sync_folder: EventHandler<()>,
     pub on_auto_detect_folder: EventHandler<()>,
     pub on_toggle_auto_download: EventHandler<bool>,
@@ -340,6 +340,7 @@ pub(crate) fn render_app_overlays(
                     }
                 },
                 on_sync_now: hd.on_sync_now,
+                on_sync_full_catalog: hd.on_sync_full_catalog,
                 on_select_folder: hd.on_pick_sync_folder,
                 on_auto_detect_folder: hd.on_auto_detect_folder,
                 on_toggle_auto_download: hd.on_toggle_auto_download,
@@ -736,17 +737,6 @@ pub(crate) fn render_app_overlays(
                 locale: *st.ui_locale.read(),
                 book_service: book_service.clone(),
                 on_close: move |_| st.import_rules_open.set(false),
-            }
-        }
-
-        // Device Manager & Sync Modal
-        if *st.device_manager_open.read() {
-            DeviceManagerModal {
-                locale: *st.ui_locale.read(),
-                device_service: svc.device_service.clone(),
-                connected_devices: svc.connected_devices,
-                on_close: move |_| st.device_manager_open.set(false),
-                on_updated: move |_| hd.on_refresh.call(()),
             }
         }
 

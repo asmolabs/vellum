@@ -365,14 +365,18 @@ fn run_with_timeout(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    // Drain both pipes on threads so a chatty plugin cannot block on a full pipe buffer
+    // Drain both pipes on threads with a hard memory cap so a chatty plugin cannot OOM Vellum or block on a full pipe buffer
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
+            use vellum_domain::io::{ReadLimitExt, MAX_SUBPROCESS_OUTPUT_BYTES};
             let mut buf = Vec::new();
+            let mut overflowed = false;
             if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
+                overflowed = p
+                    .read_bounded_and_drain(&mut buf, MAX_SUBPROCESS_OUTPUT_BYTES)
+                    .unwrap_or(false);
             }
-            buf
+            (buf, overflowed)
         })
     };
     let out_thread = drain(
@@ -403,9 +407,92 @@ fn run_with_timeout(
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
+    let (stdout, out_overflow) = out_thread.join().unwrap_or_default();
+    let (stderr, err_overflow) = err_thread.join().unwrap_or_default();
+    if out_overflow || err_overflow {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "sortie du plugin externe trop volumineuse (> {} octets)",
+                vellum_domain::io::MAX_SUBPROCESS_OUTPUT_BYTES
+            ),
+        ));
+    }
     Ok(std::process::Output {
         status,
-        stdout: out_thread.join().unwrap_or_default(),
-        stderr: err_thread.join().unwrap_or_default(),
+        stdout,
+        stderr,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn base_manifest(plugin_type: &str, command: Vec<&str>) -> ExternalPluginManifest {
+        ExternalPluginManifest {
+            id: "ext-test".to_string(),
+            name: "Ext Test".to_string(),
+            version: Some("1.2.3".to_string()),
+            author: None,
+            description: Some("Test external script".to_string()),
+            plugin_type: plugin_type.to_string(),
+            command: command.into_iter().map(String::from).collect(),
+            supported_extensions: vec!["txt".to_string()],
+            source_format: Some("txt".to_string()),
+            target_format: Some("epub".to_string()),
+            output_suffix: None,
+            attach_to_book: None,
+            config_schema: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn test_from_manifest_validates_fields_and_types() {
+        let dir = PathBuf::from(".");
+        assert!(ExternalScriptPlugin::from_manifest(
+            dir.clone(),
+            base_manifest("UNKNOWN", vec!["echo"])
+        )
+        .is_none());
+        assert!(
+            ExternalScriptPlugin::from_manifest(dir.clone(), base_manifest("FORMAT", vec![]))
+                .is_none()
+        );
+
+        let mut empty_id = base_manifest("FORMAT", vec!["echo"]);
+        empty_id.id = "   ".to_string();
+        assert!(ExternalScriptPlugin::from_manifest(dir.clone(), empty_id).is_none());
+
+        assert!(matches!(
+            ExternalScriptPlugin::from_manifest(dir.clone(), base_manifest("FORMAT", vec!["echo"])),
+            Some(LibraryPlugin::Format(_))
+        ));
+        assert!(matches!(
+            ExternalScriptPlugin::from_manifest(dir, base_manifest("CONVERSION", vec!["echo"])),
+            Some(LibraryPlugin::Converter(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_run_with_timeout_success_failure_and_timeout() {
+        let mut ok_cmd = Command::new("sh");
+        ok_cmd.arg("-c").arg("printf 'hello-vellum'");
+        let out = run_with_timeout(ok_cmd, Duration::from_secs(2)).expect("ok command");
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"hello-vellum");
+
+        let mut fail_cmd = Command::new("sh");
+        fail_cmd.arg("-c").arg("echo 'boom' >&2; exit 7");
+        let fail_out = run_with_timeout(fail_cmd, Duration::from_secs(2)).expect("ran");
+        assert_eq!(fail_out.status.code(), Some(7));
+        assert!(String::from_utf8_lossy(&fail_out.stderr).contains("boom"));
+
+        let mut slow_cmd = Command::new("sh");
+        slow_cmd.arg("-c").arg("sleep 5");
+        let err = run_with_timeout(slow_cmd, Duration::from_millis(120)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    }
 }

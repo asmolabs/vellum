@@ -2877,4 +2877,24 @@ select option {
 .mr-6 { margin-right: 6px; }
 .border-c-violet-45 { border-color: rgba(var(--violet-rgb), 0.45); }
 .border-emerald-40 { border: 1px solid rgba(var(--emerald-rgb), 0.4); }
+.format-pill-device {
+  background: rgba(var(--emerald-rgb), 0.9);
+  color: var(--on-accent);
+  border-color: rgba(var(--emerald-rgb), 0.9);
+}
+.toolbar-filter-chip {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs-plus);
+  cursor: pointer;
+}
+.toolbar-filter-chip.active {
+  background: var(--accent-primary);
+  color: var(--on-accent);
+  border-color: var(--accent-primary);
+  font-weight: 600;
+}
 } /* end @layer ui */

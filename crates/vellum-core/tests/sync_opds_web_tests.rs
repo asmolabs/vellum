@@ -81,10 +81,7 @@ async fn test_device_service_kobo_and_kindle_integration() {
     assert_eq!(imported[0].title, "Neuromancer");
 
     // Verify Neuromancer is now in Vellum library
-    let in_db = book_service
-        .book_repo()
-        .find_by_id(&imported[0].id)
-        .unwrap();
+    let in_db = book_service.get_book(&imported[0].id).unwrap();
     assert!(in_db.is_some());
 
     // 4. Test compare_device with Xteink / Generic Device
@@ -800,7 +797,7 @@ async fn test_api_export_catalog_csv_json_bibtex() {
     let book_service = create_test_services(&temp);
 
     let book = vellum_domain::Book::new("Les Misérables", "Victor Hugo");
-    book_service.book_repo().save(&book).unwrap();
+    book_service.save_book(&book).unwrap();
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -1352,4 +1349,196 @@ async fn test_web_companion_upload_and_metadata_edit() {
         .await
         .unwrap();
     assert_eq!(bob_detail.progress_percent, 0.0);
+}
+
+#[tokio::test]
+async fn test_koreader_progress_sync_put_and_get_roundtrip() {
+    let temp = TempDir::new().expect("tempdir");
+    let book_service = create_test_services(&temp);
+
+    let saved = book_service
+        .save_book(&vellum_domain::Book::new("Fondation", "Isaac Asimov"))
+        .unwrap();
+
+    let app = vellum_core::OpdsServer::router_with_token(
+        book_service.clone(),
+        Some("kr-secret".to_string()),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    let auth_res = client
+        .get(format!("{base}/users/auth"))
+        .basic_auth("koreader", Some("kr-secret"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(auth_res.status(), 200);
+
+    let put_res = client
+        .put(format!("{base}/syncs/progress"))
+        .basic_auth("koreader", Some("kr-secret"))
+        .json(&serde_json::json!({
+            "document": saved.id,
+            "progress": "/body/DocFragment[4]/body/p[12]",
+            "percentage": 0.42,
+            "device": "KoboClara",
+            "device_id": "dev-1"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put_res.status(), 200);
+
+    let get_res: serde_json::Value = client
+        .get(format!("{base}/syncs/progress/{}", saved.id))
+        .basic_auth("koreader", Some("kr-secret"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        get_res.get("progress").and_then(|v| v.as_str()),
+        Some("/body/DocFragment[4]/body/p[12]")
+    );
+    assert!((get_res["percentage"].as_f64().unwrap() - 0.42).abs() < 1e-6);
+
+    let updated_book = book_service.get_book(&saved.id).unwrap().unwrap();
+    assert!((updated_book.progress_percent - 42.0).abs() < 0.1);
+}
+
+#[test]
+fn test_full_catalog_enqueue_and_chunked_sync_with_progress() {
+    let temp_root = TempDir::new().expect("tempdir");
+    let gdrive_folder = temp_root.path().join("gdrive");
+    std::fs::create_dir_all(&gdrive_folder).unwrap();
+
+    let client_a_dir = temp_root.path().join("client_a");
+    let client_a_lib = client_a_dir.join("library");
+    std::fs::create_dir_all(&client_a_lib).unwrap();
+    let client_a_db = vellum_storage::Database::open(client_a_dir.join("vellum.db")).unwrap();
+    let client_a_books = vellum_storage::BookRepository::new(client_a_db.clone());
+    let client_a_tags = vellum_storage::TagRepository::new(client_a_db.clone());
+    let client_a_sync_repo = vellum_storage::SyncRepository::new(client_a_db.clone());
+
+    let cfg_a = vellum_domain::CloudSyncConfig {
+        client_id: "client-bulk-a".to_string(),
+        sync_folder_path: Some(gdrive_folder.clone()),
+        enabled: true,
+        auto_download_books: true,
+        ..Default::default()
+    };
+    let sync_service_a = vellum_core::SyncService::new(
+        cfg_a,
+        client_a_sync_repo,
+        client_a_books.clone(),
+        client_a_tags,
+        client_a_lib.clone(),
+    );
+
+    // 1. Create 1 already-tracked book and 30 untracked bulk-imported books (> 25 chunk threshold).
+    let mut tracked = vellum_domain::Book::new("Déjà Suivi", "Auteur A");
+    tracked.id = "book-tracked-0".to_string();
+    let tracked_rel = "Auteur A/Deja Suivi (book-tracked-0)/deja.epub";
+    let tracked_abs = client_a_lib.join(tracked_rel);
+    std::fs::create_dir_all(tracked_abs.parent().unwrap()).unwrap();
+    std::fs::write(&tracked_abs, b"epub-0").unwrap();
+    tracked.add_format(vellum_domain::BookFormat::new(
+        "epub",
+        "deja.epub",
+        tracked_rel,
+        6,
+    ));
+    client_a_books.save(&tracked).unwrap();
+    sync_service_a
+        .record_event(vellum_domain::SyncAction::BookCreated {
+            book: tracked.clone(),
+            formats: tracked.formats.clone(),
+            tags: vec![],
+        })
+        .unwrap();
+
+    let mut bulk_books = Vec::new();
+    for i in 1..=30 {
+        let mut b = vellum_domain::Book::new(format!("Tome {i}"), "Auteur Calibre");
+        b.id = format!("book-calibre-{i}");
+        let rel = format!("Auteur Calibre/Tome {i} (book-calibre-{i})/tome_{i}.epub");
+        let abs = client_a_lib.join(&rel);
+        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+        std::fs::write(&abs, format!("epub-{i}").as_bytes()).unwrap();
+        b.add_format(vellum_domain::BookFormat::new(
+            "epub",
+            format!("tome_{i}.epub"),
+            rel,
+            7,
+        ));
+        bulk_books.push(b);
+    }
+    // Simulate historical Calibre save_batch without sync_events
+    client_a_books.save_batch(&bulk_books).unwrap();
+    assert_eq!(sync_service_a.count_unsynced_events().unwrap(), 1);
+
+    // 2. Enqueue full catalog: only the 30 missing books should be added, and second call is idempotent.
+    let seeded = sync_service_a.enqueue_full_catalog().unwrap();
+    assert_eq!(seeded, 30);
+    assert_eq!(sync_service_a.enqueue_full_catalog().unwrap(), 0);
+    assert_eq!(sync_service_a.count_unsynced_events().unwrap(), 31);
+
+    // 3. Push in chunks of 25 with live progress callbacks.
+    let mut progress_steps = Vec::new();
+    let report_a = sync_service_a
+        .sync_now_with_progress(|done, total, uploaded| {
+            progress_steps.push((done, total, uploaded));
+        })
+        .unwrap();
+    assert_eq!(report_a.uploaded_books, 31);
+    assert_eq!(report_a.pushed_events, 31);
+    assert_eq!(sync_service_a.count_unsynced_events().unwrap(), 0);
+    assert_eq!(progress_steps.first().copied(), Some((0, 31, 0)));
+    assert_eq!(progress_steps.last().copied(), Some((31, 31, 31)));
+
+    // Two distinct delta files (25 + 6 events) must exist without filename collision.
+    let deltas_dir = gdrive_folder.join("sync").join("deltas");
+    let delta_count = std::fs::read_dir(&deltas_dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("json"))
+        .count();
+    assert_eq!(delta_count, 2);
+
+    // 4. Client B pulls both chunks and reconstructs all 31 books + files.
+    let client_b_dir = temp_root.path().join("client_b");
+    let client_b_lib = client_b_dir.join("library");
+    let client_b_db = vellum_storage::Database::open(client_b_dir.join("vellum.db")).unwrap();
+    let client_b_books = vellum_storage::BookRepository::new(client_b_db.clone());
+    let client_b_tags = vellum_storage::TagRepository::new(client_b_db.clone());
+    let client_b_sync_repo = vellum_storage::SyncRepository::new(client_b_db);
+
+    let cfg_b = vellum_domain::CloudSyncConfig {
+        client_id: "client-bulk-b".to_string(),
+        sync_folder_path: Some(gdrive_folder),
+        enabled: true,
+        auto_download_books: true,
+        ..Default::default()
+    };
+    let sync_service_b = vellum_core::SyncService::new(
+        cfg_b,
+        client_b_sync_repo,
+        client_b_books.clone(),
+        client_b_tags,
+        client_b_lib.clone(),
+    );
+
+    let report_b = sync_service_b.sync_now().unwrap();
+    assert_eq!(report_b.pulled_events, 31);
+    assert_eq!(report_b.downloaded_books, 31);
+    assert_eq!(client_b_books.count().unwrap(), 31);
 }

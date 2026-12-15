@@ -199,3 +199,49 @@ pub(super) fn parse_google_volume_info(volume_info: &Value) -> BookMetadataDto {
         isbn: found_isbn,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_parse_google_volume_info_extracts_and_sanitizes_fields() {
+        let vol = json!({
+            "title": "Dune",
+            "subtitle": "Édition Collector",
+            "authors": [" Frank Herbert ", ""],
+            "publisher": " Robert Laffont ",
+            "publishedDate": "2020-10-15",
+            "description": "<p>Un récit <b>épique</b> sur Arrakis.</p>",
+            "industryIdentifiers": [
+                { "type": "ISBN_10", "identifier": "2221249488" },
+                { "type": "ISBN_13", "identifier": "9782221249482" }
+            ],
+            "categories": ["Fiction / Science Fiction / Space Opera", "Science Fiction"],
+            "imageLinks": {
+                "thumbnail": "http://books.google.com/thumb.jpg",
+                "large": "http://books.google.com/large.jpg"
+            }
+        });
+
+        let dto = parse_google_volume_info(&vol);
+        assert_eq!(dto.title.as_deref(), Some("Dune : Édition Collector"));
+        assert_eq!(dto.authors, vec!["Frank Herbert"]);
+        assert_eq!(dto.publisher.as_deref(), Some("Robert Laffont"));
+        assert_eq!(dto.published_date.as_deref(), Some("2020-10-15"));
+        assert_eq!(
+            dto.description.as_deref(),
+            Some("Un récit épique sur Arrakis.")
+        );
+        assert_eq!(dto.isbn.as_deref(), Some("9782221249482"));
+        assert_eq!(
+            dto.cover_url.as_deref(),
+            Some("https://books.google.com/large.jpg")
+        );
+        assert!(dto
+            .categories
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case("Space Opera")));
+    }
+}

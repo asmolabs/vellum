@@ -143,20 +143,20 @@ fn run_full_crud_suite(db: Database) {
 }
 
 #[test]
+#[ignore = "requires VELLUM_TEST_POSTGRES_URL (run with `cargo test -- --ignored`)"]
 fn test_postgres_integration_when_configured() {
-    let Ok(url) = std::env::var("VELLUM_TEST_POSTGRES_URL") else {
-        return;
-    };
+    let url = std::env::var("VELLUM_TEST_POSTGRES_URL")
+        .expect("VELLUM_TEST_POSTGRES_URL must be set to run PostgreSQL integration tests");
     let db = Database::open_url(&url).expect("connect to PostgreSQL");
     assert_eq!(db.kind(), DbKind::Postgres);
     run_full_crud_suite(db);
 }
 
 #[test]
+#[ignore = "requires VELLUM_TEST_MYSQL_URL (run with `cargo test -- --ignored`)"]
 fn test_mysql_integration_when_configured() {
-    let Ok(url) = std::env::var("VELLUM_TEST_MYSQL_URL") else {
-        return;
-    };
+    let url = std::env::var("VELLUM_TEST_MYSQL_URL")
+        .expect("VELLUM_TEST_MYSQL_URL must be set to run MySQL integration tests");
     let db = Database::open_url(&url).expect("connect to MySQL");
     assert_eq!(db.kind(), DbKind::Mysql);
     run_full_crud_suite(db);

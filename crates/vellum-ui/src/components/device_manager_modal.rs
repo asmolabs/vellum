@@ -19,7 +19,7 @@ pub fn DeviceManagerModal(
     on_updated: EventHandler<()>,
 ) -> Element {
     let devs = connected_devices.read().clone();
-    let initial_kind = devs.first().map(|d| d.kind).unwrap_or(DeviceKind::Generic);
+    let initial_kind = devs.first().map_or(DeviceKind::Generic, |d| d.kind);
 
     let mut selected_kind = use_signal(|| initial_kind);
     let mut user_picked_kind = use_signal(|| false);

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use crate::db::{Database, DbBackend};
 use mysql::prelude::Queryable as _;
 use rusqlite::{params, OptionalExtension};
-use vellum_domain::{CustomColumnDefinition, CustomColumnType, VellumError, VellumResult};
+use vellum_domain::{
+    CustomColumnDefinition, CustomColumnStore, CustomColumnType, VellumError, VellumResult,
+};
 
 /// Dépôt multi-backend pour les colonnes personnalisées et leurs valeurs par livre.
 #[derive(Clone)]
@@ -377,5 +379,35 @@ impl CustomColumnRepository {
                 Ok(map)
             }
         }
+    }
+}
+
+impl CustomColumnStore for CustomColumnRepository {
+    fn save_definition(&self, col: &CustomColumnDefinition) -> VellumResult<()> {
+        Self::save_definition(self, col)
+    }
+
+    fn list_definitions(&self) -> VellumResult<Vec<CustomColumnDefinition>> {
+        Self::list_definitions(self)
+    }
+
+    fn find_by_key(&self, key: &str) -> VellumResult<Option<CustomColumnDefinition>> {
+        Self::find_by_key(self, key)
+    }
+
+    fn delete_definition(&self, id: &str) -> VellumResult<bool> {
+        Self::delete_definition(self, id)
+    }
+
+    fn set_value(&self, book_id: &str, column_id: &str, value: &str) -> VellumResult<()> {
+        Self::set_value(self, book_id, column_id, value)
+    }
+
+    fn clear_value(&self, book_id: &str, column_id: &str) -> VellumResult<bool> {
+        Self::clear_value(self, book_id, column_id)
+    }
+
+    fn get_values_for_book(&self, book_id: &str) -> VellumResult<BTreeMap<String, String>> {
+        Self::get_values_for_book(self, book_id)
     }
 }

@@ -43,6 +43,8 @@ pub use plugin::{
     LibraryPlugin, LibraryPluginInfo, MetadataEnricherPlugin, PluginDescriptor, PluginType,
     TestResult, VellumPlugin,
 };
-pub use ports::{BookStore, ParamStore, SyncStore, TagStore};
+pub use ports::{
+    BookStore, CustomColumnStore, ParamStore, SyncStore, TagStore, VirtualLibraryStore,
+};
 pub use sync::{CloudSyncConfig, CloudSyncMode, SyncAction, SyncDelta, SyncEvent, SyncReport};
 pub use template::{bracket_title, series_title_prefix, NamingTemplate, DEFAULT_NAMING_TEMPLATE};

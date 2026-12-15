@@ -264,7 +264,7 @@ fn try_keyring_set(key: &str, value: &str) -> bool {
         .stdin
         .take()
         .is_some_and(|mut stdin| stdin.write_all(command.as_bytes()).is_ok());
-    let exited_ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    let exited_ok = child.wait().is_ok_and(|s| s.success());
     written && exited_ok && try_keyring_get(key).as_deref() == Some(value)
 }
 

@@ -122,12 +122,11 @@ fn App() -> Element {
                 // instead of piling up a new blocking thread on every tick.
                 let mut pending: Option<tokio::task::JoinHandle<Vec<ConnectedDevice>>> = None;
                 loop {
-                    let mut handle = match pending.take() {
-                        Some(h) => h,
-                        None => {
-                            let ds_tick = ds_cloned.clone();
-                            tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices())
-                        }
+                    let mut handle = if let Some(h) = pending.take() {
+                        h
+                    } else {
+                        let ds_tick = ds_cloned.clone();
+                        tokio::task::spawn_blocking(move || ds_tick.detect_connected_devices())
                     };
                     match tokio::time::timeout(std::time::Duration::from_millis(2000), &mut handle)
                         .await
@@ -245,7 +244,6 @@ fn App() -> Element {
     let mut bulk_regex_open = use_signal(|| false);
     let mut bracket_series_open = use_signal(|| false);
     let mut bracket_titles_open = use_signal(|| false);
-    let device_manager_open = use_signal(|| false);
     let mut import_rules_open = use_signal(|| false);
     let pending_series_suggestion = use_signal(|| None::<vellum_core::SeriesSuggestion>);
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
@@ -452,7 +450,6 @@ fn App() -> Element {
         bulk_regex_open,
         bracket_series_open,
         bracket_titles_open,
-        device_manager_open,
         import_rules_open,
         pending_series_suggestion,
         calibre_import_path,
@@ -582,7 +579,6 @@ fn App() -> Element {
         bulk_regex_open,
         bracket_series_open,
         bracket_titles_open,
-        device_manager_open,
         import_rules_open,
         pending_series_suggestion,
         calibre_import_path,
@@ -703,9 +699,9 @@ fn App() -> Element {
                         let ds_task = ds.clone();
                         spawn(async move {
                             let res = tokio::task::spawn_blocking(move || {
-                                let msg = ds_task.eject_device(kind, Some(&mount))?;
+                                ds_task.eject_device(kind, Some(&mount))?;
                                 let remaining = ds_task.detect_connected_devices();
-                                Ok::<_, vellum_domain::VellumError>((msg, remaining))
+                                Ok::<_, vellum_domain::VellumError>(((), remaining))
                             })
                             .await;
                             match res {

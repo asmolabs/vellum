@@ -256,3 +256,144 @@ fn test_google_books_enricher_plugin_metadata() {
     // In CI or offline test, it will return either success HTTP 200 or connection error, but shouldn't panic
     assert!(!test_result.message.is_empty());
 }
+
+#[test]
+fn test_comic_and_pdf_formats_and_cbz_pdf_roundtrip() {
+    use std::io::Write as _;
+    use vellum_plugins::converter::cbz_to_pdf::CbzToPdfConverterPlugin;
+    use vellum_plugins::converter::pdf_to_cbz::PdfToCbzConverterPlugin;
+    use vellum_plugins::format::comic::ComicFormatPlugin;
+    use vellum_plugins::format::pdf::PdfFormatPlugin;
+
+    let temp = TempDir::new().expect("tempdir");
+    let cbz_path = temp.path().join("akira.cbz");
+
+    // Generate a valid 8x8 PNG image
+    let mut png_bytes = Vec::new();
+    {
+        let img = image::RgbImage::from_pixel(8, 8, image::Rgb([40, 120, 220]));
+        img.write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encode png");
+    }
+
+    {
+        let f = std::fs::File::create(&cbz_path).unwrap();
+        let mut zip = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("ComicInfo.xml", opts).unwrap();
+        zip.write_all(
+            b"<?xml version=\"1.0\"?><ComicInfo><Title>Akira T1</Title><Writer>Katsuhiro Otomo</Writer><Series>Akira</Series><Number>1</Number></ComicInfo>",
+        )
+        .unwrap();
+        zip.start_file("001.png", opts).unwrap();
+        zip.write_all(&png_bytes).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let comic_fmt = ComicFormatPlugin::new();
+    let meta = comic_fmt
+        .extract_metadata(&cbz_path, &HashMap::new())
+        .expect("comic metadata");
+    assert_eq!(meta.title.as_deref(), Some("Akira - Akira T1 #1"));
+    assert_eq!(meta.author.as_deref(), Some("Katsuhiro Otomo"));
+    assert_eq!(meta.series.as_deref(), Some("Akira"));
+    assert_eq!(meta.series_index, Some(1.0));
+    assert!(meta.cover_data.is_some());
+
+    // Convert CBZ -> PDF
+    let pdf_path = temp.path().join("akira.pdf");
+    CbzToPdfConverterPlugin::new()
+        .convert(&cbz_path, &pdf_path, &HashMap::new())
+        .expect("cbz to pdf");
+    let pdf_bytes = std::fs::read(&pdf_path).unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF"));
+
+    // Extract PDF metadata without error
+    let _pdf_meta = PdfFormatPlugin::new()
+        .extract_metadata(&pdf_path, &HashMap::new())
+        .expect("pdf metadata");
+
+    // Convert PDF -> CBZ
+    let roundtrip_cbz = temp.path().join("roundtrip.cbz");
+    PdfToCbzConverterPlugin::new()
+        .convert(&pdf_path, &roundtrip_cbz, &HashMap::new())
+        .expect("pdf to cbz");
+    assert!(roundtrip_cbz.exists());
+    let archive = zip::ZipArchive::new(std::fs::File::open(&roundtrip_cbz).unwrap()).unwrap();
+    assert!(!archive.is_empty());
+}
+
+#[test]
+fn test_epub_translation_pipeline_with_mock_llm_server() {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use vellum_plugins::translator::pipeline::translate_epub;
+
+    let temp = TempDir::new().expect("tempdir");
+    let src_epub = temp.path().join("source.epub");
+    let out_epub = temp.path().join("translated.epub");
+
+    {
+        let f = std::fs::File::create(&src_epub).unwrap();
+        let mut zip = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("mimetype", opts).unwrap();
+        zip.write_all(b"application/epub+zip").unwrap();
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(
+            b"<?xml version=\"1.0\"?><package><metadata><dc:language>en</dc:language></metadata></package>",
+        )
+        .unwrap();
+        zip.start_file("OEBPS/ch1.xhtml", opts).unwrap();
+        zip.write_all(
+            b"<?xml version=\"1.0\"?><html><body><h1>Chapter One</h1><p>Hello brave new world of books.</p></body></html>",
+        )
+        .unwrap();
+        zip.finish().unwrap();
+    }
+
+    // Minimal local mock OpenAI-compatible /chat/completions endpoint
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server_handle = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut req_buf = [0u8; 4096];
+            let _ = stream.read(&mut req_buf);
+            let body = r#"{"choices":[{"message":{"content":"[1] Chapitre Un\n[2] Bonjour le meilleur des mondes des livres."}}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let mut cfg = HashMap::new();
+    cfg.insert("provider".to_string(), "OpenAI Compatible".to_string());
+    cfg.insert("baseUrl".to_string(), format!("http://127.0.0.1:{port}/v1"));
+    cfg.insert("model".to_string(), "mock-llm".to_string());
+    cfg.insert("targetLanguage".to_string(), "Français".to_string());
+    cfg.insert("enableCharter".to_string(), "false".to_string());
+    cfg.insert("enableQa".to_string(), "false".to_string());
+    cfg.insert("enableCache".to_string(), "false".to_string());
+    cfg.insert("bilingualMode".to_string(), "true".to_string());
+
+    let stats = translate_epub(&src_epub, &out_epub, &cfg).expect("translate epub");
+    let _ = server_handle.join();
+
+    assert_eq!(stats.chapters_processed, 1);
+    assert_eq!(stats.paragraphs_translated, 2);
+
+    let mut out_archive = zip::ZipArchive::new(std::fs::File::open(&out_epub).unwrap()).unwrap();
+    let mut ch_html = String::new();
+    out_archive
+        .by_name("OEBPS/ch1.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch_html)
+        .unwrap();
+    assert!(ch_html.contains("Bonjour le meilleur des mondes"));
+}

@@ -473,6 +473,7 @@ impl CalibreImporter {
                         .errors
                         .push(format!("Erreur sauvegarde lot de livres: {e}"));
                 } else {
+                    book_service.record_books_created_sync_batch(&batch_books);
                     report.books_imported += batch_books.len();
                 }
                 batch_books.clear();
@@ -486,6 +487,7 @@ impl CalibreImporter {
                     .errors
                     .push(format!("Erreur sauvegarde lot de livres: {e}"));
             } else {
+                book_service.record_books_created_sync_batch(&batch_books);
                 report.books_imported += batch_books.len();
             }
         }

@@ -108,8 +108,7 @@ pub fn is_kindle_usb_connected() -> bool {
         let is_amazon = dev.vendor_id() == AMAZON_VENDOR_ID;
         let is_kindle_name = dev
             .product_string()
-            .map(|s| s.to_lowercase().contains("kindle"))
-            .unwrap_or(false);
+            .is_some_and(|s| s.to_lowercase().contains("kindle"));
         if is_amazon || is_kindle_name {
             return true;
         }
@@ -151,8 +150,7 @@ impl MtpSession {
             .find(|d| {
                 d.vendor_id() == AMAZON_VENDOR_ID
                     || d.product_string()
-                        .map(|s| s.to_lowercase().contains("kindle"))
-                        .unwrap_or(false)
+                        .is_some_and(|s| s.to_lowercase().contains("kindle"))
             })
             .ok_or_else(|| {
                 VellumError::NotFound("Aucun Kindle détecté sur le bus USB.".to_string())
@@ -206,13 +204,10 @@ impl MtpSession {
             }
         }
 
-        let (iface_num, in_ep, out_ep) = match (target_iface, in_addr, out_addr) {
-            (Some(n), Some(i), Some(o)) => (n, i, o),
-            _ => {
-                return Err(VellumError::Plugin(
-                    "Interface MTP Bulk introuvable sur le Kindle.".to_string(),
-                ));
-            }
+        let (Some(iface_num), Some(in_ep), Some(out_ep)) = (target_iface, in_addr, out_addr) else {
+            return Err(VellumError::Plugin(
+                "Interface MTP Bulk introuvable sur le Kindle.".to_string(),
+            ));
         };
 
         let interface = device.claim_interface(iface_num).wait().map_err(|e| {
@@ -591,7 +586,10 @@ impl MtpSession {
                 continue;
             }
             if info.format == FMT_ASSOCIATION {
-                if !info.filename.ends_with(".sdr") {
+                let is_sdr = Path::new(&info.filename)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("sdr"));
+                if !is_sdr {
                     self.walk_books(h, &rel_prefix.join(&info.filename), out);
                 }
                 continue;
@@ -810,7 +808,7 @@ fn parse_ptp_string(slice: &[u8]) -> String {
         return String::new();
     }
     let mut units = Vec::with_capacity(count);
-    for ch in slice[1..1 + count * 2].as_chunks::<2>().0 {
+    for ch in slice[1..=(count * 2)].as_chunks::<2>().0 {
         let u = u16::from_le_bytes([ch[0], ch[1]]);
         if u == 0 {
             break;

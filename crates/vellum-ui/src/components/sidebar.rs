@@ -375,12 +375,11 @@ pub fn Sidebar(
                         {
                             let dev_badge = connected_devices
                                 .first()
-                                .map(|d| match d.kind {
+                                .map_or("", |d| match d.kind {
                                     DeviceKind::Kobo => "Kobo",
                                     DeviceKind::Kindle => "Kindle",
                                     DeviceKind::Generic => "USB",
-                                })
-                                .unwrap_or("");
+                                });
                             rsx! {
                                 div {
                                     class: if cur_view == ViewMode::DeviceManager { "nav-item active" } else { "nav-item" },

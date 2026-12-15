@@ -72,7 +72,7 @@ pub fn BooksTable(
     // rows in view (spacer rows stand for the others), without DOM MutationObserver feedback loops.
     use_effect(move || {
         let mut eval = document::eval(
-            r#"
+            r"
             let pending = false;
             let cachedRowPx = 0;
             let lastSentKey = '';
@@ -113,7 +113,7 @@ pub fn BooksTable(
                 schedule();
             };
             attach();
-        "#,
+        ",
         );
         spawn(async move {
             while let Ok(m) = eval.recv::<(f64, f64, f64)>().await {

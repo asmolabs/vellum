@@ -125,21 +125,21 @@ fn format_kobo_bracket_title(book: &Book) -> String {
 /// Opens `KoboReader.sqlite` strictly read-only, falling back to `immutable=1` URI
 /// when macOS/FAT32 WAL/SHM locking returns `disk I/O error`.
 fn open_kobo_db_readonly(db_path: &Path) -> rusqlite::Result<rusqlite::Connection> {
-    match rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    if let Ok(conn) =
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
     {
-        Ok(conn) => Ok(conn),
-        Err(_) => {
-            let escaped = db_path
-                .to_string_lossy()
-                .replace('%', "%25")
-                .replace('#', "%23")
-                .replace('?', "%3F");
-            let uri = format!("file:{escaped}?immutable=1");
-            rusqlite::Connection::open_with_flags(
-                uri,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-            )
-        }
+        Ok(conn)
+    } else {
+        let escaped = db_path
+            .to_string_lossy()
+            .replace('%', "%25")
+            .replace('#', "%23")
+            .replace('?', "%3F");
+        let uri = format!("file:{escaped}?immutable=1");
+        rusqlite::Connection::open_with_flags(
+            uri,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
     }
 }
 

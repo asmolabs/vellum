@@ -1,17 +1,21 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use vellum_domain::{CustomColumnDefinition, CustomColumnType, VellumError, VellumResult};
-use vellum_storage::CustomColumnRepository;
+use vellum_domain::{
+    CustomColumnDefinition, CustomColumnStore, CustomColumnType, VellumError, VellumResult,
+};
 
 /// Service métier pour la définition et l'évaluation des colonnes personnalisées.
 #[derive(Clone)]
 pub struct CustomColumnService {
-    repo: CustomColumnRepository,
+    repo: Arc<dyn CustomColumnStore>,
 }
 
 impl CustomColumnService {
-    pub fn new(repo: CustomColumnRepository) -> Self {
-        Self { repo }
+    pub fn new(repo: impl CustomColumnStore + 'static) -> Self {
+        Self {
+            repo: Arc::new(repo),
+        }
     }
 
     /// Normalise et valide une clé de colonne personnalisée (`[a-z0-9_]+`).

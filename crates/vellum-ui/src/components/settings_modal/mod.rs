@@ -43,6 +43,7 @@ pub fn SettingsModal(
     on_scan_watch_folder: EventHandler<String>,
     on_export_catalog: EventHandler<CatalogFormat>,
     on_sync_now: EventHandler<()>,
+    on_sync_full_catalog: EventHandler<()>,
     on_select_folder: EventHandler<()>,
     on_auto_detect_folder: EventHandler<()>,
     on_toggle_auto_download: EventHandler<bool>,
@@ -60,11 +61,10 @@ pub fn SettingsModal(
     let opds_port = opds.port;
     let opds_token = opds.token.clone();
     let opds_lan_enabled = opds.lan_enabled;
-    let folder_display = sync_config
-        .sync_folder_path
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| translate(locale, "settings.no_folder").to_string());
+    let folder_display = sync_config.sync_folder_path.as_ref().map_or_else(
+        || translate(locale, "settings.no_folder").to_string(),
+        |p| p.display().to_string(),
+    );
 
     let (sync_badge_text, sync_badge_class) = if sync_available && sync_config.enabled {
         (
@@ -380,17 +380,26 @@ pub fn SettingsModal(
                     }
 
                     // Actions & Pied du bloc Sync
-                    div { class: "row justify-between fs-xs muted mt-4",
+                    div { class: "row justify-between fs-xs muted mt-4 gap-8",
                         div { class: "stack gap-2",
                             span { {translate_fmt(locale, "settings.sync_client", &[("name", &sync_config.client_name), ("id", &sync_config.client_id)])} }
                             span { {translate_fmt(locale, "settings.sync_last", &[("date", last_sync_text)])} }
                         }
-                        button {
-                            class: "btn btn-primary fs-sm gap-6 py-6 px-14",
-                            disabled: is_syncing || !sync_available,
-                            onclick: move |_| on_sync_now.call(()),
-                            span { if is_syncing { "⏳" } else { "🔄" } }
-                            span { {if is_syncing { translate(locale, "settings.sync_in_progress") } else { translate(locale, "settings.sync_now") }} }
+                        div { class: "row gap-8",
+                            button {
+                                class: "btn btn-secondary fs-sm py-6 px-12 nowrap",
+                                disabled: is_syncing || !sync_available,
+                                title: translate(locale, "settings.sync_full_catalog_tooltip"),
+                                onclick: move |_| on_sync_full_catalog.call(()),
+                                {translate(locale, "settings.sync_full_catalog")}
+                            }
+                            button {
+                                class: "btn btn-primary fs-sm gap-6 py-6 px-14 nowrap",
+                                disabled: is_syncing || !sync_available,
+                                onclick: move |_| on_sync_now.call(()),
+                                span { if is_syncing { "⏳" } else { "🔄" } }
+                                span { {if is_syncing { translate(locale, "settings.sync_in_progress") } else { translate(locale, "settings.sync_now") }} }
+                            }
                         }
                     }
                 }
