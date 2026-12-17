@@ -2,8 +2,9 @@
 //! bounded dimensions and size, cover thumbnail.
 
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbImage};
 use std::io::Cursor;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// Target size of a resource record (historical Kindle limit).
 pub const MAX_IMAGE_BYTES: usize = 127 * 1024;
@@ -13,6 +14,12 @@ const MIN_LONG_SIDE: u32 = 800;
 const THUMB_WIDTH: u32 = 180;
 const THUMB_HEIGHT: u32 = 240;
 const MAX_THUMB_BYTES: usize = 16 * 1024;
+/// Largest side accepted for decoding (untrusted headers may claim 65535×65535).
+const MAX_DECODE_SIDE: u32 = 12_000;
+/// Largest pixel count accepted for decoding (≈ 40 megapixels).
+const MAX_DECODE_PIXELS: u64 = 40_000_000;
+/// Memory budget of one decoder.
+const MAX_DECODE_ALLOC: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageKind {
@@ -118,34 +125,57 @@ fn sanitize_jpeg(raw: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn has_rotation(raw: &[u8]) -> bool {
-    ImageReader::new(Cursor::new(raw))
+/// Reader with explicit decoding limits (the defaults are too generous for untrusted input).
+fn reader(raw: &[u8]) -> Option<ImageReader<Cursor<&[u8]>>> {
+    let mut reader = ImageReader::new(Cursor::new(raw))
         .with_guessed_format()
-        .ok()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    reader.limits(limits);
+    Some(reader)
+}
+
+/// Runs an image operation, turning a panic of a third-party decoder/encoder into `None`
+/// (one bad image must not abort the whole conversion).
+fn guarded<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        tracing::warn!("Image ignorée : le décodeur a paniqué");
+        None
+    })
+}
+
+fn has_rotation(raw: &[u8]) -> bool {
+    reader(raw)
         .and_then(|r| r.into_decoder().ok())
         .and_then(|mut d| d.orientation().ok())
         .is_some_and(|o| o != image::metadata::Orientation::NoTransforms)
 }
 
 fn decode(raw: &[u8]) -> Option<DynamicImage> {
-    let reader = ImageReader::new(Cursor::new(raw))
-        .with_guessed_format()
-        .ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
+    let (w, h) = dimensions(raw)?;
+    if w == 0
+        || h == 0
+        || w > MAX_DECODE_SIDE
+        || h > MAX_DECODE_SIDE
+        || u64::from(w) * u64::from(h) > MAX_DECODE_PIXELS
+    {
+        tracing::warn!("Image ignorée : dimensions hors limites ({w}×{h})");
+        return None;
+    }
+    let mut decoder = reader(raw)?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok();
     let mut img = DynamicImage::from_decoder(decoder).ok()?;
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    Some(img)
+    (img.width() > 0 && img.height() > 0).then_some(img)
 }
 
 fn dimensions(raw: &[u8]) -> Option<(u32, u32)> {
-    ImageReader::new(Cursor::new(raw))
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
+    reader(raw)?.into_dimensions().ok()
 }
 
 /// Flattens transparency on white (JPEG has no alpha channel).
@@ -211,6 +241,10 @@ fn shrink_to_jpeg(img: &DynamicImage) -> Option<Vec<u8>> {
 
 /// Prepares an image for a resource record. Returns `None` when the data is not a usable image.
 pub fn prepare_image(raw: &[u8]) -> Option<PreparedImage> {
+    guarded(|| prepare_image_inner(raw))
+}
+
+fn prepare_image_inner(raw: &[u8]) -> Option<PreparedImage> {
     let kind = ImageKind::detect(raw);
     let dims = dimensions(raw);
     let within_dims = dims.is_some_and(|(w, h)| w <= MAX_WIDTH && h <= MAX_HEIGHT);
@@ -252,6 +286,10 @@ pub fn prepare_image(raw: &[u8]) -> Option<PreparedImage> {
 
 /// Cover thumbnail (≤ 180×240, ≤ 16 KB JPEG) shown by the Kindle library.
 pub fn make_thumbnail(raw: &[u8]) -> Option<Vec<u8>> {
+    guarded(|| make_thumbnail_inner(raw))
+}
+
+fn make_thumbnail_inner(raw: &[u8]) -> Option<Vec<u8>> {
     let img = decode(raw)?;
     let (w, h) = fit(img.width(), img.height(), THUMB_WIDTH, THUMB_HEIGHT);
     let thumb = img.resize_exact(w, h, image::imageops::FilterType::Lanczos3);

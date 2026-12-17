@@ -8,6 +8,7 @@ use super::palmdoc::compress_palmdoc;
 use super::tbs::compute_tbs;
 use super::utils::{encode_trailing_data, push_u16, push_u32, to_ref, NULL_INDEX, RECORD_SIZE};
 use unicode_normalization::UnicodeNormalization;
+use vellum_domain::{VellumError, VellumResult};
 
 const FLIS: &[u8] = b"FLIS\0\0\0\x08\0\x41\0\0\0\0\0\0\xff\xff\xff\xff\0\x01\0\x03\0\0\0\x03\0\0\0\x01\xff\xff\xff\xff";
 const EOF_RECORD: &[u8] = b"\xe9\x8e\r\n";
@@ -258,11 +259,11 @@ impl Exth {
         let mut body = Vec::new();
         for (code, data) in &self.0 {
             push_u32(&mut body, *code);
-            push_u32(&mut body, data.len() as u32 + 8);
+            push_u32(&mut body, u32::try_from(data.len() + 8).unwrap_or(u32::MAX));
             body.extend_from_slice(data);
         }
         let mut out = b"EXTH".to_vec();
-        push_u32(&mut out, body.len() as u32 + 12);
+        push_u32(&mut out, u32::try_from(body.len() + 12).unwrap_or(u32::MAX));
         push_u32(&mut out, self.0.len() as u32);
         let pad = 4 - body.len() % 4; // always at least one byte
         out.extend(body);
@@ -439,10 +440,20 @@ fn rand_u32() -> u32 {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// Serializes the whole AZW3 file.
-pub fn assemble(info: &BookInfo, content: &Kf8Content) -> (Vec<u8>, WriteSummary) {
+/// Serializes the whole AZW3 file. Fails when the book exceeds what the format can address
+/// (`PalmDB` record count on 16 bits, offsets and text length on 32 bits).
+pub fn assemble(info: &BookInfo, content: &Kf8Content) -> VellumResult<(Vec<u8>, WriteSummary)> {
     let text: Vec<u8> = content.flows.concat();
     let text_length = text.len();
+    let too_big = || {
+        VellumError::InvalidArgument(
+            "Livre trop volumineux pour le format AZW3 (limites du conteneur PalmDB dépassées)"
+                .to_string(),
+        )
+    };
+    if u32::try_from(text_length).is_err() {
+        return Err(too_big());
+    }
 
     // Text records
     let mut records: Vec<Vec<u8>> = vec![Vec::new()];
@@ -504,11 +515,11 @@ pub fn assemble(info: &BookInfo, content: &Kf8Content) -> (Vec<u8>, WriteSummary
     let mut fdst = b"FDST".to_vec();
     push_u32(&mut fdst, 12);
     push_u32(&mut fdst, content.flows.len() as u32);
-    let mut start = 0u32;
+    let mut start = 0usize;
     for f in &content.flows {
-        push_u32(&mut fdst, start);
-        start += f.len() as u32;
-        push_u32(&mut fdst, start);
+        push_u32(&mut fdst, start as u32);
+        start += f.len();
+        push_u32(&mut fdst, start as u32);
     }
     records.push(fdst);
     let flis_record = records.len();
@@ -537,7 +548,11 @@ pub fn assemble(info: &BookInfo, content: &Kf8Content) -> (Vec<u8>, WriteSummary
 
     // PalmDB header
     let n = records.len();
-    let mut out = Vec::with_capacity(records.iter().map(Vec::len).sum::<usize>() + 80 + n * 8);
+    let total_size = records.iter().map(Vec::len).sum::<usize>() + 80 + n * 8;
+    if n > usize::from(u16::MAX) || u32::try_from(total_size).is_err() {
+        return Err(too_big());
+    }
+    let mut out = Vec::with_capacity(total_size);
     out.extend_from_slice(&palmdb_name(&info.metadata.title));
     let now = chrono::Utc::now().timestamp() as u32;
     push_u16(&mut out, 0); // attributes
@@ -569,7 +584,7 @@ pub fn assemble(info: &BookInfo, content: &Kf8Content) -> (Vec<u8>, WriteSummary
         toc_entries: content.ncx.len(),
         chunks: content.chunk_table.len(),
     };
-    (out, summary)
+    Ok((out, summary))
 }
 
 fn chunk_index_records(content: &Kf8Content) -> Vec<Vec<u8>> {

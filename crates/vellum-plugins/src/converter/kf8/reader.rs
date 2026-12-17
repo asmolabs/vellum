@@ -81,9 +81,9 @@ impl MobiHeader {
             return Some(h);
         }
         h.header_length = read_u32(rec0, 20)? as usize;
-        let field_end = 16 + h.header_length;
+        let field_end = h.header_length.saturating_add(16);
         let get = |pos: usize| -> u32 {
-            if pos + 4 <= field_end {
+            if pos.saturating_add(4) <= field_end {
                 read_u32(rec0, pos).unwrap_or(NULL_INDEX)
             } else {
                 NULL_INDEX
@@ -121,15 +121,20 @@ impl MobiHeader {
         }
         if h.exth_flags & 0x40 != 0 && h.exth_flags != NULL_INDEX {
             let pos = field_end;
-            if rec0.get(pos..pos + 4) == Some(b"EXTH") {
-                let count = read_u32(rec0, pos + 8).unwrap_or(0) as usize;
-                let mut p = pos + 12;
+            if rec0.get(pos..pos.saturating_add(4)) == Some(b"EXTH") {
+                let count = read_u32(rec0, pos.saturating_add(8)).unwrap_or(0) as usize;
+                let mut p = pos.saturating_add(12);
                 for _ in 0..count {
-                    let (Some(code), Some(len)) = (read_u32(rec0, p), read_u32(rec0, p + 4)) else {
+                    let (Some(code), Some(len)) =
+                        (read_u32(rec0, p), read_u32(rec0, p.saturating_add(4)))
+                    else {
                         break;
                     };
                     let len = len as usize;
-                    let Some(data) = (len >= 8).then(|| rec0.get(p + 8..p + len)).flatten() else {
+                    let Some(data) = (len >= 8)
+                        .then(|| rec0.get(p.checked_add(8)?..p.checked_add(len)?))
+                        .flatten()
+                    else {
                         break;
                     };
                     h.exth.push((code, data.to_vec()));
@@ -190,9 +195,10 @@ pub fn read_fdst(db: &PalmDb<'_>, h: &MobiHeader) -> Vec<(usize, usize)> {
     let count = read_u32(rec, 8).unwrap_or(0) as usize;
     (0..count)
         .map_while(|i| {
+            let at = i.checked_mul(8)?;
             Some((
-                read_u32(rec, 12 + i * 8)? as usize,
-                read_u32(rec, 16 + i * 8)? as usize,
+                read_u32(rec, at.checked_add(12)?)? as usize,
+                read_u32(rec, at.checked_add(16)?)? as usize,
             ))
         })
         .collect()
@@ -219,14 +225,15 @@ pub fn read_index(db: &PalmDb<'_>, first: u32) -> Option<IndexData> {
     let num_records = read_u32(header, 24)? as usize;
     let num_cncx = read_u32(header, 52)? as usize;
     let tagx_off = read_u32(header, 180)? as usize;
-    if header.get(tagx_off..tagx_off + 4) != Some(b"TAGX") {
+    if header.get(tagx_off..tagx_off.checked_add(4)?) != Some(b"TAGX") {
         return None;
     }
-    let tagx_len = read_u32(header, tagx_off + 4)? as usize;
-    let control_bytes = read_u32(header, tagx_off + 8)? as usize;
+    let tagx_len = read_u32(header, tagx_off.checked_add(4)?)? as usize;
+    let control_bytes = read_u32(header, tagx_off.checked_add(8)?)? as usize;
+    let tagx_end = tagx_off.checked_add(tagx_len)?;
     let mut tags = Vec::new();
-    let mut p = tagx_off + 12;
-    while p + 4 <= tagx_off + tagx_len {
+    let mut p = tagx_off.checked_add(12)?;
+    while p.checked_add(4)? <= tagx_end {
         let t = header.get(p..p + 4)?;
         tags.push((t[0], t[1], t[2], t[3]));
         p += 4;
@@ -234,14 +241,17 @@ pub fn read_index(db: &PalmDb<'_>, first: u32) -> Option<IndexData> {
 
     let mut entries = Vec::new();
     for r in 1..=num_records {
-        let rec = db.record(first + r).filter(|r| r.starts_with(b"INDX"))?;
+        let rec = db
+            .record(first.checked_add(r)?)
+            .filter(|r| r.starts_with(b"INDX"))?;
         let idxt = read_u32(rec, 20)? as usize;
         let count = read_u32(rec, 24)? as usize;
-        if rec.get(idxt..idxt + 4) != Some(b"IDXT") {
+        if rec.get(idxt..idxt.checked_add(4)?) != Some(b"IDXT") {
             return None;
         }
         let offsets: Vec<usize> = (0..count)
-            .map(|i| read_u16(rec, idxt + 4 + i * 2).map(usize::from))
+            .map(|i| read_u16(rec, idxt.checked_add(4)?.checked_add(i.checked_mul(2)?)?))
+            .map(|o| o.map(usize::from))
             .collect::<Option<_>>()?;
         for (i, &start) in offsets.iter().enumerate() {
             let end = offsets.get(i + 1).copied().unwrap_or(idxt);
@@ -252,21 +262,30 @@ pub fn read_index(db: &PalmDb<'_>, first: u32) -> Option<IndexData> {
 
     let mut cncx = HashMap::new();
     for k in 0..num_cncx {
-        let Some(rec) = db.record(first + num_records + 1 + k) else {
+        let Some(rec) = first
+            .checked_add(num_records)
+            .and_then(|i| i.checked_add(1 + k))
+            .and_then(|i| db.record(i))
+        else {
             break;
         };
         let base = k as u64 * 0x10000;
         let mut pos = 0;
         while pos < rec.len() {
             let (len, consumed) = decint(&rec[pos..]);
-            let len = len as usize;
-            if len == 0 || pos + consumed + len > rec.len() {
+            let start = pos + consumed;
+            let Some(bytes) = usize::try_from(len)
+                .ok()
+                .filter(|&l| l > 0)
+                .and_then(|l| rec.get(start..start.checked_add(l)?))
+            else {
                 break;
-            }
-            let s =
-                String::from_utf8_lossy(&rec[pos + consumed..pos + consumed + len]).into_owned();
-            cncx.insert(base + pos as u64, s);
-            pos += consumed + len;
+            };
+            cncx.insert(
+                base + pos as u64,
+                String::from_utf8_lossy(bytes).into_owned(),
+            );
+            pos = start + bytes.len();
         }
     }
     Some(IndexData { entries, cncx })
@@ -280,7 +299,7 @@ fn parse_entry(
     let key_len = usize::from(*entry.first()?);
     let key = String::from_utf8_lossy(entry.get(1..1 + key_len)?).into_owned();
     let mut pos = 1 + key_len;
-    let controls = entry.get(pos..pos + control_count)?;
+    let controls = entry.get(pos..pos.checked_add(control_count)?)?;
     pos += control_count;
     // (tag, value count, value byte count, values per entry)
     let mut pending: Vec<(u8, Option<usize>, Option<usize>, u8)> = Vec::new();
@@ -320,13 +339,19 @@ fn parse_entry(
         if let Some(c) = count {
             for _ in 0..c * usize::from(vpe) {
                 let (v, consumed) = decint(entry.get(pos..)?);
+                if consumed == 0 {
+                    return None; // truncated entry
+                }
                 pos += consumed;
                 values.push(v);
             }
         } else if let Some(n) = nbytes {
-            let stop = pos + n;
+            let stop = pos.saturating_add(n);
             while pos < stop {
                 let (v, consumed) = decint(entry.get(pos..)?);
+                if consumed == 0 {
+                    return None; // truncated entry: no progress possible
+                }
                 pos += consumed;
                 values.push(v);
             }
@@ -342,20 +367,28 @@ pub fn kf8_parts(db: &PalmDb<'_>, h: &MobiHeader, text: &[u8]) -> Option<Vec<Vec
     let frags = read_index(db, h.chunk_index)?;
     let mut frag_iter = frags.entries.iter();
     let mut parts = Vec::new();
+    // Overlapping skeleton ranges could otherwise multiply the text size
+    let mut total = 0usize;
     for s in &skel.entries {
-        let count = *s.tags.get(&1)?.first()? as usize;
+        let count = usize::try_from(*s.tags.get(&1)?.first()?).ok()?;
         let geom = s.tags.get(&6)?;
-        let (skel_pos, skel_len) = (*geom.first()? as usize, *geom.get(1)? as usize);
-        let mut skeleton = text.get(skel_pos..skel_pos + skel_len)?.to_vec();
-        let mut base = skel_pos + skel_len;
+        let skel_pos = usize::try_from(*geom.first()?).ok()?;
+        let skel_len = usize::try_from(*geom.get(1)?).ok()?;
+        let mut base = skel_pos.checked_add(skel_len)?;
+        let mut skeleton = text.get(skel_pos..base)?.to_vec();
         for _ in 0..count {
             let f = frag_iter.next()?;
             let insert = f.key.parse::<usize>().ok()?.checked_sub(skel_pos)?;
-            let len = *f.tags.get(&6)?.get(1)? as usize;
-            let frag = text.get(base..base + len)?;
+            let len = usize::try_from(*f.tags.get(&6)?.get(1)?).ok()?;
+            let end = base.checked_add(len)?;
+            let frag = text.get(base..end)?;
             let at = insert.min(skeleton.len());
             skeleton.splice(at..at, frag.iter().copied());
-            base += len;
+            base = end;
+        }
+        total = total.saturating_add(skeleton.len());
+        if total > MAX_TEXT_BYTES {
+            return None;
         }
         parts.push(skeleton);
     }

@@ -130,12 +130,12 @@ pub fn push_u32(buf: &mut Vec<u8>, v: u32) {
 }
 
 pub fn read_u16(buf: &[u8], pos: usize) -> Option<u16> {
-    buf.get(pos..pos + 2)
+    buf.get(pos..pos.checked_add(2)?)
         .map(|b| u16::from_be_bytes([b[0], b[1]]))
 }
 
 pub fn read_u32(buf: &[u8], pos: usize) -> Option<u32> {
-    buf.get(pos..pos + 4)
+    buf.get(pos..pos.checked_add(4)?)
         .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 

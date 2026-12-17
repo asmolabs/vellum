@@ -285,8 +285,9 @@ pub fn prepare_xml(text: &str) -> String {
             s = &s[end + 2..];
         }
     }
+    let without_doctype = strip_doctype(s);
     let mut out = String::with_capacity(s.len() + 64);
-    let mut rest = s;
+    let mut rest = without_doctype.as_ref();
     while let Some(pos) = rest.find('&') {
         out.push_str(&rest[..pos]);
         let after = &rest[pos + 1..];
@@ -331,6 +332,50 @@ pub fn prepare_xml(text: &str) -> String {
     out
 }
 
+/// Removes the document type declaration, internal subset included. Named HTML entities are
+/// rewritten as numeric references by [`prepare_xml`], so the DTD is useless, and custom entities
+/// declared there could expand exponentially ("billion laughs") once parsed.
+fn strip_doctype(s: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = s.as_bytes();
+    let Some(start) = find_ascii_ci(bytes, b"<!DOCTYPE") else {
+        return s.into();
+    };
+    // Only a prolog DOCTYPE (no element before it)
+    if bytes[..start]
+        .windows(2)
+        .any(|w| w[0] == b'<' && w[1].is_ascii_alphabetic())
+    {
+        return s.into();
+    }
+    let mut quote = 0u8;
+    let mut depth = 0usize;
+    for (i, &b) in bytes.iter().enumerate().skip(start + 9) {
+        if quote != 0 {
+            if b == quote {
+                quote = 0;
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = b,
+            b'[' => depth += 1,
+            b']' => depth = depth.saturating_sub(1),
+            b'>' if depth == 0 => {
+                // `start` and `i` are ASCII positions, hence char boundaries
+                return format!("{}{}", &s[..start], &s[i + 1..]).into();
+            }
+            _ => {}
+        }
+    }
+    // Unterminated declaration: drop everything from it (the parse would fail anyway)
+    s[..start].to_string().into()
+}
+
+fn find_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn is_xml_char(c: char) -> bool {
     matches!(c, '\u{9}' | '\u{A}' | '\u{D}' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
@@ -339,7 +384,9 @@ pub fn parse_xml_document(text: &str) -> Result<roxmltree::Document<'_>, roxmltr
     roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {
-            allow_dtd: true,
+            // `prepare_xml` already removed the DOCTYPE: any DTD left is rejected (no entity
+            // expansion on untrusted input)
+            allow_dtd: false,
             ..roxmltree::ParsingOptions::default()
         },
     )

@@ -449,50 +449,142 @@ fn wanted_cde_type(config: &HashMap<String, Value>, is_mtp: bool) -> [u8; 4] {
     }
 }
 
-/// Byte range `[start, end)` of record 0's EXTH block, and its record count.
-fn exth_block(data: &[u8]) -> Option<(usize, usize, usize)> {
-    let be32 = |at: usize| -> Option<usize> {
-        let b = data.get(at..at + 4)?;
-        Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
-    };
-    if data.len() < 86 || u16::from_be_bytes([data[76], data[77]]) == 0 {
-        return None;
-    }
-    let rec0 = be32(78)?;
-    let mobi_header_len = be32(rec0 + 20)?;
-    if be32(rec0 + 128)? & 0x40 == 0 {
-        return None;
-    }
-    let exth = rec0 + 16 + mobi_header_len;
-    if data.get(exth..exth + 4)? != b"EXTH" {
-        return None;
-    }
-    let end = (exth + be32(exth + 4)?).min(data.len());
-    Some((exth + 12, end, be32(exth + 8)?))
+fn be32_at(data: &[u8], at: usize) -> Option<usize> {
+    let b = data.get(at..at.checked_add(4)?)?;
+    Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
 }
 
-/// Rewrites the 4-byte CDE type (EXTH 501) in place; returns false when the file has none.
-fn set_kindle_cde_type(data: &mut [u8], cde_type: [u8; 4]) -> bool {
-    let Some((mut pos, end, count)) = exth_block(data) else {
-        return false;
+fn put32_at(data: &mut [u8], at: usize, value: usize) -> Option<()> {
+    let value = u32::try_from(value).ok()?;
+    data.get_mut(at..at.checked_add(4)?)?
+        .copy_from_slice(&value.to_be_bytes());
+    Some(())
+}
+
+fn record_count(data: &[u8]) -> usize {
+    data.get(76..78)
+        .map_or(0, |b| u16::from_be_bytes([b[0], b[1]]) as usize)
+}
+
+/// Byte offset of `PalmDB` record `index`.
+fn record_start(data: &[u8], index: usize) -> Option<usize> {
+    if index >= record_count(data) {
+        return None;
+    }
+    be32_at(data, 78 + 8 * index)
+}
+
+/// `EXTH` block of the MOBI header held by the record starting at `rec`:
+/// (`EXTH` offset, end of its declared length, declared entry count).
+fn exth_block(data: &[u8], rec: usize) -> Option<(usize, usize, usize)> {
+    if data.get(rec.checked_add(16)?..rec + 20)? != b"MOBI" {
+        return None;
+    }
+    if be32_at(data, rec + 128)? & 0x40 == 0 {
+        return None;
+    }
+    let exth = rec.checked_add(16)?.checked_add(be32_at(data, rec + 20)?)?;
+    if data.get(exth..exth.checked_add(4)?)? != b"EXTH" {
+        return None;
+    }
+    let end = exth.checked_add(be32_at(data, exth + 4)?)?.min(data.len());
+    Some((exth, end, be32_at(data, exth + 8)?))
+}
+
+/// Well-formed `EXTH` entries of the header at `rec`: (tag, entry offset, entry length).
+fn exth_entries(data: &[u8], rec: usize) -> Vec<(usize, usize, usize)> {
+    let Some((exth, end, count)) = exth_block(data, rec) else {
+        return Vec::new();
     };
+    let mut entries = Vec::new();
+    let mut pos = exth + 12;
     for _ in 0..count {
-        if pos + 8 > end {
+        let (Some(tag), Some(len)) = (be32_at(data, pos), be32_at(data, pos + 4)) else {
             break;
-        }
-        let tag = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-        let len = u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
-            as usize;
+        };
         if len < 8 || pos + len > end {
             break;
         }
-        if tag == 501 && len == 12 {
-            data[pos + 8..pos + 12].copy_from_slice(&cde_type);
-            return true;
-        }
+        entries.push((tag, pos, len));
         pos += len;
     }
-    false
+    entries
+}
+
+/// Records holding a MOBI header: record 0, plus the KF8 header of joint MOBI6/KF8 files
+/// (record index in `EXTH` 121), which recent Kindles read instead of record 0.
+fn mobi_header_records(data: &[u8]) -> Vec<usize> {
+    let mut records = vec![0];
+    let kf8 = record_start(data, 0).and_then(|rec0| {
+        let (_, pos, _) = exth_entries(data, rec0)
+            .into_iter()
+            .find(|&(tag, _, len)| tag == 121 && len == 12)?;
+        be32_at(data, pos + 8)
+    });
+    if let Some(index) = kf8.filter(|&i| i > 0 && i < record_count(data)) {
+        records.push(index);
+    }
+    records
+}
+
+/// Sets the CDE type (`EXTH` 501) in every MOBI header of the file: rewritten in place, or
+/// added when missing (the Kindle otherwise treats the file as a book whose thumbnail comes
+/// from Amazon). Returns false when no header could be updated.
+fn set_kindle_cde_type(data: &mut Vec<u8>, cde_type: [u8; 4]) -> bool {
+    let mut changed = false;
+    for index in mobi_header_records(data) {
+        let Some(rec) = record_start(data, index) else {
+            continue;
+        };
+        match exth_entries(data, rec)
+            .into_iter()
+            .find(|&(tag, _, _)| tag == 501)
+        {
+            Some((_, pos, 12)) => {
+                data[pos + 8..pos + 12].copy_from_slice(&cde_type);
+                changed = true;
+            }
+            Some(_) => {}
+            None => changed |= insert_cde_type(data, index, rec, cde_type).is_some(),
+        }
+    }
+    changed
+}
+
+/// Appends a 12-byte `EXTH` 501 entry to the header of record `index` (starting at `rec`), then
+/// shifts what follows: the full name offset in that record and the start of later records.
+/// 12 bytes keep the `EXTH` padding to a multiple of 4 unchanged.
+fn insert_cde_type(data: &mut Vec<u8>, index: usize, rec: usize, cde_type: [u8; 4]) -> Option<()> {
+    let (exth, _, count) = exth_block(data, rec)?;
+    let entries = exth_entries(data, rec);
+    if entries.len() != count {
+        return None;
+    }
+    let at = entries.last().map_or(exth + 12, |&(_, pos, len)| pos + len);
+    let next_records: Vec<usize> = (index + 1..record_count(data))
+        .map(|i| record_start(data, i))
+        .collect::<Option<_>>()?;
+    if next_records.iter().any(|&start| start < at) {
+        return None;
+    }
+    let exth_len = be32_at(data, exth + 4)?;
+    let name_offset = be32_at(data, rec + 84)?;
+
+    let mut entry = Vec::with_capacity(12);
+    entry.extend_from_slice(&501u32.to_be_bytes());
+    entry.extend_from_slice(&12u32.to_be_bytes());
+    entry.extend_from_slice(&cde_type);
+    data.splice(at..at, entry);
+
+    put32_at(data, exth + 4, exth_len + 12)?;
+    put32_at(data, exth + 8, count + 1)?;
+    if rec + name_offset >= at {
+        put32_at(data, rec + 84, name_offset + 12)?;
+    }
+    for (i, start) in (index + 1..).zip(next_records) {
+        put32_at(data, 78 + 8 * i, start + 12)?;
+    }
+    Some(())
 }
 
 /// Encodes a cover image as a Kindle-compatible portrait JPEG (max 330x500).
@@ -508,64 +600,10 @@ pub(super) fn encode_kindle_thumbnail_jpeg(cover_path: &Path) -> Option<Vec<u8>>
 }
 
 fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
-    if data.len() < 86 {
-        return None;
-    }
-    let num_records = u16::from_be_bytes([data[76], data[77]]) as usize;
-    if num_records == 0 || data.len() < 78 + 8 {
-        return None;
-    }
-    let rec0 = u32::from_be_bytes([data[78], data[79], data[80], data[81]]) as usize;
-    if rec0 + 132 > data.len() {
-        return None;
-    }
-    let mobi_header_len = u32::from_be_bytes([
-        data[rec0 + 20],
-        data[rec0 + 21],
-        data[rec0 + 22],
-        data[rec0 + 23],
-    ]) as usize;
-    let exth_flags = u32::from_be_bytes([
-        data[rec0 + 128],
-        data[rec0 + 129],
-        data[rec0 + 130],
-        data[rec0 + 131],
-    ]);
-    if (exth_flags & 0x40) == 0 {
-        return None;
-    }
-    let exth_offset = rec0 + 16 + mobi_header_len;
-    if exth_offset + 12 > data.len() || &data[exth_offset..exth_offset + 4] != b"EXTH" {
-        return None;
-    }
-    let exth_len = u32::from_be_bytes([
-        data[exth_offset + 4],
-        data[exth_offset + 5],
-        data[exth_offset + 6],
-        data[exth_offset + 7],
-    ]) as usize;
-    let exth_count = u32::from_be_bytes([
-        data[exth_offset + 8],
-        data[exth_offset + 9],
-        data[exth_offset + 10],
-        data[exth_offset + 11],
-    ]) as usize;
-
-    let mut pos = exth_offset + 12;
-    let exth_end = (exth_offset + exth_len).min(data.len());
+    let rec0 = record_start(data, 0)?;
     let mut asin: Option<String> = None;
     let mut cde_type: Option<String> = None;
-
-    for _ in 0..exth_count {
-        if pos + 8 > exth_end {
-            break;
-        }
-        let tag = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-        let len = u32::from_be_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
-            as usize;
-        if len < 8 || pos + len > exth_end {
-            break;
-        }
+    for (tag, pos, len) in exth_entries(data, rec0) {
         let val = String::from_utf8_lossy(&data[pos + 8..pos + len])
             .trim_matches('\0')
             .trim()
@@ -575,9 +613,7 @@ fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
             501 if !val.is_empty() => cde_type = Some(val),
             _ => {}
         }
-        pos += len;
     }
-
     asin.map(|a| (a, cde_type.unwrap_or_else(|| "EBOK".to_string())))
 }
 
@@ -585,20 +621,13 @@ fn extract_kindle_cde_key(data: &[u8]) -> Option<(String, String)> {
 mod cde_type_tests {
     use super::*;
 
-    /// Minimal `PalmDB` with record 0 holding a MOBI header and an `EXTH` with 113 and 501.
-    fn sample_book(cde: [u8; 4]) -> Vec<u8> {
-        let mut data = vec![0u8; 78];
-        data[76..78].copy_from_slice(&1u16.to_be_bytes());
-        let rec0 = 86u32;
-        data.extend_from_slice(&rec0.to_be_bytes());
-        data.extend_from_slice(&[0; 4]);
-        let mut header = vec![0u8; 16 + 232];
-        header[16..20].copy_from_slice(b"MOBI");
-        header[20..24].copy_from_slice(&232u32.to_be_bytes());
-        header[128..132].copy_from_slice(&0x40u32.to_be_bytes());
-        data.extend_from_slice(&header);
-        let records: [(u32, &[u8]); 2] = [(113, b"uuid-1"), (501, &cde)];
-        let body: Vec<u8> = records
+    /// Record holding a MOBI header, an `EXTH` with `entries`, then the full name `title`.
+    fn mobi_record(entries: &[(u32, &[u8])], title: &str) -> Vec<u8> {
+        let mut rec = vec![0u8; 16 + 232];
+        rec[16..20].copy_from_slice(b"MOBI");
+        rec[20..24].copy_from_slice(&232u32.to_be_bytes());
+        rec[128..132].copy_from_slice(&0x40u32.to_be_bytes());
+        let body: Vec<u8> = entries
             .iter()
             .flat_map(|(tag, val)| {
                 let mut r = tag.to_be_bytes().to_vec();
@@ -607,16 +636,63 @@ mod cde_type_tests {
                 r
             })
             .collect();
-        data.extend_from_slice(b"EXTH");
-        data.extend_from_slice(&(12 + body.len() as u32).to_be_bytes());
-        data.extend_from_slice(&2u32.to_be_bytes());
-        data.extend_from_slice(&body);
+        rec.extend_from_slice(b"EXTH");
+        rec.extend_from_slice(&(12 + body.len() as u32).to_be_bytes());
+        rec.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        rec.extend_from_slice(&body);
+        rec.resize(rec.len().next_multiple_of(4), 0);
+        let name_offset = rec.len() as u32;
+        rec[84..88].copy_from_slice(&name_offset.to_be_bytes());
+        rec[88..92].copy_from_slice(&(title.len() as u32).to_be_bytes());
+        rec.extend_from_slice(title.as_bytes());
+        rec.extend_from_slice(&[0, 0]);
+        rec
+    }
+
+    fn palmdb(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = vec![0u8; 78];
+        data[76..78].copy_from_slice(&(records.len() as u16).to_be_bytes());
+        let mut offset = 78 + 8 * records.len() as u32;
+        for rec in records {
+            data.extend_from_slice(&offset.to_be_bytes());
+            data.extend_from_slice(&[0; 4]);
+            offset += rec.len() as u32;
+        }
+        for rec in records {
+            data.extend_from_slice(rec);
+        }
         data
+    }
+
+    fn record(data: &[u8], index: usize) -> &[u8] {
+        let start = record_start(data, index).unwrap();
+        let end = record_start(data, index + 1).unwrap_or(data.len());
+        &data[start..end]
+    }
+
+    fn full_name(data: &[u8], index: usize) -> String {
+        let rec = record(data, index);
+        let off = be32_at(rec, 84).unwrap();
+        let len = be32_at(rec, 88).unwrap();
+        String::from_utf8_lossy(&rec[off..off + len]).into_owned()
+    }
+
+    fn cde_types(data: &[u8]) -> Vec<String> {
+        mobi_header_records(data)
+            .into_iter()
+            .filter_map(|i| {
+                let rec = record_start(data, i)?;
+                let (_, pos, len) = exth_entries(data, rec)
+                    .into_iter()
+                    .find(|&(tag, _, _)| tag == 501)?;
+                Some(String::from_utf8_lossy(&data[pos + 8..pos + len]).into_owned())
+            })
+            .collect()
     }
 
     #[test]
     fn cde_type_is_rewritten_in_place() {
-        let mut data = sample_book(*b"EBOK");
+        let mut data = palmdb(&[mobi_record(&[(113, b"uuid-1"), (501, b"EBOK")], "Titre")]);
         let len = data.len();
         assert!(set_kindle_cde_type(&mut data, *b"PDOC"));
         assert_eq!(data.len(), len);
@@ -624,7 +700,63 @@ mod cde_type_tests {
             kindle_thumbnail_filename(&data, "x"),
             "thumbnail_uuid-1_PDOC_portrait.jpg"
         );
-        assert!(!set_kindle_cde_type(&mut [0u8; 10], *b"PDOC"));
+        assert!(!set_kindle_cde_type(&mut vec![0u8; 10], *b"PDOC"));
+    }
+
+    #[test]
+    fn missing_cde_type_is_added_and_offsets_shifted() {
+        let mut data = palmdb(&[
+            mobi_record(&[(113, b"uuid-1"), (100, b"Auteur")], "Mon titre"),
+            b"TEXT-RECORD".to_vec(),
+        ]);
+        assert!(set_kindle_cde_type(&mut data, *b"PDOC"));
+        assert_eq!(cde_types(&data), ["PDOC"]);
+        assert_eq!(full_name(&data, 0), "Mon titre");
+        assert!(record(&data, 1).starts_with(b"TEXT-RECORD"));
+        let rec0 = record_start(&data, 0).unwrap();
+        assert_eq!(exth_entries(&data, rec0).len(), 3);
+        assert_eq!(
+            kindle_thumbnail_filename(&data, "x"),
+            "thumbnail_uuid-1_PDOC_portrait.jpg"
+        );
+    }
+
+    #[test]
+    fn joint_mobi_kf8_file_gets_both_headers_updated() {
+        // Record 0: MOBI6 header pointing (EXTH 121) to the KF8 header in record 3.
+        let mut data = palmdb(&[
+            mobi_record(
+                &[(113, b"uuid-1"), (121, &3u32.to_be_bytes()), (501, b"EBOK")],
+                "Titre",
+            ),
+            b"MOBI6-TEXT".to_vec(),
+            b"BOUNDARY".to_vec(),
+            mobi_record(&[(113, b"uuid-1")], "Titre KF8"),
+            b"KF8-TEXT".to_vec(),
+        ]);
+        assert!(set_kindle_cde_type(&mut data, *b"PDOC"));
+        assert_eq!(cde_types(&data), ["PDOC", "PDOC"]);
+        assert_eq!(full_name(&data, 0), "Titre");
+        assert_eq!(full_name(&data, 3), "Titre KF8");
+        assert!(record(&data, 1).starts_with(b"MOBI6-TEXT"));
+        assert!(record(&data, 2).starts_with(b"BOUNDARY"));
+        assert!(record(&data, 4).starts_with(b"KF8-TEXT"));
+    }
+
+    #[test]
+    fn malformed_headers_are_left_untouched() {
+        let mut data = palmdb(&[mobi_record(&[(113, b"uuid-1")], "Titre")]);
+        let rec0 = record_start(&data, 0).unwrap();
+        // Declared entry count larger than the entries present.
+        let exth = rec0 + 16 + 232;
+        data[exth + 8..exth + 12].copy_from_slice(&5u32.to_be_bytes());
+        let before = data.clone();
+        assert!(!set_kindle_cde_type(&mut data, *b"PDOC"));
+        assert_eq!(data, before);
+
+        let mut truncated = palmdb(&[mobi_record(&[(501, b"EBOK")], "Titre")]);
+        truncated.truncate(rec0 + 200);
+        assert!(!set_kindle_cde_type(&mut truncated, *b"PDOC"));
     }
 
     #[test]

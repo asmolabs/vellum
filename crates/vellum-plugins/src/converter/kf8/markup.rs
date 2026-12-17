@@ -15,6 +15,11 @@ use std::sync::LazyLock;
 /// Maximum size of a chunk (fragment) of markup.
 pub const CHUNK_SIZE: usize = 8192;
 const PLACEHOLDER_PREFIX: &str = "kindle:pos:fid:0000:off:";
+/// Maximum `@import` nesting followed between stylesheets (bounded recursion: a hostile EPUB
+/// could chain thousands of them and overflow the stack).
+const MAX_CSS_IMPORT_DEPTH: usize = 16;
+/// Maximum number of table of contents entries kept (the NCX/TBS builders are quadratic).
+const MAX_TOC_ENTRIES: usize = 10_000;
 
 /// Tags to which kindlegen adds an `aid` attribute.
 const AID_ABLE_TAGS: &[&str] = &[
@@ -118,6 +123,7 @@ struct Builder<'a, R: Read + Seek> {
     link_count: u64,
     id_map: HashMap<(String, String), String>,
     cid_count: usize,
+    css_depth: usize,
 }
 
 pub fn build<R: Read + Seek>(book: &mut EpubBook<R>) -> Kf8Content {
@@ -138,6 +144,7 @@ pub fn build<R: Read + Seek>(book: &mut EpubBook<R>) -> Kf8Content {
         link_count: 0,
         id_map: HashMap::new(),
         cid_count: 0,
+        css_depth: 0,
     };
 
     // Cover first, immediately followed by its thumbnail (like kindlegen)
@@ -333,13 +340,19 @@ impl<R: Read + Seek> Builder<'_, R> {
         if let Some(i) = self.sheet_flows.get(path) {
             return Some(*i);
         }
+        if self.css_depth >= MAX_CSS_IMPORT_DEPTH {
+            tracing::warn!("Feuille de style ignorée (trop d'@import imbriqués) : {path}");
+            return None;
+        }
         let raw = self.book.read(path)?;
         let idx = self.flows.len();
         self.flows.push(Vec::new());
         self.sheet_flows.insert(path.to_string(), idx);
         let text = html::decode_text(&raw);
         let base = path.to_string();
+        self.css_depth += 1;
         let css = css::rewrite_urls(&text, &mut |u| self.css_url(&base, u));
+        self.css_depth -= 1;
         self.flows[idx] = css.into_bytes();
         Some(idx)
     }
@@ -1014,6 +1027,9 @@ fn flatten<'a>(
 ) -> Vec<usize> {
     let mut ids = Vec::new();
     for e in entries {
+        if out.len() >= MAX_TOC_ENTRIES {
+            break;
+        }
         let id = out.len();
         ids.push(id);
         out.push(FlatToc {

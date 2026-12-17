@@ -138,7 +138,22 @@ impl EpubToAzw3ConverterPlugin {
     }
 
     fn convert_native(input_file: &Path, output_file: &Path) -> VellumResult<PathBuf> {
-        let summary = kf8::convert_epub_to_azw3(input_file, output_file)?;
+        // Last-resort safety net: the EPUB is untrusted input and a panic in the native engine
+        // (or a third-party decoder) must not bring the application down
+        let summary = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            kf8::convert_epub_to_azw3(input_file, output_file)
+        }))
+        .map_err(|panic| {
+            let detail = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("erreur inconnue");
+            let _ = std::fs::remove_file(output_file);
+            VellumError::Plugin(format!(
+                "Échec conversion EPUB ➔ AZW3 (moteur natif) : EPUB invalide ou non pris en charge ({detail})"
+            ))
+        })??;
         tracing::info!(
             "EPUB ➔ AZW3 natif : {} octets de texte, {} enregistrements, {} ressources, {} entrées de sommaire",
             summary.text_length,

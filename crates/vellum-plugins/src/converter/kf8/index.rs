@@ -145,9 +145,11 @@ pub fn build_index(
         last_key: Vec::new(),
     }];
     for entry in entries {
-        let mut raw = Vec::with_capacity(entry.key.len() + 16);
-        raw.push(entry.key.len() as u8);
-        raw.extend_from_slice(&entry.key);
+        // The key length is stored on one byte (guide keys come from the OPF `type` attribute)
+        let key = &entry.key[..entry.key.len().min(usize::from(u8::MAX))];
+        let mut raw = Vec::with_capacity(key.len() + 16);
+        raw.push(key.len() as u8);
+        raw.extend_from_slice(key);
         raw.extend(control_bytes(tags, entry));
         for values in &entry.values {
             for v in values {
@@ -170,7 +172,7 @@ pub fn build_index(
             push_u16(&mut b.idxt, (HEADER_LENGTH + b.entries.len()) as u16);
             b.entries.extend(raw);
             b.count += 1;
-            b.last_key.clone_from(&entry.key);
+            b.last_key = key.to_vec();
         }
     }
 

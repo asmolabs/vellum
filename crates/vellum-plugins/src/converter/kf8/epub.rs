@@ -11,6 +11,9 @@ use zip::ZipArchive;
 
 const OPF_NS: &str = "http://www.idpf.org/2007/opf";
 const OPS_NS: &str = "http://www.idpf.org/2007/ops";
+/// Total uncompressed bytes read from one archive (each entry is also capped by
+/// `read_to_end_limited`): protects against zip bombs made of many large entries.
+const MAX_TOTAL_READ_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Default, Clone)]
 pub struct Metadata {
@@ -63,6 +66,7 @@ pub struct EpubBook<R: Read + Seek = File> {
     pub encrypted: Vec<String>,
     archive: ZipArchive<R>,
     names: HashMap<String, String>,
+    read_budget: u64,
 }
 
 fn zip_err(e: impl std::fmt::Display) -> VellumError {
@@ -94,6 +98,7 @@ impl<R: Read + Seek> EpubBook<R> {
             encrypted: Vec::new(),
             archive,
             names,
+            read_budget: MAX_TOTAL_READ_BYTES,
         };
         book.load()?;
         Ok(book)
@@ -106,10 +111,19 @@ impl<R: Read + Seek> EpubBook<R> {
         } else {
             self.names.get(&path.to_lowercase())?.clone()
         };
+        if self.read_budget == 0 {
+            tracing::warn!(
+                "Entrée EPUB ignorée ({name}) : volume total décompressé trop important"
+            );
+            return None;
+        }
         let mut entry = self.archive.by_name(&name).ok()?;
         let mut buf = Vec::new();
         match entry.read_to_end_limited(&mut buf) {
-            Ok(_) => Some(buf),
+            Ok(n) => {
+                self.read_budget = self.read_budget.saturating_sub(n as u64);
+                Some(buf)
+            }
             Err(e) => {
                 tracing::warn!("Entrée EPUB ignorée ({name}) : {e}");
                 None

@@ -42,7 +42,7 @@ pub fn convert_epub_to_azw3(input: &Path, output: &Path) -> VellumResult<WriteSu
         page_progression_direction: book.page_progression_direction.clone(),
         asin,
     };
-    let (bytes, summary) = writer::assemble(&info, &content);
+    let (bytes, summary) = writer::assemble(&info, &content)?;
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
