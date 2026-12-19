@@ -3,7 +3,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use vellum_core::{
-    translate, translate_fmt, ConnectedDevice, DeviceComparison, DeviceService, Locale,
+    language_flag, language_flag_and_name, translate, translate_fmt, ConnectedDevice,
+    DeviceComparison, DeviceService, DeviceSortOption, Locale, TransferFilter,
 };
 use vellum_domain::DeviceKind;
 
@@ -42,12 +43,17 @@ pub fn DeviceManagerModal(
     let mut pending_device_replace = use_signal(|| None::<Vec<PathBuf>>);
     let mut error_msg = use_signal(|| None::<String>);
     let mut success_msg = use_signal(|| None::<String>);
-    let mut active_tab = use_signal(|| 0_usize); // 0: To Transfer, 1: On Device, 2: Only On Device
+    let mut active_tab = use_signal(|| 0_usize); // 0: To Transfer, 1: On Device, 2: Only On Device, 3: To Replace
     let mut search_query = use_signal(String::new);
     let mut filter_series = use_signal(String::new);
     let mut filter_author = use_signal(String::new);
+    let mut filter_tag = use_signal(String::new);
     let mut filter_format = use_signal(String::new);
+    let mut filter_language = use_signal(String::new);
     let mut filter_status = use_signal(|| "all".to_string());
+    let mut filter_min_rating = use_signal(|| None::<i32>);
+    let mut current_sort = use_signal(|| DeviceSortOption::RecentAdded);
+    let mut visible_limit = use_signal(|| 250_usize);
     let mut batch_size = use_signal(|| 1000_usize); // 0 = All
     let mut selected_transfer_ids = use_signal(HashSet::<String>::new);
     let mut selected_outdated_paths = use_signal(HashSet::<PathBuf>::new);
@@ -421,7 +427,6 @@ pub fn DeviceManagerModal(
     });
 
     let cur_comp = comparison.read().clone();
-    let q = search_query.read().trim().to_lowercase();
 
     let device_confirm = pending_device_delete
         .read()
@@ -741,287 +746,532 @@ pub fn DeviceManagerModal(
                         }
                     }
 
-                    // Tabs Header & Search
-                    div {
-                        class: "row border-b-line justify-between flex-wrap gap-12 py-12 px-24",
-                        div { class: "flex gap-6 flex-wrap",
-                            button {
-                                class: if *active_tab.read() == 0 { "btn btn-primary" } else { "btn btn-ghost" },
-                                class: "fs-md rounded-lg py-6 px-14",
-                                onclick: move |_| active_tab.set(0),
-                                {translate_fmt(locale, "device_manager.tab_to_transfer", &[("count", &comp.in_vellum_not_on_device.len().to_string())])}
-                            }
-                            button {
-                                class: if *active_tab.read() == 3 {
-                                    "btn btn-primary"
-                                } else if !comp.outdated_on_device.is_empty() {
-                                    "btn btn-secondary border-c-warning-45 text-warning-fg"
-                                } else {
-                                    "btn btn-ghost"
-                                },
-                                class: "fs-md rounded-lg py-6 px-14",
-                                onclick: move |_| active_tab.set(3),
-                                {translate_fmt(locale, "device_manager.tab_to_replace", &[("count", &comp.outdated_on_device.len().to_string())])}
-                            }
-                            button {
-                                class: if *active_tab.read() == 1 { "btn btn-primary" } else { "btn btn-ghost" },
-                                class: "fs-md rounded-lg py-6 px-14",
-                                onclick: move |_| active_tab.set(1),
-                                {translate_fmt(locale, "device_manager.tab_on_device", &[("count", &comp.present_on_device.len().to_string())])}
-                            }
-                            button {
-                                class: if *active_tab.read() == 2 { "btn btn-primary" } else { "btn btn-ghost" },
-                                class: "fs-md rounded-lg py-6 px-14",
-                                onclick: move |_| active_tab.set(2),
-                                {translate_fmt(locale, "device_manager.tab_only_device", &[("count", &comp.on_device_not_in_vellum.len().to_string())])}
-                            }
-                        }
+                    // Tabs Header, Search & Sort
+                    {
+                        let cur_tab = *active_tab.read();
+                        let cur_sort = *current_sort.read();
+                        let cur_q = search_query.read().clone();
+                        let f_series = filter_series.read().clone();
+                        let f_author = filter_author.read().clone();
+                        let f_tag = filter_tag.read().clone();
+                        let f_format = filter_format.read().clone();
+                        let f_lang = filter_language.read().clone();
+                        let f_status = filter_status.read().clone();
+                        let f_rating = *filter_min_rating.read();
 
-                        div { class: "relative w-260",
-                            input {
-                                r#type: "text",
-                                class: "input-field w-full fs-sm rounded-lg border-line bg-surface text-primary py-6 px-12",
-                                placeholder: translate(locale, "device_manager.search_placeholder"),
-                                value: "{search_query.read()}",
-                                oninput: move |evt: FormEvent| search_query.set(evt.value()),
-                            }
-                        }
-                    }
+                        let transfer_filter = TransferFilter {
+                            query: cur_q.clone(),
+                            series: f_series.clone(),
+                            author: f_author.clone(),
+                            tag: f_tag.clone(),
+                            format: f_format.clone(),
+                            language: f_lang.clone(),
+                            status: f_status.clone(),
+                            min_rating: f_rating,
+                        };
+                        let has_active_filters = transfer_filter.is_active();
 
-                    // Tab 0: To Transfer
-                    if *active_tab.read() == 0 {
-                        {
-                            let f_series = filter_series.read().clone();
-                            let f_author = filter_author.read().clone();
-                            let f_format = filter_format.read().clone();
-                            let f_status = filter_status.read().clone();
+                        let (stats, total_tab_count) = match cur_tab {
+                            0 => (
+                                comp.missing_stats(),
+                                comp.in_vellum_not_on_device.len(),
+                            ),
+                            3 => (
+                                comp.stats_for_device_entries(&comp.outdated_on_device),
+                                comp.outdated_on_device.len(),
+                            ),
+                            1 => (
+                                comp.stats_for_device_entries(&comp.present_on_device),
+                                comp.present_on_device.len(),
+                            ),
+                            _ => (
+                                comp.stats_for_device_entries(&comp.on_device_not_in_vellum),
+                                comp.on_device_not_in_vellum.len(),
+                            ),
+                        };
 
-                            let stats = comp.missing_stats();
-                            let (series_counts, author_counts, format_counts) =
-                                (stats.series, stats.authors, stats.formats);
-                            let transfer_filter = vellum_core::TransferFilter {
-                                query: q.clone(),
-                                series: f_series.clone(),
-                                author: f_author.clone(),
-                                format: f_format.clone(),
-                                status: f_status.clone(),
-                            };
-                            let to_transfer = comp.books_to_transfer(&transfer_filter);
-                            let has_active_filters = transfer_filter.is_active();
+                        let to_transfer = if cur_tab == 0 {
+                            comp.books_to_transfer_sorted(&transfer_filter, cur_sort)
+                        } else {
+                            Vec::new()
+                        };
+                        let outdated_list = if cur_tab == 3 {
+                            comp.filter_and_sort_device_entries(
+                                &comp.outdated_on_device,
+                                &transfer_filter,
+                                cur_sort,
+                            )
+                        } else {
+                            Vec::new()
+                        };
+                        let on_dev = if cur_tab == 1 {
+                            comp.filter_and_sort_device_entries(
+                                &comp.present_on_device,
+                                &transfer_filter,
+                                cur_sort,
+                            )
+                        } else {
+                            Vec::new()
+                        };
+                        let only_dev = if cur_tab == 2 {
+                            comp.filter_and_sort_device_entries(
+                                &comp.on_device_not_in_vellum,
+                                &transfer_filter,
+                                cur_sort,
+                            )
+                        } else {
+                            Vec::new()
+                        };
 
-                            let all_ids: HashSet<String> = to_transfer.iter().map(|b| b.id.clone()).collect();
-                            let ids_for_select = all_ids.clone();
-                            let cur_batch = *batch_size.read();
-                            let batch_ids: HashSet<String> = if cur_batch == 0 {
-                                all_ids.clone()
-                            } else {
-                                to_transfer.iter().take(cur_batch).map(|b| b.id.clone()).collect()
-                            };
-                            let batch_len = batch_ids.len();
-                            let filtered_ids_for_batch: Vec<String> =
-                                to_transfer.iter().map(|b| b.id.clone()).collect();
-                            let filtered_len = to_transfer.len();
+                        let filtered_tab_count = match cur_tab {
+                            0 => to_transfer.len(),
+                            3 => outdated_list.len(),
+                            1 => on_dev.len(),
+                            _ => only_dev.len(),
+                        };
 
-                            rsx! {
-                                div { class: "stack flex-1 min-h-0 overflow-hidden",
-                                    // Filter bar (Series, Author, Format, Status)
-                                    div {
-                                        class: "row bg-sidebar border-b-line gap-8 flex-wrap py-8 px-24",
-                                        select {
-                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-220 py-4 px-8",
-                                            value: "{f_series}",
-                                            onchange: move |evt: FormEvent| filter_series.set(evt.value()),
-                                            option { value: "", {translate(locale, "device_manager.filter_all_series")} }
-                                            option { value: "__none__", {translate(locale, "device_manager.filter_no_series")} }
-                                            for (s_name, cnt) in series_counts.iter() {
-                                                option { value: "{s_name}", "{s_name} ({cnt})" }
-                                            }
+                        let title_sort_arrow = match cur_sort {
+                            DeviceSortOption::TitleAsc => " ↑",
+                            DeviceSortOption::TitleDesc => " ↓",
+                            _ => " ↕",
+                        };
+                        let author_sort_arrow = match cur_sort {
+                            DeviceSortOption::AuthorAsc => " ↑",
+                            DeviceSortOption::AuthorDesc => " ↓",
+                            _ => " ↕",
+                        };
+                        let progress_sort_arrow = match cur_sort {
+                            DeviceSortOption::ProgressDesc => " ↓",
+                            _ => " ↕",
+                        };
+
+                        let cur_limit = *visible_limit.read();
+
+                        rsx! {
+                            div {
+                                class: "row border-b-line justify-between flex-wrap gap-12 py-12 px-24",
+                                div { class: "flex gap-6 flex-wrap",
+                                    button {
+                                        class: if cur_tab == 0 { "btn btn-primary" } else { "btn btn-ghost" },
+                                        class: "fs-md rounded-lg py-6 px-14",
+                                        onclick: move |_| {
+                                            active_tab.set(0);
+                                            visible_limit.set(250);
+                                        },
+                                        {translate_fmt(locale, "device_manager.tab_to_transfer", &[("count", &comp.in_vellum_not_on_device.len().to_string())])}
+                                    }
+                                    button {
+                                        class: if cur_tab == 3 {
+                                            "btn btn-primary"
+                                        } else if !comp.outdated_on_device.is_empty() {
+                                            "btn btn-secondary border-c-warning-45 text-warning-fg"
+                                        } else {
+                                            "btn btn-ghost"
+                                        },
+                                        class: "fs-md rounded-lg py-6 px-14",
+                                        onclick: move |_| {
+                                            active_tab.set(3);
+                                            visible_limit.set(250);
+                                        },
+                                        {translate_fmt(locale, "device_manager.tab_to_replace", &[("count", &comp.outdated_on_device.len().to_string())])}
+                                    }
+                                    button {
+                                        class: if cur_tab == 1 { "btn btn-primary" } else { "btn btn-ghost" },
+                                        class: "fs-md rounded-lg py-6 px-14",
+                                        onclick: move |_| {
+                                            active_tab.set(1);
+                                            visible_limit.set(250);
+                                        },
+                                        {translate_fmt(locale, "device_manager.tab_on_device", &[("count", &comp.present_on_device.len().to_string())])}
+                                    }
+                                    button {
+                                        class: if cur_tab == 2 { "btn btn-primary" } else { "btn btn-ghost" },
+                                        class: "fs-md rounded-lg py-6 px-14",
+                                        onclick: move |_| {
+                                            active_tab.set(2);
+                                            visible_limit.set(250);
+                                        },
+                                        {translate_fmt(locale, "device_manager.tab_only_device", &[("count", &comp.on_device_not_in_vellum.len().to_string())])}
+                                    }
+                                }
+
+                                div { class: "row gap-8 flex-wrap",
+                                    div { class: "row w-260 gap-6 rounded-lg border-line bg-surface py-4 px-10",
+                                        LucideIcon { kind: IconKind::Search, size: 14 }
+                                        input {
+                                            r#type: "text",
+                                            class: "flex-1 bg-transparent border-0 outline-none text-primary fs-sm min-w-0",
+                                            placeholder: translate(locale, "device_manager.search_placeholder"),
+                                            value: "{cur_q}",
+                                            oninput: move |evt: FormEvent| {
+                                                search_query.set(evt.value());
+                                                visible_limit.set(250);
+                                            },
                                         }
-                                        select {
-                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-200 py-4 px-8",
-                                            value: "{f_author}",
-                                            onchange: move |evt: FormEvent| filter_author.set(evt.value()),
-                                            option { value: "", {translate(locale, "device_manager.filter_all_authors")} }
-                                            for (a_name, cnt) in author_counts.iter() {
-                                                option { value: "{a_name}", "{a_name} ({cnt})" }
-                                            }
-                                        }
-                                        select {
-                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
-                                            value: "{f_format}",
-                                            onchange: move |evt: FormEvent| filter_format.set(evt.value()),
-                                            option { value: "", {translate(locale, "device_manager.filter_all_formats")} }
-                                            for (fmt_name, cnt) in format_counts.iter() {
-                                                option { value: "{fmt_name}", "{fmt_name} ({cnt})" }
-                                            }
-                                        }
-                                        select {
-                                            class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
-                                            value: "{f_status}",
-                                            onchange: move |evt: FormEvent| filter_status.set(evt.value()),
-                                            option { value: "all", {translate(locale, "device_manager.filter_all_statuses")} }
-                                            option { value: "reading", {translate(locale, "nav.reading")} }
-                                            option { value: "to_read", {translate(locale, "nav.to_read")} }
-                                            option { value: "finished", {translate(locale, "nav.finished")} }
-                                        }
-                                        if has_active_filters {
+                                        if !cur_q.is_empty() {
                                             button {
-                                                class: "btn btn-ghost fs-xs muted py-4 px-8",
+                                                class: "bg-none border-0 muted pointer fs-xs py-0 px-4",
                                                 onclick: move |_| {
                                                     search_query.set(String::new());
-                                                    filter_series.set(String::new());
-                                                    filter_author.set(String::new());
-                                                    filter_format.set(String::new());
-                                                    filter_status.set("all".to_string());
+                                                    visible_limit.set(250);
                                                 },
-                                                {translate(locale, "device_manager.filter_reset")}
-                                            }
-                                        }
-                                        span { class: "fs-xs muted ml-auto",
-                                            "{filtered_len} / {comp.in_vellum_not_on_device.len()}"
-                                        }
-                                    }
-
-                                    div {
-                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
-                                        div { class: "row gap-8 flex-wrap",
-                                            select {
-                                                class: "input-field fs-sm rounded-md bg-surface text-primary border-line pointer py-4 px-8",
-                                                value: "{cur_batch}",
-                                                onchange: move |evt: FormEvent| {
-                                                    if let Ok(n) = evt.value().parse::<usize>() {
-                                                        batch_size.set(n);
-                                                        let next: HashSet<String> = if n == 0 {
-                                                            filtered_ids_for_batch.iter().cloned().collect()
-                                                        } else {
-                                                            filtered_ids_for_batch.iter().take(n).cloned().collect()
-                                                        };
-                                                        selected_transfer_ids.set(next);
-                                                    }
-                                                },
-                                                option { value: "100", {translate_fmt(locale, "device_manager.batch_option", &[("count", "100")])} }
-                                                option { value: "250", {translate_fmt(locale, "device_manager.batch_option", &[("count", "250")])} }
-                                                option { value: "500", {translate_fmt(locale, "device_manager.batch_option", &[("count", "500")])} }
-                                                option { value: "1000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "1000")])} }
-                                                option { value: "2000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "2000")])} }
-                                                option { value: "5000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "5000")])} }
-                                                option { value: "0", {translate(locale, "device_manager.batch_all")} }
-                                            }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_transfer_ids.set(batch_ids.clone()),
-                                                {translate_fmt(locale, "device_manager.select_batch", &[("count", &batch_len.to_string())])}
-                                            }
-                                            span { class: "text-line", "|" }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_transfer_ids.set(ids_for_select.clone()),
-                                                {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
-                                            }
-                                            span { class: "text-line", "|" }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_transfer_ids.set(HashSet::new()),
-                                                {translate(locale, "device_manager.deselect_all")}
-                                            }
-                                            span { class: "fs-sm muted ml-8",
-                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_transfer_ids.read().len().to_string())])}
-                                            }
-                                        }
-
-                                        div { class: "row gap-10",
-                                            select {
-                                                class: "input-field fs-sm rounded-lg bg-surface text-primary border-line pointer py-5 px-10",
-                                                value: "{target_format.read()}",
-                                                onchange: move |evt: FormEvent| target_format.set(evt.value()),
-                                                option { value: "auto", {translate(locale, "device_manager.target_format_auto")} }
-                                                option { value: "kepub", "KEPUB (Kobo)" }
-                                                option { value: "epub", "EPUB" }
-                                                option { value: "pdf", "PDF" }
-                                                option { value: "azw3", "AZW3 (Kindle)" }
-                                                option { value: "mobi", "MOBI (Kindle)" }
-                                            }
-                                            button {
-                                                class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
-                                                disabled: *is_transferring.read() || selected_transfer_ids.read().is_empty(),
-                                                onclick: move |_| do_transfer.call(()),
-                                                if *is_transferring.read() {
-                                                    LucideIcon { kind: IconKind::RefreshCw, size: 14 }
-                                                    span { {translate(locale, "device_manager.transferring")} }
-                                                } else {
-                                                    LucideIcon { kind: IconKind::Upload, size: 14 }
-                                                    span { {translate_fmt(locale, "device_manager.transfer_btn", &[("count", &selected_transfer_ids.read().len().to_string())])} }
-                                                }
+                                                "✕"
                                             }
                                         }
                                     }
 
-                                    if to_transfer.is_empty() {
-                                        div { class: "text-center muted fs-md p-48",
-                                            {translate(locale, "device_manager.empty_to_transfer")}
+                                    select {
+                                        class: "input-field fs-sm rounded-lg bg-surface text-primary border-line pointer py-6 px-10",
+                                        value: match cur_sort {
+                                            DeviceSortOption::RecentAdded => "recent",
+                                            DeviceSortOption::TitleAsc => "title_asc",
+                                            DeviceSortOption::TitleDesc => "title_desc",
+                                            DeviceSortOption::AuthorAsc => "author_asc",
+                                            DeviceSortOption::AuthorDesc => "author_desc",
+                                            DeviceSortOption::ProgressDesc => "progress",
+                                        },
+                                        onchange: move |evt: FormEvent| {
+                                            let next = match evt.value().as_str() {
+                                                "title_asc" => DeviceSortOption::TitleAsc,
+                                                "title_desc" => DeviceSortOption::TitleDesc,
+                                                "author_asc" => DeviceSortOption::AuthorAsc,
+                                                "author_desc" => DeviceSortOption::AuthorDesc,
+                                                "progress" => DeviceSortOption::ProgressDesc,
+                                                _ => DeviceSortOption::RecentAdded,
+                                            };
+                                            current_sort.set(next);
+                                            visible_limit.set(250);
+                                        },
+                                        option { value: "recent", {translate(locale, "toolbar.sort_recent")} }
+                                        option { value: "title_asc", {translate(locale, "toolbar.sort_title_asc")} }
+                                        option { value: "title_desc", {translate(locale, "toolbar.sort_title_desc")} }
+                                        option { value: "author_asc", {translate(locale, "toolbar.sort_author_asc")} }
+                                        option { value: "author_desc", {translate(locale, "device_manager.sort_author_desc")} }
+                                        option { value: "progress", {translate(locale, "toolbar.sort_progress")} }
+                                    }
+                                }
+                            }
+
+                            // Unified Library-parity Filter Bar (Series, Author, Tag, Format, Language, Status, Min Rating)
+                            div {
+                                class: "row bg-sidebar border-b-line gap-8 flex-wrap py-8 px-24",
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-200 py-4 px-8",
+                                    value: "{f_series}",
+                                    onchange: move |evt: FormEvent| {
+                                        filter_series.set(evt.value());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "", {translate(locale, "device_manager.filter_all_series")} }
+                                    option { value: "__none__", {translate(locale, "device_manager.filter_no_series")} }
+                                    for (s_name, cnt) in stats.series.iter() {
+                                        option { value: "{s_name}", "{s_name} ({cnt})" }
+                                    }
+                                }
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-180 py-4 px-8",
+                                    value: "{f_author}",
+                                    onchange: move |evt: FormEvent| {
+                                        filter_author.set(evt.value());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "", {translate(locale, "device_manager.filter_all_authors")} }
+                                    for (a_name, cnt) in stats.authors.iter() {
+                                        option { value: "{a_name}", "{a_name} ({cnt})" }
+                                    }
+                                }
+                                if !stats.tags.is_empty() || !f_tag.is_empty() {
+                                    select {
+                                        class: "input-field fs-sm rounded-md bg-surface text-primary border-line max-w-180 py-4 px-8",
+                                        value: "{f_tag}",
+                                        onchange: move |evt: FormEvent| {
+                                            filter_tag.set(evt.value());
+                                            visible_limit.set(250);
+                                        },
+                                        option { value: "", {translate(locale, "device_manager.filter_all_tags")} }
+                                        for (t_name, cnt) in stats.tags.iter() {
+                                            option { value: "{t_name}", "🏷️ {t_name} ({cnt})" }
                                         }
+                                    }
+                                }
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
+                                    value: "{f_format}",
+                                    onchange: move |evt: FormEvent| {
+                                        filter_format.set(evt.value());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "", {translate(locale, "device_manager.filter_all_formats")} }
+                                    for (fmt_name, cnt) in stats.formats.iter() {
+                                        option { value: "{fmt_name}", "{fmt_name} ({cnt})" }
+                                    }
+                                }
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
+                                    value: "{f_lang}",
+                                    onchange: move |evt: FormEvent| {
+                                        filter_language.set(evt.value());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "", {translate(locale, "device_manager.filter_all_languages")} }
+                                    for (lang_code, cnt) in stats.languages.iter() {
+                                        {
+                                            let label = match language_flag_and_name(lang_code) {
+                                                Some((flag, name)) => format!("{flag} {name} ({cnt})"),
+                                                None => format!("🌐 {} ({cnt})", lang_code.to_uppercase()),
+                                            };
+                                            rsx! {
+                                                option { value: "{lang_code}", "{label}" }
+                                            }
+                                        }
+                                    }
+                                    option { value: "unknown", {translate(locale, "device_manager.filter_unknown_lang")} }
+                                }
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
+                                    value: "{f_status}",
+                                    onchange: move |evt: FormEvent| {
+                                        filter_status.set(evt.value());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "all", {translate(locale, "device_manager.filter_all_statuses")} }
+                                    option { value: "reading", {translate(locale, "nav.reading")} }
+                                    option { value: "to_read", {translate(locale, "nav.to_read")} }
+                                    option { value: "finished", {translate(locale, "nav.finished")} }
+                                }
+                                select {
+                                    class: "input-field fs-sm rounded-md bg-surface text-primary border-line py-4 px-8",
+                                    value: match f_rating {
+                                        Some(r) => r.to_string(),
+                                        None => String::new(),
+                                    },
+                                    onchange: move |evt: FormEvent| {
+                                        filter_min_rating.set(evt.value().parse::<i32>().ok());
+                                        visible_limit.set(250);
+                                    },
+                                    option { value: "", {translate(locale, "device_manager.filter_all_ratings")} }
+                                    option { value: "3", "3+ ★" }
+                                    option { value: "4", "4+ ★" }
+                                    option { value: "5", "5 ★" }
+                                }
+                                if has_active_filters {
+                                    button {
+                                        class: "btn btn-ghost fs-xs muted py-4 px-8",
+                                        onclick: move |_| {
+                                            search_query.set(String::new());
+                                            filter_series.set(String::new());
+                                            filter_author.set(String::new());
+                                            filter_tag.set(String::new());
+                                            filter_format.set(String::new());
+                                            filter_language.set(String::new());
+                                            filter_status.set("all".to_string());
+                                            filter_min_rating.set(None);
+                                            visible_limit.set(250);
+                                        },
+                                        {translate(locale, "device_manager.filter_reset")}
+                                    }
+                                }
+                                span { class: "fs-xs muted ml-auto",
+                                    "{filtered_tab_count} / {total_tab_count}"
+                                }
+                            }
+
+                            // Tab 0: To Transfer
+                            if cur_tab == 0 {
+                                {
+                                    let all_ids: HashSet<String> = to_transfer.iter().map(|b| b.id.clone()).collect();
+                                    let ids_for_select = all_ids.clone();
+                                    let cur_batch = *batch_size.read();
+                                    let batch_ids: HashSet<String> = if cur_batch == 0 {
+                                        all_ids.clone()
                                     } else {
-                                        div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
-                                            table { class: "w-full border-collapse fs-md text-left",
-                                                thead {
-                                                    tr { class: "border-b-line muted fs-sm",
-                                                        th { class: "w-44 py-10 px-16", "" }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
-                                                        th { class: "w-120 py-10 px-16", {translate(locale, "toolbar.filter_format")} }
+                                        to_transfer.iter().take(cur_batch).map(|b| b.id.clone()).collect()
+                                    };
+                                    let batch_len = batch_ids.len();
+                                    let filtered_ids_for_batch: Vec<String> =
+                                        to_transfer.iter().map(|b| b.id.clone()).collect();
+                                    let filtered_len = to_transfer.len();
+                                    let shown_len = filtered_len.min(cur_limit);
+
+                                    rsx! {
+                                        div { class: "stack flex-1 min-h-0 overflow-hidden",
+                                            div {
+                                                class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                                div { class: "row gap-8 flex-wrap",
+                                                    select {
+                                                        class: "input-field fs-sm rounded-md bg-surface text-primary border-line pointer py-4 px-8",
+                                                        value: "{cur_batch}",
+                                                        onchange: move |evt: FormEvent| {
+                                                            if let Ok(n) = evt.value().parse::<usize>() {
+                                                                batch_size.set(n);
+                                                                let next: HashSet<String> = if n == 0 {
+                                                                    filtered_ids_for_batch.iter().cloned().collect()
+                                                                } else {
+                                                                    filtered_ids_for_batch.iter().take(n).cloned().collect()
+                                                                };
+                                                                selected_transfer_ids.set(next);
+                                                            }
+                                                        },
+                                                        option { value: "100", {translate_fmt(locale, "device_manager.batch_option", &[("count", "100")])} }
+                                                        option { value: "250", {translate_fmt(locale, "device_manager.batch_option", &[("count", "250")])} }
+                                                        option { value: "500", {translate_fmt(locale, "device_manager.batch_option", &[("count", "500")])} }
+                                                        option { value: "1000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "1000")])} }
+                                                        option { value: "2000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "2000")])} }
+                                                        option { value: "5000", {translate_fmt(locale, "device_manager.batch_option", &[("count", "5000")])} }
+                                                        option { value: "0", {translate(locale, "device_manager.batch_all")} }
+                                                    }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_transfer_ids.set(batch_ids.clone()),
+                                                        {translate_fmt(locale, "device_manager.select_batch", &[("count", &batch_len.to_string())])}
+                                                    }
+                                                    span { class: "text-line", "|" }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_transfer_ids.set(ids_for_select.clone()),
+                                                        {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
+                                                    }
+                                                    span { class: "text-line", "|" }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_transfer_ids.set(HashSet::new()),
+                                                        {translate(locale, "device_manager.deselect_all")}
+                                                    }
+                                                    span { class: "fs-sm muted ml-8",
+                                                        {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_transfer_ids.read().len().to_string())])}
                                                     }
                                                 }
-                                                tbody {
-                                                    for b in to_transfer {
-                                                        {
-                                                            let b_id = b.id.clone();
-                                                            let is_chk = selected_transfer_ids.read().contains(&b_id);
-                                                            let fmt_str = b.formats.iter().map(|f| f.format.to_uppercase()).collect::<Vec<_>>().join(", ");
-                                                            rsx! {
-                                                                tr {
-                                                                    key: "{b_id}",
-                                                                    class: "book-row border-b-line pointer transition-bg",
-                                                                    onclick: {
-                                                                        let id_toggle = b_id.clone();
-                                                                        move |_| {
-                                                                            let mut set = selected_transfer_ids.read().clone();
-                                                                            if set.contains(&id_toggle) {
-                                                                                set.remove(&id_toggle);
-                                                                            } else {
-                                                                                set.insert(id_toggle.clone());
-                                                                            }
-                                                                            selected_transfer_ids.set(set);
-                                                                        }
+
+                                                div { class: "row gap-10",
+                                                    select {
+                                                        class: "input-field fs-sm rounded-lg bg-surface text-primary border-line pointer py-5 px-10",
+                                                        value: "{target_format.read()}",
+                                                        onchange: move |evt: FormEvent| target_format.set(evt.value()),
+                                                        option { value: "auto", {translate(locale, "device_manager.target_format_auto")} }
+                                                        option { value: "kepub", "KEPUB (Kobo)" }
+                                                        option { value: "epub", "EPUB" }
+                                                        option { value: "pdf", "PDF" }
+                                                        option { value: "azw3", "AZW3 (Kindle)" }
+                                                        option { value: "mobi", "MOBI (Kindle)" }
+                                                    }
+                                                    button {
+                                                        class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                                        disabled: *is_transferring.read() || selected_transfer_ids.read().is_empty(),
+                                                        onclick: move |_| do_transfer.call(()),
+                                                        if *is_transferring.read() {
+                                                            LucideIcon { kind: IconKind::RefreshCw, size: 14 }
+                                                            span { {translate(locale, "device_manager.transferring")} }
+                                                        } else {
+                                                            LucideIcon { kind: IconKind::Upload, size: 14 }
+                                                            span { {translate_fmt(locale, "device_manager.transfer_btn", &[("count", &selected_transfer_ids.read().len().to_string())])} }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if to_transfer.is_empty() {
+                                                div { class: "text-center muted fs-md p-48",
+                                                    {translate(locale, "device_manager.empty_to_transfer")}
+                                                }
+                                            } else {
+                                                div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
+                                                    table { class: "w-full border-collapse fs-md text-left",
+                                                        thead {
+                                                            tr { class: "border-b-line muted fs-sm",
+                                                                th { class: "w-44 py-10 px-16", "" }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::TitleAsc {
+                                                                            DeviceSortOption::TitleDesc
+                                                                        } else {
+                                                                            DeviceSortOption::TitleAsc
+                                                                        };
+                                                                        current_sort.set(next);
                                                                     },
-                                                                    td { class: "text-center py-10 px-16",
-                                                                        input {
-                                                                            r#type: "checkbox",
-                                                                            checked: is_chk,
-                                                                            onclick: move |e| e.stop_propagation(),
-                                                                            onchange: {
-                                                                                let id_c = b_id.clone();
+                                                                    "{translate(locale, \"table.col_title\")}{title_sort_arrow}"
+                                                                }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::AuthorAsc {
+                                                                            DeviceSortOption::AuthorDesc
+                                                                        } else {
+                                                                            DeviceSortOption::AuthorAsc
+                                                                        };
+                                                                        current_sort.set(next);
+                                                                    },
+                                                                    "{translate(locale, \"table.col_author\")}{author_sort_arrow}"
+                                                                }
+                                                                th { class: "w-120 py-10 px-16", {translate(locale, "toolbar.filter_format")} }
+                                                            }
+                                                        }
+                                                        tbody {
+                                                            for b in to_transfer.iter().take(cur_limit) {
+                                                                {
+                                                                    let b_id = b.id.clone();
+                                                                    let is_chk = selected_transfer_ids.read().contains(&b_id);
+                                                                    let fmt_str = b.formats.iter().map(|f| f.format.to_uppercase()).collect::<Vec<_>>().join(", ");
+                                                                    let flag_str = b.language.as_deref().and_then(language_flag).unwrap_or("");
+                                                                    rsx! {
+                                                                        tr {
+                                                                            key: "{b_id}",
+                                                                            class: "book-row border-b-line pointer transition-bg",
+                                                                            onclick: {
+                                                                                let id_toggle = b_id.clone();
                                                                                 move |_| {
                                                                                     let mut set = selected_transfer_ids.read().clone();
-                                                                                    if set.contains(&id_c) {
-                                                                                        set.remove(&id_c);
+                                                                                    if set.contains(&id_toggle) {
+                                                                                        set.remove(&id_toggle);
                                                                                     } else {
-                                                                                        set.insert(id_c.clone());
+                                                                                        set.insert(id_toggle.clone());
                                                                                     }
                                                                                     selected_transfer_ids.set(set);
                                                                                 }
+                                                                            },
+                                                                            td { class: "text-center py-10 px-16",
+                                                                                input {
+                                                                                    r#type: "checkbox",
+                                                                                    checked: is_chk,
+                                                                                    onclick: move |e| e.stop_propagation(),
+                                                                                    onchange: {
+                                                                                        let id_c = b_id.clone();
+                                                                                        move |_| {
+                                                                                            let mut set = selected_transfer_ids.read().clone();
+                                                                                            if set.contains(&id_c) {
+                                                                                                set.remove(&id_c);
+                                                                                            } else {
+                                                                                                set.insert(id_c.clone());
+                                                                                            }
+                                                                                            selected_transfer_ids.set(set);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            td { class: "font-medium text-primary py-10 px-16",
+                                                                                if !flag_str.is_empty() {
+                                                                                    span { class: "mr-6", "{flag_str}" }
+                                                                                }
+                                                                                "{b.title}"
+                                                                            }
+                                                                            td { class: "text-secondary py-10 px-16",
+                                                                                "{b.author}"
+                                                                            }
+                                                                            td { class: "muted fs-sm py-10 px-16",
+                                                                                "{fmt_str}"
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { class: "font-medium text-primary py-10 px-16",
-                                                                        "{b.title}"
-                                                                    }
-                                                                    td { class: "text-secondary py-10 px-16",
-                                                                        "{b.author}"
-                                                                    }
-                                                                    td { class: "muted fs-sm py-10 px-16",
-                                                                        "{fmt_str}"
-                                                                    }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                    if filtered_len > shown_len {
+                                                        div { class: "row justify-center py-12 px-16",
+                                                            button {
+                                                                class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
+                                                                onclick: move |_| visible_limit.set(cur_limit + 250),
+                                                                {translate_fmt(locale, "device_manager.show_more", &[("shown", &shown_len.to_string()), ("total", &filtered_len.to_string())])}
                                                             }
                                                         }
                                                     }
@@ -1031,130 +1281,161 @@ pub fn DeviceManagerModal(
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // Tab 3: Outdated / Re-imported books to replace on device
-                    if *active_tab.read() == 3 {
-                        {
-                            let outdated_list: Vec<_> = comp
-                                .outdated_on_device
-                                .iter()
-                                .filter(|d| {
-                                    q.is_empty()
-                                        || d.title.to_lowercase().contains(&q)
-                                        || d.author.to_lowercase().contains(&q)
-                                })
-                                .cloned()
-                                .collect();
+                            // Tab 3: Outdated / Re-imported books to replace on device
+                            if cur_tab == 3 {
+                                {
+                                    let filtered_len = outdated_list.len();
+                                    let shown_len = filtered_len.min(cur_limit);
+                                    let all_outdated_paths: HashSet<PathBuf> =
+                                        outdated_list.iter().map(|d| d.relative_path.clone()).collect();
+                                    let paths_for_select = all_outdated_paths.clone();
 
-                            let all_outdated_paths: HashSet<PathBuf> =
-                                outdated_list.iter().map(|d| d.relative_path.clone()).collect();
-                            let paths_for_select = all_outdated_paths.clone();
-
-                            rsx! {
-                                div { class: "stack flex-1 min-h-0 overflow-hidden",
-                                    div {
-                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
-                                        div { class: "row gap-10",
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_outdated_paths.set(paths_for_select.clone()),
-                                                {translate(locale, "device_manager.select_all")}
-                                            }
-                                            span { class: "text-line", "|" }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_outdated_paths.set(HashSet::new()),
-                                                {translate(locale, "device_manager.deselect_all")}
-                                            }
-                                            span { class: "fs-sm muted ml-8",
-                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_outdated_paths.read().len().to_string())])}
-                                            }
-                                        }
-
-                                        button {
-                                            class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
-                                            disabled: *is_replacing.read() || selected_outdated_paths.read().is_empty(),
-                                            onclick: move |_| {
-                                                let paths: Vec<PathBuf> = selected_outdated_paths.peek().iter().cloned().collect();
-                                                pending_device_replace.set(Some(paths));
-                                            },
-                                            span {
-                                                {if *is_replacing.read() {
-                                                    translate(locale, "device_manager.replacing").to_string()
-                                                } else {
-                                                    translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_outdated_paths.read().len().to_string())])
-                                                }}
-                                            }
-                                        }
-                                    }
-
-                                    div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
-                                        if outdated_list.is_empty() {
-                                            div { class: "text-center muted fs-md p-48",
-                                                {translate(locale, "device_manager.empty_to_replace")}
-                                            }
-                                        } else {
-                                            table { class: "w-full border-collapse fs-md text-left",
-                                                thead {
-                                                    tr { class: "border-b-line muted fs-sm",
-                                                        th { class: "w-44 py-10 px-16", "" }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
-                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                    rsx! {
+                                        div { class: "stack flex-1 min-h-0 overflow-hidden",
+                                            div {
+                                                class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                                div { class: "row gap-10",
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_outdated_paths.set(paths_for_select.clone()),
+                                                        {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
+                                                    }
+                                                    span { class: "text-line", "|" }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_outdated_paths.set(HashSet::new()),
+                                                        {translate(locale, "device_manager.deselect_all")}
+                                                    }
+                                                    span { class: "fs-sm muted ml-8",
+                                                        {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_outdated_paths.read().len().to_string())])}
                                                     }
                                                 }
-                                                tbody {
-                                                    for d in outdated_list {
-                                                        {
-                                                            let rel_p = d.relative_path.clone();
-                                                            let is_chk = selected_outdated_paths.read().contains(&rel_p);
-                                                            rsx! {
-                                                                tr {
-                                                                    key: "{d.filename}",
-                                                                    class: "book-row border-b-line pointer",
-                                                                    onclick: {
-                                                                        let p_toggle = rel_p.clone();
-                                                                        move |_| {
-                                                                            let mut set = selected_outdated_paths.read().clone();
-                                                                            if set.contains(&p_toggle) {
-                                                                                set.remove(&p_toggle);
-                                                                            } else {
-                                                                                set.insert(p_toggle.clone());
-                                                                            }
-                                                                            selected_outdated_paths.set(set);
-                                                                        }
+
+                                                button {
+                                                    class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                                    disabled: *is_replacing.read() || selected_outdated_paths.read().is_empty(),
+                                                    onclick: move |_| {
+                                                        let paths: Vec<PathBuf> = selected_outdated_paths.peek().iter().cloned().collect();
+                                                        pending_device_replace.set(Some(paths));
+                                                    },
+                                                    span {
+                                                        {if *is_replacing.read() {
+                                                            translate(locale, "device_manager.replacing").to_string()
+                                                        } else {
+                                                            translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_outdated_paths.read().len().to_string())])
+                                                        }}
+                                                    }
+                                                }
+                                            }
+
+                                            div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
+                                                if outdated_list.is_empty() {
+                                                    div { class: "text-center muted fs-md p-48",
+                                                        {translate(locale, "device_manager.empty_to_replace")}
+                                                    }
+                                                } else {
+                                                    table { class: "w-full border-collapse fs-md text-left",
+                                                        thead {
+                                                            tr { class: "border-b-line muted fs-sm",
+                                                                th { class: "w-44 py-10 px-16", "" }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::TitleAsc {
+                                                                            DeviceSortOption::TitleDesc
+                                                                        } else {
+                                                                            DeviceSortOption::TitleAsc
+                                                                        };
+                                                                        current_sort.set(next);
                                                                     },
-                                                                    td { class: "text-center py-10 px-16",
-                                                                        input {
-                                                                            r#type: "checkbox",
-                                                                            checked: is_chk,
-                                                                            onclick: move |e| e.stop_propagation(),
-                                                                            onchange: {
-                                                                                let p_c = rel_p.clone();
+                                                                    "{translate(locale, \"table.col_title\")}{title_sort_arrow}"
+                                                                }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::AuthorAsc {
+                                                                            DeviceSortOption::AuthorDesc
+                                                                        } else {
+                                                                            DeviceSortOption::AuthorAsc
+                                                                        };
+                                                                        current_sort.set(next);
+                                                                    },
+                                                                    "{translate(locale, \"table.col_author\")}{author_sort_arrow}"
+                                                                }
+                                                                th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                                            }
+                                                        }
+                                                        tbody {
+                                                            for d in outdated_list.iter().take(cur_limit) {
+                                                                {
+                                                                    let rel_p = d.relative_path.clone();
+                                                                    let is_chk = selected_outdated_paths.read().contains(&rel_p);
+                                                                    let flag_str = comp
+                                                                        .matched_books_by_path
+                                                                        .get(&rel_p)
+                                                                        .and_then(|mb| mb.language.as_deref())
+                                                                        .and_then(language_flag)
+                                                                        .unwrap_or("");
+                                                                    rsx! {
+                                                                        tr {
+                                                                            key: "{d.filename}",
+                                                                            class: "book-row border-b-line pointer",
+                                                                            onclick: {
+                                                                                let p_toggle = rel_p.clone();
                                                                                 move |_| {
                                                                                     let mut set = selected_outdated_paths.read().clone();
-                                                                                    if set.contains(&p_c) {
-                                                                                        set.remove(&p_c);
+                                                                                    if set.contains(&p_toggle) {
+                                                                                        set.remove(&p_toggle);
                                                                                     } else {
-                                                                                        set.insert(p_c.clone());
+                                                                                        set.insert(p_toggle.clone());
                                                                                     }
                                                                                     selected_outdated_paths.set(set);
                                                                                 }
+                                                                            },
+                                                                            td { class: "text-center py-10 px-16",
+                                                                                input {
+                                                                                    r#type: "checkbox",
+                                                                                    checked: is_chk,
+                                                                                    onclick: move |e| e.stop_propagation(),
+                                                                                    onchange: {
+                                                                                        let p_c = rel_p.clone();
+                                                                                        move |_| {
+                                                                                            let mut set = selected_outdated_paths.read().clone();
+                                                                                            if set.contains(&p_c) {
+                                                                                                set.remove(&p_c);
+                                                                                            } else {
+                                                                                                set.insert(p_c.clone());
+                                                                                            }
+                                                                                            selected_outdated_paths.set(set);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            td { class: "font-medium text-primary py-10 px-16",
+                                                                                if !flag_str.is_empty() {
+                                                                                    span { class: "mr-6", "{flag_str}" }
+                                                                                }
+                                                                                "{d.title}"
+                                                                            }
+                                                                            td { class: "text-secondary py-10 px-16",
+                                                                                "{d.author}"
+                                                                            }
+                                                                            td { class: "muted fs-xs font-mono py-10 px-16",
+                                                                                "{d.filename}"
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { class: "font-medium text-primary py-10 px-16",
-                                                                        "{d.title}"
-                                                                    }
-                                                                    td { class: "text-secondary py-10 px-16",
-                                                                        "{d.author}"
-                                                                    }
-                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
-                                                                        "{d.filename}"
-                                                                    }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                    if filtered_len > shown_len {
+                                                        div { class: "row justify-center py-12 px-16",
+                                                            button {
+                                                                class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
+                                                                onclick: move |_| visible_limit.set(cur_limit + 250),
+                                                                {translate_fmt(locale, "device_manager.show_more", &[("shown", &shown_len.to_string()), ("total", &filtered_len.to_string())])}
                                                             }
                                                         }
                                                     }
@@ -1164,150 +1445,190 @@ pub fn DeviceManagerModal(
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // Tab 1: On Device
-                    if *active_tab.read() == 1 {
-                        {
-                            let on_dev: Vec<_> = comp.present_on_device
-                                .iter()
-                                .filter(|d| q.is_empty() || d.title.to_lowercase().contains(&q) || d.author.to_lowercase().contains(&q))
-                                .cloned()
-                                .collect();
+                            // Tab 1: On Device
+                            if cur_tab == 1 {
+                                {
+                                    let filtered_len = on_dev.len();
+                                    let shown_len = filtered_len.min(cur_limit);
+                                    let all_on_dev_paths: HashSet<PathBuf> = on_dev.iter().map(|d| d.relative_path.clone()).collect();
+                                    let paths_for_select = all_on_dev_paths.clone();
 
-                            let all_on_dev_paths: HashSet<PathBuf> = on_dev.iter().map(|d| d.relative_path.clone()).collect();
-                            let paths_for_select = all_on_dev_paths.clone();
-
-                            rsx! {
-                                div { class: "stack flex-1 min-h-0 overflow-hidden",
-                                    div {
-                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
-                                        div { class: "row gap-10",
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_on_device_paths.set(paths_for_select.clone()),
-                                                {translate(locale, "device_manager.select_all")}
-                                            }
-                                            span { class: "text-line", "|" }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_on_device_paths.set(HashSet::new()),
-                                                {translate(locale, "device_manager.deselect_all")}
-                                            }
-                                            span { class: "fs-sm muted ml-8",
-                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_on_device_paths.read().len().to_string())])}
-                                            }
-                                        }
-
-                                        div { class: "row gap-10",
-                                            button {
-                                                class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
-                                                disabled: *is_replacing.read() || *is_deleting.read() || selected_on_device_paths.read().is_empty(),
-                                                onclick: move |_| {
-                                                    let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
-                                                    pending_device_replace.set(Some(paths));
-                                                },
-                                                span {
-                                                    {if *is_replacing.read() {
-                                                        translate(locale, "device_manager.replacing").to_string()
-                                                    } else {
-                                                        translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
-                                                    }}
-                                                }
-                                            }
-
-                                            button {
-                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
-                                                disabled: *is_deleting.read() || *is_replacing.read() || selected_on_device_paths.read().is_empty(),
-                                                onclick: move |_| {
-                                                    let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
-                                                    pending_device_delete.set(Some(paths));
-                                                },
-                                                span {
-                                                    {if *is_deleting.read() {
-                                                        translate(locale, "device_manager.deleting").to_string()
-                                                    } else {
-                                                        translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
-                                                    }}
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
-                                        if on_dev.is_empty() {
-                                            div { class: "text-center muted fs-md p-48",
-                                                {translate(locale, "device_manager.empty_on_device")}
-                                            }
-                                        } else {
-                                            table { class: "w-full border-collapse fs-md text-left",
-                                                thead {
-                                                    tr { class: "border-b-line muted fs-sm",
-                                                        th { class: "w-44 py-10 px-16", "" }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
-                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
-                                                        th { class: "w-120 py-10 px-16", {translate(locale, "device_manager.col_progress")} }
+                                    rsx! {
+                                        div { class: "stack flex-1 min-h-0 overflow-hidden",
+                                            div {
+                                                class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                                div { class: "row gap-10",
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_on_device_paths.set(paths_for_select.clone()),
+                                                        {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
+                                                    }
+                                                    span { class: "text-line", "|" }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_on_device_paths.set(HashSet::new()),
+                                                        {translate(locale, "device_manager.deselect_all")}
+                                                    }
+                                                    span { class: "fs-sm muted ml-8",
+                                                        {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_on_device_paths.read().len().to_string())])}
                                                     }
                                                 }
-                                                tbody {
-                                                    for d in on_dev {
-                                                        {
-                                                            let rel_p = d.relative_path.clone();
-                                                            let is_chk = selected_on_device_paths.read().contains(&rel_p);
-                                                            rsx! {
-                                                                tr {
-                                                                    key: "{d.filename}",
-                                                                    class: "book-row border-b-line pointer",
-                                                                    onclick: {
-                                                                        let p_toggle = rel_p.clone();
-                                                                        move |_| {
-                                                                            let mut set = selected_on_device_paths.read().clone();
-                                                                            if set.contains(&p_toggle) {
-                                                                                set.remove(&p_toggle);
-                                                                            } else {
-                                                                                set.insert(p_toggle.clone());
-                                                                            }
-                                                                            selected_on_device_paths.set(set);
-                                                                        }
+
+                                                div { class: "row gap-10",
+                                                    button {
+                                                        class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                                        disabled: *is_replacing.read() || *is_deleting.read() || selected_on_device_paths.read().is_empty(),
+                                                        onclick: move |_| {
+                                                            let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
+                                                            pending_device_replace.set(Some(paths));
+                                                        },
+                                                        span {
+                                                            {if *is_replacing.read() {
+                                                                translate(locale, "device_manager.replacing").to_string()
+                                                            } else {
+                                                                translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
+                                                            }}
+                                                        }
+                                                    }
+
+                                                    button {
+                                                        class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
+                                                        disabled: *is_deleting.read() || *is_replacing.read() || selected_on_device_paths.read().is_empty(),
+                                                        onclick: move |_| {
+                                                            let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
+                                                            pending_device_delete.set(Some(paths));
+                                                        },
+                                                        span {
+                                                            {if *is_deleting.read() {
+                                                                translate(locale, "device_manager.deleting").to_string()
+                                                            } else {
+                                                                translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
+                                                            }}
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
+                                                if on_dev.is_empty() {
+                                                    div { class: "text-center muted fs-md p-48",
+                                                        {translate(locale, "device_manager.empty_on_device")}
+                                                    }
+                                                } else {
+                                                    table { class: "w-full border-collapse fs-md text-left",
+                                                        thead {
+                                                            tr { class: "border-b-line muted fs-sm",
+                                                                th { class: "w-44 py-10 px-16", "" }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::TitleAsc {
+                                                                            DeviceSortOption::TitleDesc
+                                                                        } else {
+                                                                            DeviceSortOption::TitleAsc
+                                                                        };
+                                                                        current_sort.set(next);
                                                                     },
-                                                                    td { class: "text-center py-10 px-16",
-                                                                        input {
-                                                                            r#type: "checkbox",
-                                                                            checked: is_chk,
-                                                                            onclick: move |e| e.stop_propagation(),
-                                                                            onchange: {
-                                                                                let p_c = rel_p.clone();
+                                                                    "{translate(locale, \"table.col_title\")}{title_sort_arrow}"
+                                                                }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::AuthorAsc {
+                                                                            DeviceSortOption::AuthorDesc
+                                                                        } else {
+                                                                            DeviceSortOption::AuthorAsc
+                                                                        };
+                                                                        current_sort.set(next);
+                                                                    },
+                                                                    "{translate(locale, \"table.col_author\")}{author_sort_arrow}"
+                                                                }
+                                                                th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                                                th {
+                                                                    class: "w-120 py-10 px-16 pointer",
+                                                                    onclick: move |_| current_sort.set(DeviceSortOption::ProgressDesc),
+                                                                    "{translate(locale, \"device_manager.col_progress\")}{progress_sort_arrow}"
+                                                                }
+                                                            }
+                                                        }
+                                                        tbody {
+                                                            for d in on_dev.iter().take(cur_limit) {
+                                                                {
+                                                                    let rel_p = d.relative_path.clone();
+                                                                    let is_chk = selected_on_device_paths.read().contains(&rel_p);
+                                                                    let flag_str = comp
+                                                                        .matched_books_by_path
+                                                                        .get(&rel_p)
+                                                                        .and_then(|mb| mb.language.as_deref())
+                                                                        .and_then(language_flag)
+                                                                        .unwrap_or("");
+                                                                    rsx! {
+                                                                        tr {
+                                                                            key: "{d.filename}",
+                                                                            class: "book-row border-b-line pointer",
+                                                                            onclick: {
+                                                                                let p_toggle = rel_p.clone();
                                                                                 move |_| {
                                                                                     let mut set = selected_on_device_paths.read().clone();
-                                                                                    if set.contains(&p_c) {
-                                                                                        set.remove(&p_c);
+                                                                                    if set.contains(&p_toggle) {
+                                                                                        set.remove(&p_toggle);
                                                                                     } else {
-                                                                                        set.insert(p_c.clone());
+                                                                                        set.insert(p_toggle.clone());
                                                                                     }
                                                                                     selected_on_device_paths.set(set);
                                                                                 }
+                                                                            },
+                                                                            td { class: "text-center py-10 px-16",
+                                                                                input {
+                                                                                    r#type: "checkbox",
+                                                                                    checked: is_chk,
+                                                                                    onclick: move |e| e.stop_propagation(),
+                                                                                    onchange: {
+                                                                                        let p_c = rel_p.clone();
+                                                                                        move |_| {
+                                                                                            let mut set = selected_on_device_paths.read().clone();
+                                                                                            if set.contains(&p_c) {
+                                                                                                set.remove(&p_c);
+                                                                                            } else {
+                                                                                                set.insert(p_c.clone());
+                                                                                            }
+                                                                                            selected_on_device_paths.set(set);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            td { class: "font-medium text-primary py-10 px-16",
+                                                                                if !flag_str.is_empty() {
+                                                                                    span { class: "mr-6", "{flag_str}" }
+                                                                                }
+                                                                                "{d.title}"
+                                                                            }
+                                                                            td { class: "text-secondary py-10 px-16",
+                                                                                "{d.author}"
+                                                                            }
+                                                                            td { class: "muted fs-xs font-mono py-10 px-16",
+                                                                                "{d.filename}"
+                                                                            }
+                                                                            td { class: "text-accent fs-sm py-10 px-16",
+                                                                                if let Some(pct) = d.progress_percent {
+                                                                                    "{pct:.0}%"
+                                                                                } else {
+                                                                                    "—"
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { class: "font-medium text-primary py-10 px-16",
-                                                                        "{d.title}"
-                                                                    }
-                                                                    td { class: "text-secondary py-10 px-16",
-                                                                        "{d.author}"
-                                                                    }
-                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
-                                                                        "{d.filename}"
-                                                                    }
-                                                                    td { class: "text-accent fs-sm py-10 px-16",
-                                                                        if let Some(pct) = d.progress_percent {
-                                                                            "{pct:.0}%"
-                                                                        } else {
-                                                                            "—"
-                                                                        }
-                                                                    }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                    if filtered_len > shown_len {
+                                                        div { class: "row justify-center py-12 px-16",
+                                                            button {
+                                                                class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
+                                                                onclick: move |_| visible_limit.set(cur_limit + 250),
+                                                                {translate_fmt(locale, "device_manager.show_more", &[("shown", &shown_len.to_string()), ("total", &filtered_len.to_string())])}
                                                             }
                                                         }
                                                     }
@@ -1317,138 +1638,165 @@ pub fn DeviceManagerModal(
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // Tab 2: Only on Device
-                    if *active_tab.read() == 2 {
-                        {
-                            let only_dev: Vec<_> = comp.on_device_not_in_vellum
-                                .iter()
-                                .filter(|d| q.is_empty() || d.title.to_lowercase().contains(&q) || d.author.to_lowercase().contains(&q))
-                                .cloned()
-                                .collect();
+                            // Tab 2: Only on Device
+                            if cur_tab == 2 {
+                                {
+                                    let filtered_len = only_dev.len();
+                                    let shown_len = filtered_len.min(cur_limit);
+                                    let all_paths: HashSet<PathBuf> = only_dev.iter().map(|d| d.relative_path.clone()).collect();
+                                    let paths_for_select = all_paths.clone();
 
-                            let all_paths: HashSet<PathBuf> = only_dev.iter().map(|d| d.relative_path.clone()).collect();
-                            let paths_for_select = all_paths.clone();
-
-                            rsx! {
-                                div { class: "stack flex-1 min-h-0 overflow-hidden",
-                                    div {
-                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
-                                        div { class: "row gap-10",
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_import_paths.set(paths_for_select.clone()),
-                                                {translate(locale, "device_manager.select_all")}
-                                            }
-                                            span { class: "text-line", "|" }
-                                            button {
-                                                class: "btn btn-ghost fs-sm py-4 px-8",
-                                                onclick: move |_| selected_import_paths.set(HashSet::new()),
-                                                {translate(locale, "device_manager.deselect_all")}
-                                            }
-                                            span { class: "fs-sm muted ml-8",
-                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_import_paths.read().len().to_string())])}
-                                            }
-                                        }
-
-                                        div { class: "row gap-8",
-                                            button {
-                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
-                                                disabled: *is_deleting.read() || selected_import_paths.read().is_empty(),
-                                                onclick: move |_| {
-                                                    let paths: Vec<PathBuf> = selected_import_paths.peek().iter().cloned().collect();
-                                                    pending_device_delete.set(Some(paths));
-                                                },
-                                                span {
-                                                    {if *is_deleting.read() {
-                                                        translate(locale, "device_manager.deleting").to_string()
-                                                    } else {
-                                                        translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_import_paths.read().len().to_string())])
-                                                    }}
-                                                }
-                                            }
-                                            button {
-                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
-                                                disabled: *is_importing.read() || selected_import_paths.read().is_empty(),
-                                                onclick: move |_| do_import.call(()),
-                                                if *is_importing.read() {
-                                                    LucideIcon { kind: IconKind::RefreshCw, size: 14 }
-                                                    span { {translate(locale, "device_manager.importing")} }
-                                                } else {
-                                                    LucideIcon { kind: IconKind::Download, size: 14 }
-                                                    span { {translate_fmt(locale, "device_manager.import_btn", &[("count", &selected_import_paths.read().len().to_string())])} }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if only_dev.is_empty() {
-                                        div { class: "text-center muted fs-md p-48",
-                                            {translate(locale, "device_manager.empty_only_device")}
-                                        }
-                                    } else {
-                                        div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
-                                            table { class: "w-full border-collapse fs-md text-left",
-                                                thead {
-                                                    tr { class: "border-b-line muted fs-sm",
-                                                        th { class: "w-44 py-10 px-16", "" }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
-                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
-                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                    rsx! {
+                                        div { class: "stack flex-1 min-h-0 overflow-hidden",
+                                            div {
+                                                class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                                div { class: "row gap-10",
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_import_paths.set(paths_for_select.clone()),
+                                                        {translate_fmt(locale, "device_manager.select_filtered", &[("count", &filtered_len.to_string())])}
+                                                    }
+                                                    span { class: "text-line", "|" }
+                                                    button {
+                                                        class: "btn btn-ghost fs-sm py-4 px-8",
+                                                        onclick: move |_| selected_import_paths.set(HashSet::new()),
+                                                        {translate(locale, "device_manager.deselect_all")}
+                                                    }
+                                                    span { class: "fs-sm muted ml-8",
+                                                        {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_import_paths.read().len().to_string())])}
                                                     }
                                                 }
-                                                tbody {
-                                                    for d in only_dev {
-                                                        {
-                                                            let rel_p = d.relative_path.clone();
-                                                            let is_chk = selected_import_paths.read().contains(&rel_p);
-                                                            rsx! {
-                                                                tr {
-                                                                    key: "{d.filename}",
-                                                                    class: "book-row border-b-line pointer",
-                                                                    onclick: {
-                                                                        let p_toggle = rel_p.clone();
-                                                                        move |_| {
-                                                                            let mut set = selected_import_paths.read().clone();
-                                                                            if set.contains(&p_toggle) {
-                                                                                set.remove(&p_toggle);
-                                                                            } else {
-                                                                                set.insert(p_toggle.clone());
-                                                                            }
-                                                                            selected_import_paths.set(set);
-                                                                        }
+
+                                                div { class: "row gap-8",
+                                                    button {
+                                                        class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
+                                                        disabled: *is_deleting.read() || selected_import_paths.read().is_empty(),
+                                                        onclick: move |_| {
+                                                            let paths: Vec<PathBuf> = selected_import_paths.peek().iter().cloned().collect();
+                                                            pending_device_delete.set(Some(paths));
+                                                        },
+                                                        span {
+                                                            {if *is_deleting.read() {
+                                                                translate(locale, "device_manager.deleting").to_string()
+                                                            } else {
+                                                                translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_import_paths.read().len().to_string())])
+                                                            }}
+                                                        }
+                                                    }
+                                                    button {
+                                                        class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                                        disabled: *is_importing.read() || selected_import_paths.read().is_empty(),
+                                                        onclick: move |_| do_import.call(()),
+                                                        if *is_importing.read() {
+                                                            LucideIcon { kind: IconKind::RefreshCw, size: 14 }
+                                                            span { {translate(locale, "device_manager.importing")} }
+                                                        } else {
+                                                            LucideIcon { kind: IconKind::Download, size: 14 }
+                                                            span { {translate_fmt(locale, "device_manager.import_btn", &[("count", &selected_import_paths.read().len().to_string())])} }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if only_dev.is_empty() {
+                                                div { class: "text-center muted fs-md p-48",
+                                                    {translate(locale, "device_manager.empty_only_device")}
+                                                }
+                                            } else {
+                                                div { class: if embedded { "flex-1 overflow-y-auto min-h-0" } else { "flex-1 overflow-y-auto max-h-400" },
+                                                    table { class: "w-full border-collapse fs-md text-left",
+                                                        thead {
+                                                            tr { class: "border-b-line muted fs-sm",
+                                                                th { class: "w-44 py-10 px-16", "" }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::TitleAsc {
+                                                                            DeviceSortOption::TitleDesc
+                                                                        } else {
+                                                                            DeviceSortOption::TitleAsc
+                                                                        };
+                                                                        current_sort.set(next);
                                                                     },
-                                                                    td { class: "text-center py-10 px-16",
-                                                                        input {
-                                                                            r#type: "checkbox",
-                                                                            checked: is_chk,
-                                                                            onclick: move |e| e.stop_propagation(),
-                                                                            onchange: {
-                                                                                let p_c = rel_p.clone();
+                                                                    "{translate(locale, \"table.col_title\")}{title_sort_arrow}"
+                                                                }
+                                                                th {
+                                                                    class: "py-10 px-16 pointer",
+                                                                    onclick: move |_| {
+                                                                        let next = if cur_sort == DeviceSortOption::AuthorAsc {
+                                                                            DeviceSortOption::AuthorDesc
+                                                                        } else {
+                                                                            DeviceSortOption::AuthorAsc
+                                                                        };
+                                                                        current_sort.set(next);
+                                                                    },
+                                                                    "{translate(locale, \"table.col_author\")}{author_sort_arrow}"
+                                                                }
+                                                                th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                                            }
+                                                        }
+                                                        tbody {
+                                                            for d in only_dev.iter().take(cur_limit) {
+                                                                {
+                                                                    let rel_p = d.relative_path.clone();
+                                                                    let is_chk = selected_import_paths.read().contains(&rel_p);
+                                                                    rsx! {
+                                                                        tr {
+                                                                            key: "{d.filename}",
+                                                                            class: "book-row border-b-line pointer",
+                                                                            onclick: {
+                                                                                let p_toggle = rel_p.clone();
                                                                                 move |_| {
                                                                                     let mut set = selected_import_paths.read().clone();
-                                                                                    if set.contains(&p_c) {
-                                                                                        set.remove(&p_c);
+                                                                                    if set.contains(&p_toggle) {
+                                                                                        set.remove(&p_toggle);
                                                                                     } else {
-                                                                                        set.insert(p_c.clone());
+                                                                                        set.insert(p_toggle.clone());
                                                                                     }
                                                                                     selected_import_paths.set(set);
                                                                                 }
+                                                                            },
+                                                                            td { class: "text-center py-10 px-16",
+                                                                                input {
+                                                                                    r#type: "checkbox",
+                                                                                    checked: is_chk,
+                                                                                    onclick: move |e| e.stop_propagation(),
+                                                                                    onchange: {
+                                                                                        let p_c = rel_p.clone();
+                                                                                        move |_| {
+                                                                                            let mut set = selected_import_paths.read().clone();
+                                                                                            if set.contains(&p_c) {
+                                                                                                set.remove(&p_c);
+                                                                                            } else {
+                                                                                                set.insert(p_c.clone());
+                                                                                            }
+                                                                                            selected_import_paths.set(set);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            td { class: "font-medium text-primary py-10 px-16",
+                                                                                "{d.title}"
+                                                                            }
+                                                                            td { class: "text-secondary py-10 px-16",
+                                                                                "{d.author}"
+                                                                            }
+                                                                            td { class: "muted fs-xs font-mono py-10 px-16",
+                                                                                "{d.filename}"
                                                                             }
                                                                         }
                                                                     }
-                                                                    td { class: "font-medium text-primary py-10 px-16",
-                                                                        "{d.title}"
-                                                                    }
-                                                                    td { class: "text-secondary py-10 px-16",
-                                                                        "{d.author}"
-                                                                    }
-                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
-                                                                        "{d.filename}"
-                                                                    }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                    if filtered_len > shown_len {
+                                                        div { class: "row justify-center py-12 px-16",
+                                                            button {
+                                                                class: "btn btn-secondary fs-sm rounded-lg py-6 px-16",
+                                                                onclick: move |_| visible_limit.set(cur_limit + 250),
+                                                                {translate_fmt(locale, "device_manager.show_more", &[("shown", &shown_len.to_string()), ("total", &filtered_len.to_string())])}
                                                             }
                                                         }
                                                     }

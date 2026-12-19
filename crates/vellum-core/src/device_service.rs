@@ -567,6 +567,8 @@ impl DeviceService {
         let mut matched_device_indices = std::collections::HashSet::new();
         let mut matched_added_epochs: std::collections::HashMap<usize, i64> =
             std::collections::HashMap::new();
+        let mut matched_books_by_idx: std::collections::HashMap<usize, Book> =
+            std::collections::HashMap::new();
 
         let normalized_device: Vec<(String, String, String, String, String)> = device_books
             .iter()
@@ -603,6 +605,18 @@ impl DeviceService {
             }
         }
 
+        // Exclut les migrations massives (ex. import initial Calibre : >= 50 livres dans la même tranche de 10 min)
+        // afin de ne signaler comme « À remplacer » que les livres réellement réimportés après coup.
+        let mut import_bucket_counts: std::collections::HashMap<i64, usize> =
+            std::collections::HashMap::new();
+        for b in &all_books {
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&b.added_at) {
+                *import_bucket_counts
+                    .entry(dt.timestamp() / 600)
+                    .or_insert(0) += 1;
+            }
+        }
+
         let mut unmatched_books = Vec::new();
         for book in all_books {
             let norm_title = normalize_title_for_match(&book.title);
@@ -611,7 +625,8 @@ impl DeviceService {
             let volume = volume_digits(&strip_brackets_and_parens(&book.title));
             let book_added_epoch = chrono::DateTime::parse_from_rfc3339(&book.added_at)
                 .ok()
-                .map(|dt| dt.timestamp());
+                .map(|dt| dt.timestamp())
+                .filter(|ts| import_bucket_counts.get(&(ts / 600)).copied().unwrap_or(0) < 50);
             let mut matched_any = false;
 
             // A full title carrying a `[Series-NN]` prefix is specific enough to pair even when
@@ -635,6 +650,9 @@ impl DeviceService {
                             || authors_match(&book.author, &device_books[idx].author)
                         {
                             matched_device_indices.insert(idx);
+                            matched_books_by_idx
+                                .entry(idx)
+                                .or_insert_with(|| book.clone());
                             if let Some(ts) = book_added_epoch {
                                 matched_added_epochs
                                     .entry(idx)
@@ -686,12 +704,17 @@ impl DeviceService {
                             || authors_match(&book.author, &device_books[idx].author))
                     {
                         matched_device_indices.insert(idx);
+                        matched_books_by_idx
+                            .entry(idx)
+                            .or_insert_with(|| book.clone());
                         if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&book.added_at) {
                             let ts = dt.timestamp();
-                            matched_added_epochs
-                                .entry(idx)
-                                .and_modify(|cur| *cur = (*cur).max(ts))
-                                .or_insert(ts);
+                            if import_bucket_counts.get(&(ts / 600)).copied().unwrap_or(0) < 50 {
+                                matched_added_epochs
+                                    .entry(idx)
+                                    .and_modify(|cur| *cur = (*cur).max(ts))
+                                    .or_insert(ts);
+                            }
                         }
                         found = true;
                     }
@@ -704,8 +727,13 @@ impl DeviceService {
         }
 
         let mut on_device_not_in_vellum = Vec::new();
+        let mut matched_books_by_path: std::collections::HashMap<PathBuf, Book> =
+            std::collections::HashMap::with_capacity(matched_books_by_idx.len());
         for (idx, d_book) in device_books.into_iter().enumerate() {
             if matched_device_indices.contains(&idx) {
+                if let Some(mb) = matched_books_by_idx.remove(&idx) {
+                    matched_books_by_path.insert(d_book.relative_path.clone(), mb);
+                }
                 if let (Some(added_ts), Some(dev_ts)) = (
                     matched_added_epochs.get(&idx).copied(),
                     d_book.modified_at_epoch,
@@ -748,6 +776,7 @@ impl DeviceService {
             outdated_on_device,
             in_vellum_not_on_device,
             on_device_not_in_vellum,
+            matched_books_by_path,
         })
     }
 
@@ -1184,68 +1213,249 @@ pub struct DeviceComparison {
     pub outdated_on_device: Vec<DeviceBookInfo>,
     pub in_vellum_not_on_device: Vec<Book>,
     pub on_device_not_in_vellum: Vec<DeviceBookInfo>,
+    /// Index `relative_path -> Book` pour enrichir les filtres et tris sur les livres présents sur la liseuse.
+    pub matched_books_by_path: std::collections::HashMap<PathBuf, Book>,
 }
 
-/// Counts by series, author and format of the library books missing from the device.
+/// Options de tri dans le gestionnaire de liseuse (alignées sur la vue bibliothèque).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeviceSortOption {
+    #[default]
+    RecentAdded,
+    TitleAsc,
+    TitleDesc,
+    AuthorAsc,
+    AuthorDesc,
+    ProgressDesc,
+}
+
+/// Compteurs par série, auteur, étiquette, format et langue pour la barre de filtres.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MissingBooksStats {
     pub series: std::collections::BTreeMap<String, usize>,
     pub authors: std::collections::BTreeMap<String, usize>,
+    pub tags: std::collections::BTreeMap<String, usize>,
     pub formats: std::collections::BTreeMap<String, usize>,
+    pub languages: std::collections::BTreeMap<String, usize>,
 }
 
-/// Filter applied to the books to transfer. Empty fields match everything; `series` accepts
-/// [`TransferFilter::NO_SERIES`] for books without series, `status` is `all`, `reading`,
-/// `to_read` or `finished`.
+/// Filtre unifié appliqué aux onglets du gestionnaire de liseuse (identique aux filtres de la bibliothèque).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TransferFilter {
     pub query: String,
     pub series: String,
     pub author: String,
+    pub tag: String,
     pub format: String,
+    pub language: String,
     pub status: String,
+    pub min_rating: Option<i32>,
+}
+
+fn format_matches_filter(actual_fmt: &str, filter_fmt: &str) -> bool {
+    if filter_fmt.is_empty() {
+        return true;
+    }
+    let lower = actual_fmt.to_ascii_lowercase();
+    match filter_fmt.to_ascii_lowercase().as_str() {
+        "cbz" => matches!(lower.as_str(), "cbz" | "cbr" | "cb7" | "cbt"),
+        "m4b" => matches!(
+            lower.as_str(),
+            "m4b" | "m4a" | "mp3" | "opus" | "ogg" | "flac"
+        ),
+        other => lower == other,
+    }
 }
 
 impl TransferFilter {
     pub const NO_SERIES: &'static str = "__none__";
+    pub const UNKNOWN_LANG: &'static str = "unknown";
 
     pub fn is_active(&self) -> bool {
-        !self.query.is_empty()
+        !self.query.trim().is_empty()
             || !self.series.is_empty()
             || !self.author.is_empty()
+            || !self.tag.is_empty()
             || !self.format.is_empty()
+            || !self.language.is_empty()
             || !matches!(self.status.as_str(), "" | "all")
+            || self.min_rating.is_some()
+    }
+
+    pub fn active_filter_count(&self) -> usize {
+        usize::from(!self.series.is_empty())
+            + usize::from(!self.author.is_empty())
+            + usize::from(!self.tag.is_empty())
+            + usize::from(!self.format.is_empty())
+            + usize::from(!self.language.is_empty())
+            + usize::from(!matches!(self.status.as_str(), "" | "all"))
+            + usize::from(self.min_rating.is_some())
     }
 
     pub fn matches(&self, b: &Book) -> bool {
-        let q = self.query.to_lowercase();
+        let parsed_q = crate::SearchQuery::parse(&self.query);
+        if !parsed_q.is_empty() && !parsed_q.matches(b) {
+            return false;
+        }
+
         let series = b.series.as_deref().map_or("", str::trim);
-        let text_ok = q.is_empty()
-            || b.title.to_lowercase().contains(&q)
-            || b.author.to_lowercase().contains(&q)
-            || series.to_lowercase().contains(&q);
         let series_ok = self.series.is_empty()
             || (self.series == Self::NO_SERIES && series.is_empty())
             || series == self.series;
-        let author_ok = self.author.is_empty() || b.author.trim() == self.author;
-        let format_ok = self.format.is_empty()
-            || b.formats
+        if !series_ok {
+            return false;
+        }
+
+        if !self.author.is_empty() && b.author.trim() != self.author {
+            return false;
+        }
+
+        if !self.tag.is_empty() && !b.tags.iter().any(|t| t.name == self.tag) {
+            return false;
+        }
+
+        if !self.format.is_empty()
+            && !b
+                .formats
                 .iter()
-                .any(|f| f.format.eq_ignore_ascii_case(&self.format));
+                .any(|f| format_matches_filter(&f.format, &self.format))
+        {
+            return false;
+        }
+
+        if !self.language.is_empty() {
+            let eff_lang = crate::book_service::effective_book_language(b);
+            if self.language == Self::UNKNOWN_LANG {
+                if eff_lang.is_some() {
+                    return false;
+                }
+            } else if eff_lang.as_deref() != Some(self.language.as_str()) {
+                return false;
+            }
+        }
+
         let status_ok = match self.status.as_str() {
             "reading" => b.progress_percent > 0.0 && !b.is_finished,
             "to_read" => b.progress_percent == 0.0 && !b.is_finished,
             "finished" => b.is_finished,
             _ => true,
         };
-        text_ok && series_ok && author_ok && format_ok && status_ok
+        if !status_ok {
+            return false;
+        }
+
+        if let Some(min_r) = self.min_rating {
+            if !b.rating.is_some_and(|r| r >= min_r) {
+                return false;
+            }
+        }
+
+        true
+    }
+
+    pub fn matches_device_entry(&self, d: &DeviceBookInfo, matched: Option<&Book>) -> bool {
+        let raw_q = self.query.trim();
+        if !raw_q.is_empty() {
+            let q_low = raw_q.to_lowercase();
+            let device_text_hit = d.title.to_lowercase().contains(&q_low)
+                || d.author.to_lowercase().contains(&q_low)
+                || d.filename.to_lowercase().contains(&q_low);
+            let book_hit = matched.is_some_and(|b| {
+                let pq = crate::SearchQuery::parse(raw_q);
+                pq.is_empty() || pq.matches(b)
+            });
+            if !device_text_hit && !book_hit {
+                return false;
+            }
+        }
+
+        let inferred_series = matched
+            .and_then(|b| b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .map(String::from)
+            .or_else(|| crate::book_service::parse_bracket_series(&d.title).map(|(s, _, _)| s));
+        if !self.series.is_empty() {
+            let s = inferred_series.as_deref().unwrap_or("");
+            let ok = (self.series == Self::NO_SERIES && s.is_empty()) || s == self.series;
+            if !ok {
+                return false;
+            }
+        }
+
+        if !self.author.is_empty() {
+            let d_auth = d.author.trim();
+            let b_auth = matched.map_or("", |b| b.author.trim());
+            if d_auth != self.author && b_auth != self.author {
+                return false;
+            }
+        }
+
+        if !self.tag.is_empty()
+            && !matched.is_some_and(|b| b.tags.iter().any(|t| t.name == self.tag))
+        {
+            return false;
+        }
+
+        if !self.format.is_empty() {
+            let dev_fmt_ok = format_matches_filter(&d.format, &self.format);
+            let book_fmt_ok = matched.is_some_and(|b| {
+                b.formats
+                    .iter()
+                    .any(|f| format_matches_filter(&f.format, &self.format))
+            });
+            if !dev_fmt_ok && !book_fmt_ok {
+                return false;
+            }
+        }
+
+        if !self.language.is_empty() {
+            let eff_lang = matched
+                .and_then(crate::book_service::effective_book_language)
+                .or_else(|| {
+                    crate::book_service::parse_bracket_series(&d.title)
+                        .and_then(|(_, _, l)| l)
+                        .and_then(|l| vellum_domain::normalize_language_code(&l))
+                })
+                .or_else(|| vellum_domain::detect_language_from_text(&d.title));
+            if self.language == Self::UNKNOWN_LANG {
+                if eff_lang.is_some() {
+                    return false;
+                }
+            } else if eff_lang.as_deref() != Some(self.language.as_str()) {
+                return false;
+            }
+        }
+
+        let dev_pct = d.progress_percent.unwrap_or(0.0);
+        let eff_pct = matched.map_or(dev_pct, |b| dev_pct.max(b.progress_percent));
+        let eff_fin = matched.is_some_and(|b| b.is_finished) || eff_pct >= 99.0;
+        let status_ok = match self.status.as_str() {
+            "reading" => eff_pct > 0.0 && !eff_fin,
+            "to_read" => eff_pct <= 0.0 && !eff_fin,
+            "finished" => eff_fin,
+            _ => true,
+        };
+        if !status_ok {
+            return false;
+        }
+
+        if let Some(min_r) = self.min_rating {
+            if !matched.and_then(|b| b.rating).is_some_and(|r| r >= min_r) {
+                return false;
+            }
+        }
+
+        true
     }
 }
 
 impl DeviceComparison {
     pub fn missing_stats(&self) -> MissingBooksStats {
+        Self::stats_for_books(&self.in_vellum_not_on_device)
+    }
+
+    pub fn stats_for_books(books: &[Book]) -> MissingBooksStats {
         let mut stats = MissingBooksStats::default();
-        for b in &self.in_vellum_not_on_device {
+        for b in books {
             if let Some(s) = b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 *stats.series.entry(s.to_string()).or_insert(0) += 1;
             }
@@ -1253,20 +1463,186 @@ impl DeviceComparison {
             if !a.is_empty() {
                 *stats.authors.entry(a.to_string()).or_insert(0) += 1;
             }
+            for t in &b.tags {
+                let tn = t.name.trim();
+                if !tn.is_empty() {
+                    *stats.tags.entry(tn.to_string()).or_insert(0) += 1;
+                }
+            }
             for fmt in &b.formats {
                 *stats.formats.entry(fmt.format.to_uppercase()).or_insert(0) += 1;
+            }
+            if let Some(lang) = crate::book_service::effective_book_language(b) {
+                *stats.languages.entry(lang).or_insert(0) += 1;
             }
         }
         stats
     }
 
-    /// Library books missing from the device that match `filter`.
-    pub fn books_to_transfer(&self, filter: &TransferFilter) -> Vec<Book> {
-        self.in_vellum_not_on_device
+    pub fn stats_for_device_entries(&self, entries: &[DeviceBookInfo]) -> MissingBooksStats {
+        let mut stats = MissingBooksStats::default();
+        for d in entries {
+            let matched = self.matched_books_by_path.get(&d.relative_path);
+            let series_opt = matched
+                .and_then(|b| b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+                .map(String::from)
+                .or_else(|| crate::book_service::parse_bracket_series(&d.title).map(|(s, _, _)| s));
+            if let Some(s) = series_opt {
+                *stats.series.entry(s).or_insert(0) += 1;
+            }
+
+            let auth = matched
+                .map(|b| b.author.trim())
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| d.author.trim());
+            if !auth.is_empty() {
+                *stats.authors.entry(auth.to_string()).or_insert(0) += 1;
+            }
+
+            if let Some(b) = matched {
+                for t in &b.tags {
+                    let tn = t.name.trim();
+                    if !tn.is_empty() {
+                        *stats.tags.entry(tn.to_string()).or_insert(0) += 1;
+                    }
+                }
+            }
+
+            if !d.format.trim().is_empty() {
+                *stats.formats.entry(d.format.to_uppercase()).or_insert(0) += 1;
+            }
+
+            let lang_opt = matched
+                .and_then(crate::book_service::effective_book_language)
+                .or_else(|| {
+                    crate::book_service::parse_bracket_series(&d.title)
+                        .and_then(|(_, _, l)| l)
+                        .and_then(|l| vellum_domain::normalize_language_code(&l))
+                })
+                .or_else(|| vellum_domain::detect_language_from_text(&d.title));
+            if let Some(lang) = lang_opt {
+                *stats.languages.entry(lang).or_insert(0) += 1;
+            }
+        }
+        stats
+    }
+
+    /// Library books missing from the device that match `filter`, sorted by `sort`.
+    pub fn books_to_transfer_sorted(
+        &self,
+        filter: &TransferFilter,
+        sort: DeviceSortOption,
+    ) -> Vec<Book> {
+        let mut list: Vec<Book> = self
+            .in_vellum_not_on_device
             .iter()
             .filter(|b| filter.matches(b))
             .cloned()
-            .collect()
+            .collect();
+
+        match sort {
+            DeviceSortOption::TitleAsc => list.sort_by_key(|a| a.title.to_lowercase()),
+            DeviceSortOption::TitleDesc => {
+                list.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()));
+            }
+            DeviceSortOption::AuthorAsc => list.sort_by(|a, b| {
+                a.author
+                    .to_lowercase()
+                    .cmp(&b.author.to_lowercase())
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }),
+            DeviceSortOption::AuthorDesc => list.sort_by(|a, b| {
+                b.author
+                    .to_lowercase()
+                    .cmp(&a.author.to_lowercase())
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }),
+            DeviceSortOption::RecentAdded => list.sort_by(|a, b| b.added_at.cmp(&a.added_at)),
+            DeviceSortOption::ProgressDesc => list.sort_by(|a, b| {
+                b.progress_percent
+                    .partial_cmp(&a.progress_percent)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }),
+        }
+        list
+    }
+
+    /// Library books missing from the device that match `filter`.
+    pub fn books_to_transfer(&self, filter: &TransferFilter) -> Vec<Book> {
+        self.books_to_transfer_sorted(filter, DeviceSortOption::RecentAdded)
+    }
+
+    /// Filtre et trie une liste de fichiers liseuse (`present_on_device`, `outdated_on_device`, `on_device_not_in_vellum`).
+    pub fn filter_and_sort_device_entries(
+        &self,
+        entries: &[DeviceBookInfo],
+        filter: &TransferFilter,
+        sort: DeviceSortOption,
+    ) -> Vec<DeviceBookInfo> {
+        let mut list: Vec<DeviceBookInfo> = entries
+            .iter()
+            .filter(|d| {
+                let matched = self.matched_books_by_path.get(&d.relative_path);
+                filter.matches_device_entry(d, matched)
+            })
+            .cloned()
+            .collect();
+
+        match sort {
+            DeviceSortOption::TitleAsc => list.sort_by_key(|a| a.title.to_lowercase()),
+            DeviceSortOption::TitleDesc => {
+                list.sort_by_key(|a| std::cmp::Reverse(a.title.to_lowercase()));
+            }
+            DeviceSortOption::AuthorAsc => list.sort_by(|a, b| {
+                a.author
+                    .to_lowercase()
+                    .cmp(&b.author.to_lowercase())
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }),
+            DeviceSortOption::AuthorDesc => list.sort_by(|a, b| {
+                b.author
+                    .to_lowercase()
+                    .cmp(&a.author.to_lowercase())
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }),
+            DeviceSortOption::RecentAdded => list.sort_by(|a, b| {
+                let ta = a
+                    .modified_at_epoch
+                    .or_else(|| {
+                        self.matched_books_by_path
+                            .get(&a.relative_path)
+                            .and_then(|mb| chrono::DateTime::parse_from_rfc3339(&mb.added_at).ok())
+                            .map(|dt| dt.timestamp())
+                    })
+                    .unwrap_or(0);
+                let tb = b
+                    .modified_at_epoch
+                    .or_else(|| {
+                        self.matched_books_by_path
+                            .get(&b.relative_path)
+                            .and_then(|mb| chrono::DateTime::parse_from_rfc3339(&mb.added_at).ok())
+                            .map(|dt| dt.timestamp())
+                    })
+                    .unwrap_or(0);
+                tb.cmp(&ta)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }),
+            DeviceSortOption::ProgressDesc => list.sort_by(|a, b| {
+                let pa = a.progress_percent.unwrap_or_else(|| {
+                    self.matched_books_by_path
+                        .get(&a.relative_path)
+                        .map_or(0.0, |mb| mb.progress_percent)
+                });
+                let pb = b.progress_percent.unwrap_or_else(|| {
+                    self.matched_books_by_path
+                        .get(&b.relative_path)
+                        .map_or(0.0, |mb| mb.progress_percent)
+                });
+                pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+            }),
+        }
+
+        list
     }
 }
 
@@ -1338,5 +1714,95 @@ mod tests {
             "Garcia Marquez, Gabriel"
         ));
         assert!(!authors_match("Isaac Asimov", "Frank Herbert"));
+    }
+
+    #[test]
+    fn test_transfer_filter_and_device_sort_options() {
+        let mut b1 = Book::new("Fondation", "Isaac Asimov");
+        b1.series = Some("Cycle de Fondation".to_string());
+        b1.language = Some("fr".to_string());
+        b1.rating = Some(5);
+        b1.progress_percent = 45.0;
+        b1.add_tag(vellum_domain::Tag::new("SF"));
+        b1.add_format(vellum_domain::BookFormat::new(
+            "epub", "f.epub", "f.epub", 10,
+        ));
+
+        let mut b2 = Book::new("Dune", "Frank Herbert");
+        b2.language = Some("en".to_string());
+        b2.rating = Some(3);
+        b2.add_format(vellum_domain::BookFormat::new("pdf", "d.pdf", "d.pdf", 10));
+
+        let d1 = DeviceBookInfo {
+            title: "Fondation".to_string(),
+            author: "Isaac Asimov".to_string(),
+            filename: "Fondation.kepub.epub".to_string(),
+            relative_path: PathBuf::from("Books/Fondation.kepub.epub"),
+            file_size: 100,
+            format: "kepub".to_string(),
+            progress_percent: Some(60.0),
+            modified_at_epoch: Some(1000),
+        };
+        let d2 = DeviceBookInfo {
+            title: "Dune".to_string(),
+            author: "Frank Herbert".to_string(),
+            filename: "Dune.pdf".to_string(),
+            relative_path: PathBuf::from("Books/Dune.pdf"),
+            file_size: 100,
+            format: "pdf".to_string(),
+            progress_percent: Some(0.0),
+            modified_at_epoch: Some(2000),
+        };
+
+        let mut matched_books_by_path = std::collections::HashMap::new();
+        matched_books_by_path.insert(d1.relative_path.clone(), b1.clone());
+        matched_books_by_path.insert(d2.relative_path.clone(), b2.clone());
+
+        let comp = DeviceComparison {
+            device: ConnectedDevice {
+                kind: DeviceKind::Kobo,
+                name: "Kobo".to_string(),
+                mount_point: PathBuf::from("/Volumes/KOBOeReader"),
+                book_count: 2,
+            },
+            present_on_device: vec![d1.clone(), d2.clone()],
+            outdated_on_device: Vec::new(),
+            in_vellum_not_on_device: vec![b1.clone(), b2.clone()],
+            on_device_not_in_vellum: Vec::new(),
+            matched_books_by_path,
+        };
+
+        let f_fr_sf = TransferFilter {
+            language: "fr".to_string(),
+            tag: "SF".to_string(),
+            min_rating: Some(4),
+            status: "reading".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(comp.books_to_transfer(&f_fr_sf).len(), 1);
+        assert_eq!(
+            comp.filter_and_sort_device_entries(
+                &comp.present_on_device,
+                &f_fr_sf,
+                DeviceSortOption::TitleAsc
+            )
+            .len(),
+            1
+        );
+
+        let sorted_title = comp.filter_and_sort_device_entries(
+            &comp.present_on_device,
+            &TransferFilter::default(),
+            DeviceSortOption::TitleAsc,
+        );
+        assert_eq!(sorted_title[0].title, "Dune");
+        assert_eq!(sorted_title[1].title, "Fondation");
+
+        let sorted_prog = comp.filter_and_sort_device_entries(
+            &comp.present_on_device,
+            &TransferFilter::default(),
+            DeviceSortOption::ProgressDesc,
+        );
+        assert_eq!(sorted_prog[0].title, "Fondation");
     }
 }
