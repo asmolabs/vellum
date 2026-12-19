@@ -37,7 +37,9 @@ pub fn DeviceManagerModal(
     let mut is_ejecting = use_signal(|| false);
     let mut is_syncing_progress = use_signal(|| false);
     let mut is_deleting = use_signal(|| false);
+    let mut is_replacing = use_signal(|| false);
     let mut pending_device_delete = use_signal(|| None::<Vec<PathBuf>>);
+    let mut pending_device_replace = use_signal(|| None::<Vec<PathBuf>>);
     let mut error_msg = use_signal(|| None::<String>);
     let mut success_msg = use_signal(|| None::<String>);
     let mut active_tab = use_signal(|| 0_usize); // 0: To Transfer, 1: On Device, 2: Only On Device
@@ -48,6 +50,7 @@ pub fn DeviceManagerModal(
     let mut filter_status = use_signal(|| "all".to_string());
     let mut batch_size = use_signal(|| 1000_usize); // 0 = All
     let mut selected_transfer_ids = use_signal(HashSet::<String>::new);
+    let mut selected_outdated_paths = use_signal(HashSet::<PathBuf>::new);
     let mut selected_on_device_paths = use_signal(HashSet::<PathBuf>::new);
     let mut selected_import_paths = use_signal(HashSet::<PathBuf>::new);
 
@@ -102,12 +105,26 @@ pub fn DeviceManagerModal(
                         };
                         selected_transfer_ids.set(all_to_transfer);
 
+                        let all_outdated: HashSet<PathBuf> = comp
+                            .outdated_on_device
+                            .iter()
+                            .map(|d| d.relative_path.clone())
+                            .collect();
+                        selected_outdated_paths.set(all_outdated);
+
                         let all_to_import: HashSet<PathBuf> = comp
                             .on_device_not_in_vellum
                             .iter()
                             .map(|d| d.relative_path.clone())
                             .collect();
                         selected_import_paths.set(all_to_import);
+
+                        if *active_tab.peek() == 0
+                            && comp.in_vellum_not_on_device.is_empty()
+                            && !comp.outdated_on_device.is_empty()
+                        {
+                            active_tab.set(3);
+                        }
 
                         comparison.set(Some(comp));
                     }
@@ -317,6 +334,8 @@ pub fn DeviceManagerModal(
                         if let Some(mut comp) = maybe_comp {
                             comp.present_on_device
                                 .retain(|d| !deleted_set.contains(&d.relative_path));
+                            comp.outdated_on_device
+                                .retain(|d| !deleted_set.contains(&d.relative_path));
                             comp.on_device_not_in_vellum
                                 .retain(|d| !deleted_set.contains(&d.relative_path));
                             comp.device.book_count =
@@ -324,6 +343,7 @@ pub fn DeviceManagerModal(
                             comparison.set(Some(comp));
                         }
                         selected_on_device_paths.set(HashSet::new());
+                        selected_outdated_paths.set(HashSet::new());
                         selected_import_paths.set(HashSet::new());
                         if count < requested {
                             error_msg.set(Some(translate_fmt(
@@ -350,26 +370,98 @@ pub fn DeviceManagerModal(
         }
     });
 
+    let do_replace = use_callback({
+        let ds = device_service.clone();
+        move |paths: Vec<PathBuf>| {
+            if paths.is_empty() {
+                return;
+            }
+            let kind = *selected_kind.peek();
+            let custom = custom_mount.peek().clone();
+            let fmt_sel = target_format.peek().clone();
+            let fmt_opt = if fmt_sel == "auto" {
+                None
+            } else {
+                Some(fmt_sel)
+            };
+            is_replacing.set(true);
+            error_msg.set(None);
+            success_msg.set(None);
+            let ds_task = ds.clone();
+            spawn(async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    ds_task.replace_device_books_batch(
+                        &paths,
+                        kind,
+                        custom.as_deref(),
+                        fmt_opt.as_deref(),
+                    )
+                })
+                .await;
+                is_replacing.set(false);
+                match res {
+                    Ok(Ok(count)) => {
+                        selected_on_device_paths.set(HashSet::new());
+                        selected_outdated_paths.set(HashSet::new());
+                        success_msg.set(Some(translate_fmt(
+                            locale,
+                            "device_manager.replace_success",
+                            &[("count", &count.to_string())],
+                        )));
+                        if kind != DeviceKind::Kindle {
+                            load_comparison.call(());
+                        }
+                        on_updated.call(());
+                    }
+                    Ok(Err(e)) => error_msg.set(Some(e.to_string())),
+                    Err(e) => error_msg.set(Some(e.to_string())),
+                }
+            });
+        }
+    });
+
     let cur_comp = comparison.read().clone();
     let q = search_query.read().trim().to_lowercase();
 
-    let device_confirm = pending_device_delete.read().clone().map(|paths| {
-        let count = paths.len().to_string();
-        crate::components::ConfirmRequest {
-            title: translate_fmt(locale, "confirm.device_delete_title", &[("count", &count)]),
-            message: translate(locale, "confirm.device_delete_message").to_string(),
-            confirm_label: translate(locale, "confirm.delete_action").to_string(),
-            offer_delete_files: false,
-            on_confirm: EventHandler::new(move |_| do_delete.call(paths.clone())),
-        }
-    });
+    let device_confirm = pending_device_delete
+        .read()
+        .clone()
+        .map(|paths| {
+            let count = paths.len().to_string();
+            crate::components::ConfirmRequest {
+                title: translate_fmt(locale, "confirm.device_delete_title", &[("count", &count)]),
+                message: translate(locale, "confirm.device_delete_message").to_string(),
+                confirm_label: translate(locale, "confirm.delete_action").to_string(),
+                offer_delete_files: false,
+                on_confirm: EventHandler::new(move |_| do_delete.call(paths.clone())),
+            }
+        })
+        .or_else(|| {
+            pending_device_replace.read().clone().map(|paths| {
+                let count = paths.len().to_string();
+                crate::components::ConfirmRequest {
+                    title: translate_fmt(
+                        locale,
+                        "confirm.device_replace_title",
+                        &[("count", &count)],
+                    ),
+                    message: translate(locale, "confirm.device_replace_message").to_string(),
+                    confirm_label: translate(locale, "confirm.replace_action").to_string(),
+                    offer_delete_files: false,
+                    on_confirm: EventHandler::new(move |_| do_replace.call(paths.clone())),
+                }
+            })
+        });
 
     rsx! {
         if let Some(request) = device_confirm {
             crate::components::ConfirmDialog {
                 locale,
                 request,
-                on_close: move |_| pending_device_delete.set(None),
+                on_close: move |_| {
+                    pending_device_delete.set(None);
+                    pending_device_replace.set(None);
+                },
             }
         }
         div {
@@ -562,7 +654,7 @@ pub fn DeviceManagerModal(
                 }
 
                 // Alert messages
-                if *is_loading.read() || *is_transferring.read() || *is_importing.read() || *is_syncing_progress.read() || *is_deleting.read() {
+                if *is_loading.read() || *is_transferring.read() || *is_importing.read() || *is_syncing_progress.read() || *is_deleting.read() || *is_replacing.read() {
                     div {
                         class: "row bg-info-12 border-info-35 rounded-lg text-info-fg fs-md gap-10 py-10 px-14 mx-24 mt-12 mb-0",
                         span { class: "spin-icon",
@@ -617,15 +709,59 @@ pub fn DeviceManagerModal(
                         }
                     }
                 } else if let Some(ref comp) = cur_comp {
+                    if !comp.outdated_on_device.is_empty() && *active_tab.read() != 3 {
+                        {
+                            let outdated_paths: Vec<PathBuf> = comp
+                                .outdated_on_device
+                                .iter()
+                                .map(|d| d.relative_path.clone())
+                                .collect();
+                            let outdated_count = outdated_paths.len().to_string();
+                            rsx! {
+                                div {
+                                    class: "row bg-warning-12 border-c-warning-45 rounded-lg text-warning-fg justify-between flex-wrap gap-10 py-10 px-16 mx-24 mt-12 mb-0",
+                                    span { class: "fs-md font-medium",
+                                        {translate_fmt(locale, "device_manager.outdated_banner", &[("count", &outdated_count)])}
+                                    }
+                                    div { class: "row gap-8",
+                                        button {
+                                            class: "btn btn-secondary fs-sm rounded-md py-4 px-12",
+                                            onclick: move |_| active_tab.set(3),
+                                            {translate(locale, "device_manager.outdated_view_btn")}
+                                        }
+                                        button {
+                                            class: "btn btn-primary fs-sm rounded-md py-4 px-12",
+                                            disabled: *is_replacing.read(),
+                                            onclick: move |_| pending_device_replace.set(Some(outdated_paths.clone())),
+                                            {translate_fmt(locale, "device_manager.replace_btn", &[("count", &outdated_count)])}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Tabs Header & Search
                     div {
                         class: "row border-b-line justify-between flex-wrap gap-12 py-12 px-24",
-                        div { class: "flex gap-6",
+                        div { class: "flex gap-6 flex-wrap",
                             button {
                                 class: if *active_tab.read() == 0 { "btn btn-primary" } else { "btn btn-ghost" },
                                 class: "fs-md rounded-lg py-6 px-14",
                                 onclick: move |_| active_tab.set(0),
                                 {translate_fmt(locale, "device_manager.tab_to_transfer", &[("count", &comp.in_vellum_not_on_device.len().to_string())])}
+                            }
+                            button {
+                                class: if *active_tab.read() == 3 {
+                                    "btn btn-primary"
+                                } else if !comp.outdated_on_device.is_empty() {
+                                    "btn btn-secondary border-c-warning-45 text-warning-fg"
+                                } else {
+                                    "btn btn-ghost"
+                                },
+                                class: "fs-md rounded-lg py-6 px-14",
+                                onclick: move |_| active_tab.set(3),
+                                {translate_fmt(locale, "device_manager.tab_to_replace", &[("count", &comp.outdated_on_device.len().to_string())])}
                             }
                             button {
                                 class: if *active_tab.read() == 1 { "btn btn-primary" } else { "btn btn-ghost" },
@@ -898,6 +1034,139 @@ pub fn DeviceManagerModal(
                         }
                     }
 
+                    // Tab 3: Outdated / Re-imported books to replace on device
+                    if *active_tab.read() == 3 {
+                        {
+                            let outdated_list: Vec<_> = comp
+                                .outdated_on_device
+                                .iter()
+                                .filter(|d| {
+                                    q.is_empty()
+                                        || d.title.to_lowercase().contains(&q)
+                                        || d.author.to_lowercase().contains(&q)
+                                })
+                                .cloned()
+                                .collect();
+
+                            let all_outdated_paths: HashSet<PathBuf> =
+                                outdated_list.iter().map(|d| d.relative_path.clone()).collect();
+                            let paths_for_select = all_outdated_paths.clone();
+
+                            rsx! {
+                                div { class: "stack flex-1 min-h-0 overflow-hidden",
+                                    div {
+                                        class: "row bg-surface-elevated border-b-line justify-between py-10 px-24",
+                                        div { class: "row gap-10",
+                                            button {
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
+                                                onclick: move |_| selected_outdated_paths.set(paths_for_select.clone()),
+                                                {translate(locale, "device_manager.select_all")}
+                                            }
+                                            span { class: "text-line", "|" }
+                                            button {
+                                                class: "btn btn-ghost fs-sm py-4 px-8",
+                                                onclick: move |_| selected_outdated_paths.set(HashSet::new()),
+                                                {translate(locale, "device_manager.deselect_all")}
+                                            }
+                                            span { class: "fs-sm muted ml-8",
+                                                {translate_fmt(locale, "device_manager.selected_count", &[("count", &selected_outdated_paths.read().len().to_string())])}
+                                            }
+                                        }
+
+                                        button {
+                                            class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                            disabled: *is_replacing.read() || selected_outdated_paths.read().is_empty(),
+                                            onclick: move |_| {
+                                                let paths: Vec<PathBuf> = selected_outdated_paths.peek().iter().cloned().collect();
+                                                pending_device_replace.set(Some(paths));
+                                            },
+                                            span {
+                                                {if *is_replacing.read() {
+                                                    translate(locale, "device_manager.replacing").to_string()
+                                                } else {
+                                                    translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_outdated_paths.read().len().to_string())])
+                                                }}
+                                            }
+                                        }
+                                    }
+
+                                    div { class: if embedded { "flex-1 min-h-0 overflow-y-auto" } else { "flex-1 min-h-0 overflow-y-auto max-h-450" },
+                                        if outdated_list.is_empty() {
+                                            div { class: "text-center muted fs-md p-48",
+                                                {translate(locale, "device_manager.empty_to_replace")}
+                                            }
+                                        } else {
+                                            table { class: "w-full border-collapse fs-md text-left",
+                                                thead {
+                                                    tr { class: "border-b-line muted fs-sm",
+                                                        th { class: "w-44 py-10 px-16", "" }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_title")} }
+                                                        th { class: "py-10 px-16", {translate(locale, "table.col_author")} }
+                                                        th { class: "w-140 py-10 px-16", {translate(locale, "device_manager.col_file")} }
+                                                    }
+                                                }
+                                                tbody {
+                                                    for d in outdated_list {
+                                                        {
+                                                            let rel_p = d.relative_path.clone();
+                                                            let is_chk = selected_outdated_paths.read().contains(&rel_p);
+                                                            rsx! {
+                                                                tr {
+                                                                    key: "{d.filename}",
+                                                                    class: "book-row border-b-line pointer",
+                                                                    onclick: {
+                                                                        let p_toggle = rel_p.clone();
+                                                                        move |_| {
+                                                                            let mut set = selected_outdated_paths.read().clone();
+                                                                            if set.contains(&p_toggle) {
+                                                                                set.remove(&p_toggle);
+                                                                            } else {
+                                                                                set.insert(p_toggle.clone());
+                                                                            }
+                                                                            selected_outdated_paths.set(set);
+                                                                        }
+                                                                    },
+                                                                    td { class: "text-center py-10 px-16",
+                                                                        input {
+                                                                            r#type: "checkbox",
+                                                                            checked: is_chk,
+                                                                            onclick: move |e| e.stop_propagation(),
+                                                                            onchange: {
+                                                                                let p_c = rel_p.clone();
+                                                                                move |_| {
+                                                                                    let mut set = selected_outdated_paths.read().clone();
+                                                                                    if set.contains(&p_c) {
+                                                                                        set.remove(&p_c);
+                                                                                    } else {
+                                                                                        set.insert(p_c.clone());
+                                                                                    }
+                                                                                    selected_outdated_paths.set(set);
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    td { class: "font-medium text-primary py-10 px-16",
+                                                                        "{d.title}"
+                                                                    }
+                                                                    td { class: "text-secondary py-10 px-16",
+                                                                        "{d.author}"
+                                                                    }
+                                                                    td { class: "muted fs-xs font-mono py-10 px-16",
+                                                                        "{d.filename}"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Tab 1: On Device
                     if *active_tab.read() == 1 {
                         {
@@ -931,19 +1200,37 @@ pub fn DeviceManagerModal(
                                             }
                                         }
 
-                                        button {
-                                            class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
-                                            disabled: *is_deleting.read() || selected_on_device_paths.read().is_empty(),
-                                            onclick: move |_| {
-                                                let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
-                                                pending_device_delete.set(Some(paths));
-                                            },
-                                            span {
-                                                {if *is_deleting.read() {
-                                                    translate(locale, "device_manager.deleting").to_string()
-                                                } else {
-                                                    translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
-                                                }}
+                                        div { class: "row gap-10",
+                                            button {
+                                                class: "btn btn-primary fs-md rounded-lg inline-flex items-center gap-8 py-6 px-16",
+                                                disabled: *is_replacing.read() || *is_deleting.read() || selected_on_device_paths.read().is_empty(),
+                                                onclick: move |_| {
+                                                    let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
+                                                    pending_device_replace.set(Some(paths));
+                                                },
+                                                span {
+                                                    {if *is_replacing.read() {
+                                                        translate(locale, "device_manager.replacing").to_string()
+                                                    } else {
+                                                        translate_fmt(locale, "device_manager.replace_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
+                                                    }}
+                                                }
+                                            }
+
+                                            button {
+                                                class: "btn btn-secondary fs-md rounded-lg inline-flex items-center gap-8 border-c-danger-45 text-danger-fg py-6 px-16",
+                                                disabled: *is_deleting.read() || *is_replacing.read() || selected_on_device_paths.read().is_empty(),
+                                                onclick: move |_| {
+                                                    let paths: Vec<PathBuf> = selected_on_device_paths.peek().iter().cloned().collect();
+                                                    pending_device_delete.set(Some(paths));
+                                                },
+                                                span {
+                                                    {if *is_deleting.read() {
+                                                        translate(locale, "device_manager.deleting").to_string()
+                                                    } else {
+                                                        translate_fmt(locale, "device_manager.delete_btn", &[("count", &selected_on_device_paths.read().len().to_string())])
+                                                    }}
+                                                }
                                             }
                                         }
                                     }

@@ -626,6 +626,7 @@ impl MtpSession {
                 file_size: info.size as u64,
                 format: ext,
                 progress_percent: None,
+                modified_at_epoch: None,
             });
         }
     }

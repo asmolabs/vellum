@@ -142,6 +142,17 @@ impl DeviceService {
         custom_mount: Option<&Path>,
         target_format: Option<&str>,
     ) -> VellumResult<PathBuf> {
+        self.export_book_to_device_options(book_id, kind, custom_mount, target_format, false)
+    }
+
+    fn export_book_to_device_options(
+        &self,
+        book_id: &str,
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+        target_format: Option<&str>,
+        force_overwrite: bool,
+    ) -> VellumResult<PathBuf> {
         let plugin = self
             .get_plugin_for_kind(kind)
             .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
@@ -185,6 +196,12 @@ impl DeviceService {
             "exportFormat".to_string(),
             serde_json::Value::String(chosen_format.clone()),
         );
+        if force_overwrite {
+            config.insert(
+                "overwriteExisting".to_string(),
+                serde_json::Value::Bool(true),
+            );
+        }
         if let Some(ref cov_rel) = book.cover_path {
             let cov_p = Path::new(cov_rel);
             let abs_cov = if cov_p.is_absolute() {
@@ -277,6 +294,42 @@ impl DeviceService {
         };
 
         plugin.export_book(&book, &final_source_path, &mount, &config)
+    }
+
+    /// Remplace explicitement un livre sur la liseuse connectée : supprime toute ancienne copie
+    /// appariée (même si l'extension ou le gabarit de nom a changé) puis exporte la version actuelle.
+    pub fn replace_book_on_device(
+        &self,
+        book_id: &str,
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+        target_format: Option<&str>,
+    ) -> VellumResult<PathBuf> {
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
+        let book = self
+            .book_repo()
+            .find_by_id(book_id)?
+            .ok_or_else(|| VellumError::BookNotFound(book_id.to_string()))?;
+
+        if let Ok(device_books) = plugin.list_books(&mount) {
+            for d_book in device_books {
+                if book_matches_device_entry(&book, &d_book) {
+                    if let Err(e) = plugin.delete_book(&mount, &d_book.relative_path) {
+                        warn!(
+                            "Impossible de supprimer l'ancienne copie {:?} avant remplacement: {e}",
+                            d_book.relative_path
+                        );
+                    }
+                }
+            }
+        }
+
+        self.export_book_to_device_options(book_id, kind, Some(&mount), target_format, true)
     }
 
     /// Imports all new books found on the device into the Vellum library
@@ -509,8 +562,11 @@ impl DeviceService {
         let all_books = self.book_repo().find_all()?;
 
         let mut matched_device_books = Vec::new();
+        let mut outdated_on_device = Vec::new();
         let mut in_vellum_not_on_device = Vec::new();
         let mut matched_device_indices = std::collections::HashSet::new();
+        let mut matched_added_epochs: std::collections::HashMap<usize, i64> =
+            std::collections::HashMap::new();
 
         let normalized_device: Vec<(String, String, String, String, String)> = device_books
             .iter()
@@ -553,6 +609,9 @@ impl DeviceService {
             let norm_stripped = normalize_title_for_match(&strip_brackets_and_parens(&book.title));
             let norm_author = normalize_for_match(&book.author);
             let volume = volume_digits(&strip_brackets_and_parens(&book.title));
+            let book_added_epoch = chrono::DateTime::parse_from_rfc3339(&book.added_at)
+                .ok()
+                .map(|dt| dt.timestamp());
             let mut matched_any = false;
 
             // A full title carrying a `[Series-NN]` prefix is specific enough to pair even when
@@ -576,6 +635,12 @@ impl DeviceService {
                             || authors_match(&book.author, &device_books[idx].author)
                         {
                             matched_device_indices.insert(idx);
+                            if let Some(ts) = book_added_epoch {
+                                matched_added_epochs
+                                    .entry(idx)
+                                    .and_modify(|cur| *cur = (*cur).max(ts))
+                                    .or_insert(ts);
+                            }
                             matched_any = true;
                         }
                     }
@@ -621,6 +686,13 @@ impl DeviceService {
                             || authors_match(&book.author, &device_books[idx].author))
                     {
                         matched_device_indices.insert(idx);
+                        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&book.added_at) {
+                            let ts = dt.timestamp();
+                            matched_added_epochs
+                                .entry(idx)
+                                .and_modify(|cur| *cur = (*cur).max(ts))
+                                .or_insert(ts);
+                        }
                         found = true;
                     }
                 }
@@ -634,6 +706,15 @@ impl DeviceService {
         let mut on_device_not_in_vellum = Vec::new();
         for (idx, d_book) in device_books.into_iter().enumerate() {
             if matched_device_indices.contains(&idx) {
+                if let (Some(added_ts), Some(dev_ts)) = (
+                    matched_added_epochs.get(&idx).copied(),
+                    d_book.modified_at_epoch,
+                ) {
+                    // Livre réimporté dans Vellum au moins 2 minutes après l'écriture du fichier sur la liseuse.
+                    if dev_ts > 0 && added_ts > dev_ts + 120 {
+                        outdated_on_device.push(d_book.clone());
+                    }
+                }
                 matched_device_books.push(d_book);
             } else {
                 on_device_not_in_vellum.push(d_book);
@@ -664,6 +745,7 @@ impl DeviceService {
         Ok(DeviceComparison {
             device: connected_device,
             present_on_device: matched_device_books,
+            outdated_on_device,
             in_vellum_not_on_device,
             on_device_not_in_vellum,
         })
@@ -733,6 +815,75 @@ impl DeviceService {
         }
 
         Ok(imported)
+    }
+
+    /// Remplace sur la liseuse les fichiers sélectionnés (dans « Déjà sur la liseuse ») par la
+    /// version actuelle présente dans la bibliothèque Vellum.
+    pub fn replace_device_books_batch(
+        &self,
+        relative_paths: &[PathBuf],
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+        target_format: Option<&str>,
+    ) -> VellumResult<usize> {
+        let plugin = self
+            .get_plugin_for_kind(kind)
+            .ok_or_else(|| VellumError::DevicePluginNotFound(format!("{kind:?}")))?;
+
+        let mount = plugin
+            .detect_device(custom_mount)
+            .ok_or_else(|| VellumError::DeviceNotConnected(format!("{kind:?}")))?;
+
+        let device_books = plugin.list_books(&mount)?;
+        let all_books = self.book_repo().find_all()?;
+        let target_set: std::collections::HashSet<&Path> =
+            relative_paths.iter().map(PathBuf::as_path).collect();
+
+        let mut replaced = 0usize;
+        let mut exported_book_ids = std::collections::HashSet::new();
+
+        for d_book in &device_books {
+            if !target_set.contains(d_book.relative_path.as_path()) {
+                continue;
+            }
+            let Some(matched_book) = all_books
+                .iter()
+                .find(|b| book_matches_device_entry(b, d_book))
+            else {
+                warn!(
+                    "Aucun livre Vellum correspondant trouvé pour remplacer {:?}",
+                    d_book.relative_path
+                );
+                continue;
+            };
+
+            if let Err(e) = plugin.delete_book(&mount, &d_book.relative_path) {
+                warn!(
+                    "Erreur suppression ancienne copie {:?} sur {:?}: {e}",
+                    d_book.relative_path, kind
+                );
+            }
+
+            if exported_book_ids.insert(matched_book.id.clone()) {
+                match self.export_book_to_device_options(
+                    &matched_book.id,
+                    kind,
+                    Some(&mount),
+                    target_format,
+                    true,
+                ) {
+                    Ok(_) => replaced += 1,
+                    Err(e) => {
+                        warn!(
+                            "Échec du remplacement du livre {} vers {:?}: {e}",
+                            matched_book.id, kind
+                        );
+                    }
+                }
+            }
+        }
+
+        Ok(replaced)
     }
 
     /// Deletes selected books from the connected device.
@@ -880,6 +1031,73 @@ fn authors_compatible(norm_author: &str, d_author: &str) -> bool {
         || norm_author.contains(d_author)
 }
 
+fn book_matches_device_entry(book: &Book, d_book: &DeviceBookInfo) -> bool {
+    let norm_title = normalize_title_for_match(&book.title);
+    let norm_stripped = normalize_title_for_match(&strip_brackets_and_parens(&book.title));
+    let norm_author = normalize_for_match(&book.author);
+    let volume = volume_digits(&strip_brackets_and_parens(&book.title));
+
+    let norm_d_title = normalize_title_for_match(&d_book.title);
+    let norm_d_stripped = normalize_title_for_match(&strip_brackets_and_parens(&d_book.title));
+    let raw_stem = Path::new(&d_book.filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let clean_stem = raw_stem.strip_suffix(".kepub").unwrap_or(raw_stem);
+    let norm_d_stem = normalize_title_for_match(&strip_brackets_and_parens(clean_stem));
+    let norm_d_author = normalize_for_match(&d_book.author);
+    let d_volume = volume_digits(&strip_brackets_and_parens(&d_book.title));
+
+    if volumes_conflict(&volume, &d_volume) {
+        return false;
+    }
+
+    let author_ok = authors_compatible(&norm_author, &norm_d_author)
+        || authors_match(&book.author, &d_book.author);
+    let has_series_prefix = book.title.trim_start().starts_with('[');
+
+    for key in [&norm_title, &norm_stripped] {
+        if key.is_empty() {
+            continue;
+        }
+        if key == &norm_d_title || key == &norm_d_stripped || key == &norm_d_stem {
+            let same_full_title = has_series_prefix && key == &norm_title && norm_d_title == *key;
+            if same_full_title || author_ok {
+                return true;
+            }
+        }
+    }
+
+    if !author_ok {
+        return false;
+    }
+
+    let key = if norm_stripped.is_empty() {
+        &norm_title
+    } else {
+        &norm_stripped
+    };
+    let key_len = key.chars().count();
+    if key_len < 12 {
+        return false;
+    }
+
+    let d_key = if norm_d_stripped.is_empty() {
+        &norm_d_title
+    } else {
+        &norm_d_stripped
+    };
+    let d_len = d_key.chars().count();
+    let stem_len = norm_d_stem.chars().count();
+
+    (d_len >= 12
+        && key_len.min(d_len) * 100 >= key_len.max(d_len) * 75
+        && (d_key.contains(key) || key.contains(d_key)))
+        || (stem_len >= 12
+            && key_len.min(stem_len) * 100 >= key_len.max(stem_len) * 75
+            && (norm_d_stem.contains(key) || key.contains(&norm_d_stem)))
+}
+
 fn strip_brackets_and_parens(s: &str) -> String {
     let mut out = s.trim().to_string();
     while out.starts_with('[') {
@@ -962,6 +1180,8 @@ fn authors_match(a: &str, b: &str) -> bool {
 pub struct DeviceComparison {
     pub device: ConnectedDevice,
     pub present_on_device: Vec<DeviceBookInfo>,
+    /// Livres présents sur la liseuse mais dont l'exemplaire Vellum a été réimporté plus récemment.
+    pub outdated_on_device: Vec<DeviceBookInfo>,
     pub in_vellum_not_on_device: Vec<Book>,
     pub on_device_not_in_vellum: Vec<DeviceBookInfo>,
 }

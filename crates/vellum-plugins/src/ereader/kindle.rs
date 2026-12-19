@@ -404,7 +404,14 @@ impl KindleSyncPlugin {
                             .unwrap_or("book")
                             .to_string();
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
-                        let size = entry.metadata().map_or(0, |m| m.len());
+                        let (size, modified_at_epoch) = entry.metadata().map_or((0, None), |m| {
+                            let mtime = m
+                                .modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| d.as_secs() as i64);
+                            (m.len(), mtime)
+                        });
 
                         out.push(DeviceBookInfo {
                             title: stem,
@@ -414,6 +421,7 @@ impl KindleSyncPlugin {
                             file_size: size,
                             format: ext,
                             progress_percent: None,
+                            modified_at_epoch,
                         });
                     }
                 }

@@ -183,6 +183,8 @@ pub struct DeviceBookInfo {
     pub file_size: u64,
     pub format: String,
     pub progress_percent: Option<f64>,
+    #[serde(default)]
+    pub modified_at_epoch: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

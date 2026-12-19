@@ -188,13 +188,13 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
         let mut disk_books = Vec::new();
         self.scan_directory(mount_point, mount_point, &mut disk_books)?;
 
-        // Normalized key -> (on-disk relative path, file size)
-        let disk_index: HashMap<String, (PathBuf, u64)> = disk_books
+        // Normalized key -> (on-disk relative path, file size, modified epoch)
+        let disk_index: HashMap<String, (PathBuf, u64, Option<i64>)> = disk_books
             .iter()
             .map(|b| {
                 (
                     normalize_path_key(&b.relative_path.to_string_lossy()),
-                    (b.relative_path.clone(), b.file_size),
+                    (b.relative_path.clone(), b.file_size, b.modified_at_epoch),
                 )
             })
             .collect();
@@ -245,9 +245,9 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                     }
 
                     // Prefer the real on-disk spelling (NFD on macOS) so later file operations hit the file
-                    let (file_path, file_size) = match on_disk {
-                        Some((path, size)) => (path.clone(), *size),
-                        None => (PathBuf::from(rel_str), 0),
+                    let (file_path, file_size, modified_at_epoch) = match on_disk {
+                        Some((path, size, mtime)) => (path.clone(), *size, *mtime),
+                        None => (PathBuf::from(rel_str), 0, None),
                     };
                     let full_path = if file_path.is_absolute() {
                         file_path.clone()
@@ -286,6 +286,7 @@ impl DeviceSyncPlugin for KoboSyncPlugin {
                         file_size,
                         format: ext,
                         progress_percent: pct,
+                        modified_at_epoch,
                     });
                 }
 
@@ -542,7 +543,15 @@ impl KoboSyncPlugin {
                             .and_then(|s| s.to_str())
                             .unwrap_or("book")
                             .to_string();
-                        let size = std::fs::metadata(&p).map_or(0, |m| m.len());
+                        let (size, modified_at_epoch) =
+                            std::fs::metadata(&p).map_or((0, None), |m| {
+                                let mtime = m
+                                    .modified()
+                                    .ok()
+                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                    .map(|d| d.as_secs() as i64);
+                                (m.len(), mtime)
+                            });
                         let rel = p.strip_prefix(mount).unwrap_or(&p).to_path_buf();
 
                         out.push(DeviceBookInfo {
@@ -557,6 +566,7 @@ impl KoboSyncPlugin {
                             file_size: size,
                             format: ext,
                             progress_percent: None,
+                            modified_at_epoch,
                         });
                     }
                 }

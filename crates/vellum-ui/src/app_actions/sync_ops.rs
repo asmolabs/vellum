@@ -158,7 +158,7 @@ pub(super) fn build_sync_handlers(
             let toast_msg = ctx.toast_msg;
             spawn(async move {
                 let res = tokio::task::spawn_blocking(move || {
-                    ds_task.export_book_to_device(&b_id, kind, None)
+                    ds_task.replace_book_on_device(&b_id, kind, None, None)
                 })
                 .await;
                 match res {

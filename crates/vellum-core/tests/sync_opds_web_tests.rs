@@ -62,6 +62,47 @@ async fn test_device_service_kobo_and_kindle_integration() {
     assert!(exported_kobo.exists());
     assert!(exported_kobo.to_string_lossy().contains("KOBOeReader"));
 
+    // Verify default export preserves existing Kobo file, while replace_book_on_device &
+    // replace_device_books_batch overwrite stale copies with the current Vellum edition.
+    std::fs::write(&exported_kobo, b"stale-wrong-language").unwrap();
+    device_service
+        .export_book_to_device(&book.id, vellum_domain::DeviceKind::Kobo, Some(&kobo_mount))
+        .unwrap();
+    assert_eq!(
+        std::fs::read(&exported_kobo).unwrap(),
+        b"stale-wrong-language"
+    );
+
+    let replaced_path = device_service
+        .replace_book_on_device(
+            &book.id,
+            vellum_domain::DeviceKind::Kobo,
+            Some(&kobo_mount),
+            None,
+        )
+        .unwrap();
+    assert_ne!(
+        std::fs::read(&replaced_path).unwrap(),
+        b"stale-wrong-language"
+    );
+
+    std::fs::write(&replaced_path, b"stale-second-copy").unwrap();
+    let kobo_comp = device_service
+        .compare_device(vellum_domain::DeviceKind::Kobo, Some(&kobo_mount))
+        .unwrap();
+    assert_eq!(kobo_comp.present_on_device.len(), 1);
+    let rel_paths = vec![kobo_comp.present_on_device[0].relative_path.clone()];
+    let replaced_batch = device_service
+        .replace_device_books_batch(
+            &rel_paths,
+            vellum_domain::DeviceKind::Kobo,
+            Some(&kobo_mount),
+            None,
+        )
+        .unwrap();
+    assert_eq!(replaced_batch, 1);
+    assert_ne!(std::fs::read(&replaced_path).unwrap(), b"stale-second-copy");
+
     // 3. Mock Kindle Device
     let kindle_mount = temp.path().join("Kindle");
     let docs_dir = kindle_mount.join("documents");
