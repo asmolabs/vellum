@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
-use vellum_domain::{Book, VellumResult};
+pub use vellum_domain::{detect_language_from_text, normalize_language_code};
+use vellum_domain::{has_non_latin_script, is_non_latin_language_code, Book, VellumResult};
 
 use super::{parse_bracket_series, BookService};
 
@@ -25,55 +26,6 @@ pub struct LanguageScanReport {
     pub total_books: usize,
     pub detected_count: usize,
     pub updated_count: usize,
-}
-
-/// Normalise un code ou nom de langue (BCP-47, ISO 639-1/2, libellé) vers un code ISO 639-1 minuscule.
-pub fn normalize_language_code(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    let primary = trimmed
-        .split(['-', '_', ';', ','])
-        .next()
-        .unwrap_or(trimmed)
-        .trim()
-        .to_lowercase();
-
-    let normalized = match primary.as_str() {
-        "fr" | "fre" | "fra" | "vf" | "vostfr" | "french" | "français" | "francais" => "fr",
-        "en" | "eng" | "us" | "gb" | "english" | "anglais" => "en",
-        "es" | "spa" | "spanish" | "español" | "espanol" | "espagnol" => "es",
-        "de" | "deu" | "ger" | "german" | "deutsch" | "allemand" => "de",
-        "it" | "ita" | "italian" | "italiano" | "italien" => "it",
-        "pt" | "por" | "br" | "portuguese" | "português" | "portugues" | "portugais" => "pt",
-        "ja" | "jp" | "jpn" | "japanese" | "japonais" => "ja",
-        "zh" | "cn" | "zho" | "chi" | "chinese" | "chinois" => "zh",
-        "ko" | "kr" | "kor" | "korean" | "coréen" | "coreen" => "ko",
-        "ru" | "rus" | "russian" | "russe" => "ru",
-        "nl" | "nld" | "dut" | "dutch" | "nederlands" | "néerlandais" | "neerlandais" => "nl",
-        "pl" | "pol" | "polish" | "polski" | "polonais" => "pl",
-        "ar" | "ara" | "arabic" | "arabe" => "ar",
-        "sv" | "swe" | "swedish" | "svenska" | "suédois" => "sv",
-        "no" | "nor" | "nob" | "nno" | "norwegian" | "norvégien" => "no",
-        "da" | "dan" | "danish" | "dansk" | "danois" => "da",
-        "fi" | "fin" | "finnish" | "suomi" | "finnois" => "fi",
-        "tr" | "tur" | "turkish" | "türkçe" | "turc" => "tr",
-        "el" | "ell" | "gre" | "greek" | "grec" => "el",
-        "cs" | "ces" | "cze" | "czech" | "tchèque" => "cs",
-        "hu" | "hun" | "hungarian" | "hongrois" => "hu",
-        "ro" | "ron" | "rum" | "romanian" | "roumain" => "ro",
-        "uk" | "ukr" | "ukrainian" | "ukrainien" => "uk",
-        "he" | "heb" | "iw" | "hebrew" | "hébreu" => "he",
-        "und" | "unknown" | "vo" => return None,
-        other if other.len() == 2 && other.chars().all(|c| c.is_ascii_alphabetic()) => {
-            return Some(other.to_string());
-        }
-        _ => return None,
-    };
-
-    Some(normalized.to_string())
 }
 
 /// Retourne `(drapeau_emoji, libellé)` pour un code langue normalisé ou brut.
@@ -136,199 +88,26 @@ pub fn detect_series_language<'a>(books: impl IntoIterator<Item = &'a Book>) -> 
         .map(|(code, _)| code)
 }
 
-/// Détecte la langue d'un texte court (titre + description) par analyse de script et mots-outils.
-pub fn detect_language_from_text(text: &str) -> Option<String> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    // 1. Détection par alphabet / script non latin
-    let mut kana = 0usize;
-    let mut cjk = 0usize;
-    let mut hangul = 0usize;
-    let mut cyrillic = 0usize;
-    let mut arabic = 0usize;
-    let mut greek = 0usize;
-    let mut hebrew = 0usize;
-
-    for ch in trimmed.chars() {
-        match ch as u32 {
-            0x3040..=0x30FF => kana += 1,
-            0x4E00..=0x9FFF => cjk += 1,
-            0xAC00..=0xD7AF => hangul += 1,
-            0x0400..=0x04FF => cyrillic += 1,
-            0x0600..=0x06FF => arabic += 1,
-            0x0370..=0x03FF => greek += 1,
-            0x0590..=0x05FF => hebrew += 1,
-            _ => {}
-        }
-    }
-
-    if kana >= 2 {
-        return Some("ja".to_string());
-    }
-    if hangul >= 2 {
-        return Some("ko".to_string());
-    }
-    if cjk >= 2 {
-        return Some("zh".to_string());
-    }
-    if cyrillic >= 3 {
-        return Some("ru".to_string());
-    }
-    if arabic >= 3 {
-        return Some("ar".to_string());
-    }
-    if greek >= 3 {
-        return Some("el".to_string());
-    }
-    if hebrew >= 3 {
-        return Some("he".to_string());
-    }
-
-    // 2. Détection par mots-outils et diacritiques pour les langues latines
-    let lower = trimmed.to_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
-        .filter(|w| !w.is_empty())
-        .collect();
-
-    if words.is_empty() {
-        return None;
-    }
-
-    let fr_words = [
-        "le",
-        "la",
-        "les",
-        "un",
-        "une",
-        "des",
-        "du",
-        "de",
-        "d",
-        "et",
-        "est",
-        "en",
-        "dans",
-        "pour",
-        "avec",
-        "sur",
-        "par",
-        "qui",
-        "que",
-        "au",
-        "aux",
-        "ce",
-        "cette",
-        "ces",
-        "son",
-        "sa",
-        "ses",
-        "tome",
-        "intégrale",
-        "integrale",
-        "édition",
-        "edition",
-        "histoire",
-        "monde",
-        "vie",
-    ];
-    let en_words = [
-        "the", "and", "of", "to", "in", "is", "that", "for", "with", "on", "from", "by", "an",
-        "as", "at", "this", "his", "her", "book", "volume", "edition", "story", "world", "life",
-    ];
-    let es_words = [
-        "el", "la", "los", "las", "del", "por", "para", "una", "uno", "unos", "sobre", "entre",
-        "historia", "mundo", "vida", "edición",
-    ];
-    let de_words = [
-        "der", "die", "das", "und", "ist", "ein", "eine", "mit", "von", "für", "auf", "dem", "den",
-        "des", "zu", "im", "band", "welt", "leben",
-    ];
-    let it_words = [
-        "il", "lo", "gli", "che", "per", "una", "della", "delle", "degli", "nel", "nella",
-        "storia", "mondo", "vita",
-    ];
-    let pt_words = [
-        "não",
-        "com",
-        "uma",
-        "para",
-        "dos",
-        "das",
-        "pelo",
-        "pela",
-        "sobre",
-        "entre",
-        "história",
-        "mundo",
-        "vida",
-    ];
-
-    let mut scores: [(&str, i32); 6] = [
-        ("fr", 0),
-        ("en", 0),
-        ("es", 0),
-        ("de", 0),
-        ("it", 0),
-        ("pt", 0),
-    ];
-
-    for w in &words {
-        // Gestion des élisions françaises (l'homme, d'une, qu'il...)
-        let base = w.split(['\'', '’']).next().unwrap_or(w);
-        if base == "l" || base == "d" || base == "qu" || base == "n" || base == "s" {
-            scores[0].1 += 2;
-        }
-        if fr_words.contains(w) {
-            scores[0].1 += 2;
-        }
-        if en_words.contains(w) {
-            scores[1].1 += 2;
-        }
-        if es_words.contains(w) {
-            scores[2].1 += 2;
-        }
-        if de_words.contains(w) {
-            scores[3].1 += 2;
-        }
-        if it_words.contains(w) {
-            scores[4].1 += 2;
-        }
-        if pt_words.contains(w) {
-            scores[5].1 += 2;
-        }
-    }
-
-    // Bonus diacritiques caractéristiques
-    for ch in lower.chars() {
-        match ch {
-            'é' | 'è' | 'ê' | 'à' | 'ç' | 'œ' | 'ù' | 'î' | 'ô' => scores[0].1 += 1,
-            'ñ' | '¿' | '¡' => scores[2].1 += 3,
-            'ä' | 'ö' | 'ü' | 'ß' => scores[3].1 += 2,
-            'ã' | 'õ' => scores[5].1 += 3,
-            _ => {}
-        }
-    }
-
-    scores.sort_by_key(|a| std::cmp::Reverse(a.1));
-    let (best_lang, best_score) = scores[0];
-    let second_score = scores[1].1;
-
-    if best_score >= 2 && best_score > second_score {
-        Some(best_lang.to_string())
-    } else {
-        None
-    }
-}
-
 /// Détecte la langue d'un livre en combinant métadonnées, titre/nom de fichier et heuristique texte.
 pub fn detect_book_language(book: &Book, metadata_lang: Option<&str>) -> Option<String> {
+    let combined = match book.description.as_deref() {
+        Some(desc) if !desc.trim().is_empty() => format!("{} {}", book.title, desc),
+        _ => book.title.clone(),
+    };
+
     if let Some(raw) = metadata_lang {
         if let Some(code) = normalize_language_code(raw) {
-            return Some(code);
+            let bogus_non_latin = is_non_latin_language_code(&code)
+                && !has_non_latin_script(&combined)
+                && (parse_bracket_series(&book.title)
+                    .and_then(|(_, _, l)| l)
+                    .and_then(|l| normalize_language_code(&l))
+                    .is_some_and(|c| !is_non_latin_language_code(&c))
+                    || detect_language_from_text(&combined)
+                        .is_some_and(|c| !is_non_latin_language_code(&c)));
+            if !bogus_non_latin {
+                return Some(code);
+            }
         }
     }
 
@@ -363,10 +142,6 @@ pub fn detect_book_language(book: &Book, metadata_lang: Option<&str>) -> Option<
         }
     }
 
-    let combined = match book.description.as_deref() {
-        Some(desc) if !desc.trim().is_empty() => format!("{} {}", book.title, desc),
-        _ => book.title.clone(),
-    };
     detect_language_from_text(&combined)
 }
 
@@ -465,5 +240,15 @@ mod tests {
 
         let b7 = Book::new("Let It Go", "Author");
         assert_ne!(detect_book_language(&b7, None).as_deref(), Some("it"));
+
+        // Ignore une balise OPF InDesign "ar" erronée sur un livre manifestement français ou anglais
+        let b8 = Book::new("Charles Leclerc, le prodige", "Rémi Boudoul");
+        assert_eq!(detect_book_language(&b8, Some("ar")).as_deref(), Some("fr"));
+
+        let b9 = Book::new("[Sam Aston Investigations-En-01] Primordial", "David Wood");
+        assert_eq!(detect_book_language(&b9, Some("ar")).as_deref(), Some("en"));
+
+        let b10 = Book::new("VolleySpike-Aide-memoire-Marqueur 28-08-2023", "Bernard");
+        assert_eq!(detect_book_language(&b10, None).as_deref(), Some("fr"));
     }
 }

@@ -397,3 +397,73 @@ fn test_epub_translation_pipeline_with_mock_llm_server() {
         .unwrap();
     assert!(ch_html.contains("Bonjour le meilleur des mondes"));
 }
+
+#[test]
+fn test_epub_language_detection_overrides_bogus_opf_tags() {
+    let temp = TempDir::new().expect("tempdir");
+    let epub_path = temp.path().join("indesign_bug.epub");
+
+    {
+        let f = File::create(&epub_path).expect("create epub");
+        let mut zip = ZipWriter::new(f);
+        let opts = SimpleFileOptions::default();
+
+        zip.start_file("META-INF/container.xml", opts).unwrap();
+        zip.write_all(
+            br#"<?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles>
+                <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+              </rootfiles>
+            </container>"#,
+        )
+        .unwrap();
+
+        // Simule l'export Adobe InDesign / Sigil avec <dc:language>ar</dc:language> et <dc:language>en</dc:language>
+        // sur un roman intégralement en français.
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>La Femme de Ménage</dc:title>
+                <dc:creator>Freida McFadden</dc:creator>
+                <dc:language>ar</dc:language>
+                <dc:language>en</dc:language>
+              </metadata>
+              <manifest>
+                <item id="ch1" href="Text/chapitre1.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine>
+                <itemref idref="ch1"/>
+              </spine>
+            </package>"#
+                .as_bytes(),
+        )
+        .unwrap();
+
+        zip.start_file("OEBPS/Text/chapitre1.xhtml", opts).unwrap();
+        zip.write_all(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+              <head><title>Chapitre 1</title><style>body { font-family: serif; }</style></head>
+              <body>
+                <p>Dans l&rsquo;attente d&rsquo;une explication, Marie resta dans la grande maison
+                pendant huit mois. Elle sentit ses forces revenir lentement mais sûrement, tandis
+                que les nuages pluvieux se dispersaient sur la colline et que le vent de l&rsquo;hiver
+                soufflait à travers les fenêtres du salon silencieux où son frère lisait un vieux
+                journal avec une tasse de café chaud posée sur la table.</p>
+              </body>
+            </html>"#
+                .as_bytes(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+    }
+
+    let epub_plugin = EpubFormatPlugin::new();
+    let meta = epub_plugin
+        .extract_metadata(&epub_path, &HashMap::new())
+        .expect("extract metadata");
+    assert_eq!(meta.language.as_deref(), Some("fr"));
+}

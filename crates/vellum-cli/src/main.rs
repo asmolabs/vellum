@@ -89,6 +89,7 @@ fn print_help() {
            polish <book_id>                        Polir un EPUB (métadonnées, couverture, TOC)\n\
            convert <fmt> <--all | id...>           Convertir un lot de livres (epub, kepub, pdf, cbz, txt)\n\
            audit                                   Auditer la santé de la bibliothèque\n\
+           detect-languages [--missing-only]       Détecter et corriger la langue des livres\n\
            export <csv|json|bibtex> <sortie>       Exporter le catalogue\n\
            watch <dossier> [--keep]                Scanner un dossier Watch Folder\n\
            index <book_id>                         Indexer le texte d'un livre (FTS5)\n\

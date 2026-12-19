@@ -16,6 +16,7 @@ pub mod epub;
 pub mod error;
 pub mod health;
 pub mod io;
+pub mod language;
 pub mod news;
 pub mod paths;
 pub mod plugin;
@@ -35,6 +36,10 @@ pub use entity::{
 pub use epub::{EpubDiagnostics, EpubIssue, EpubIssueSeverity, EpubTocEntry};
 pub use error::{VellumError, VellumResult};
 pub use health::{DuplicatePair, IncompleteBookIssue, LibraryHealthReport, MissingFileIssue};
+pub use language::{
+    detect_confident_prose_language, detect_language_from_text, has_non_latin_script,
+    is_non_latin_language_code, normalize_language_code,
+};
 pub use news::{NewsArticle, NewsFeedConfig, NewsRecipe};
 pub use paths::{is_safe_relative_path, safe_join};
 pub use plugin::{

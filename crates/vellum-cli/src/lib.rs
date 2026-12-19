@@ -116,6 +116,16 @@ pub fn dispatch_sync_command(args: &[String], bs: &BookService) -> Result<String
                 report.missing_file_issues.len()
             ))
         }
+        "detect-languages" => {
+            let overwrite = !args.iter().any(|a| a == "--missing-only");
+            let report = bs
+                .detect_and_update_languages(overwrite)
+                .map_err(|e| format!("Erreur detect-languages : {e}"))?;
+            Ok(format!(
+                "Langues analysées sur {} livre(s) : {} détectée(s), {} mise(s) à jour",
+                report.total_books, report.detected_count, report.updated_count
+            ))
+        }
         "export" => {
             if args.len() < 3 {
                 return Err(

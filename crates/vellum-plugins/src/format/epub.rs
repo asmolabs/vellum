@@ -1,14 +1,26 @@
+use regex::Regex;
 use roxmltree::Document;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::io::Read as _;
+use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 use vellum_domain::io::ReadLimitExt;
 use vellum_domain::{
-    BookFormatPlugin, ExtractedMetadata, PluginDescriptor, PluginType, VellumError, VellumPlugin,
-    VellumResult,
+    detect_confident_prose_language, detect_language_from_text, has_non_latin_script,
+    is_non_latin_language_code, normalize_language_code, BookFormatPlugin, ExtractedMetadata,
+    PluginDescriptor, PluginType, VellumError, VellumPlugin, VellumResult,
 };
 use zip::ZipArchive;
+
+static RE_IGNORED_BLOCKS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(?:head|style|script)\b[^>]*>.*?</(?:head|style|script)>")
+        .expect("valid regex")
+});
+
+static RE_HTML_TAGS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("valid regex"));
 
 pub struct EpubFormatPlugin {
     descriptor: PluginDescriptor,
@@ -99,7 +111,13 @@ impl BookFormatPlugin for EpubFormatPlugin {
         let publisher = find_first_element_text(&opf_doc, "publisher");
         let publish_date = find_first_element_text(&opf_doc, "date");
         let description = find_first_element_text(&opf_doc, "description");
-        let language = find_first_element_text(&opf_doc, "language");
+        let language = resolve_epub_language(
+            &mut zip,
+            &opf_doc,
+            &opf_path,
+            title.as_deref(),
+            description.as_deref(),
+        );
         let isbn = find_isbn(&opf_doc);
         let (series, series_index) = find_series(&opf_doc);
 
@@ -204,6 +222,262 @@ fn find_first_element_text(doc: &Document, local_name: &str) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from)
+}
+
+fn find_all_element_texts(doc: &Document, local_name: &str) -> Vec<String> {
+    doc.descendants()
+        .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case(local_name))
+        .filter_map(|n| n.text().map(str::trim).filter(|s| !s.is_empty()))
+        .map(String::from)
+        .collect()
+}
+
+fn resolve_zip_rel_path(opf_dir: Option<&Path>, raw_href: &str) -> Option<String> {
+    let without_frag = raw_href.split('#').next().unwrap_or(raw_href).trim();
+    if without_frag.is_empty() {
+        return None;
+    }
+    let decoded = without_frag.replace("%20", " ");
+    let joined = match opf_dir.filter(|p| !p.as_os_str().is_empty()) {
+        Some(dir) => dir.join(&decoded),
+        None => PathBuf::from(&decoded),
+    };
+
+    let mut parts: Vec<String> = Vec::new();
+    for comp in joined.components() {
+        match comp {
+            Component::Normal(os) => parts.push(os.to_str()?.to_string()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn is_auxiliary_chapter_name(path: &str) -> bool {
+    let lower = Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    [
+        "toc", "nav", "cover", "title", "copy", "biblio", "index", "gloss", "ack",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+fn html_to_plain_sample(raw_html: &str) -> String {
+    let without_blocks = RE_IGNORED_BLOCKS.replace_all(raw_html, " ");
+    let without_tags = RE_HTML_TAGS.replace_all(&without_blocks, " ");
+    let decoded = without_tags
+        .replace("&rsquo;", "’")
+        .replace("&#8217;", "’")
+        .replace("&#x2019;", "’")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&#160;", " ")
+        .replace("&eacute;", "é")
+        .replace("&egrave;", "è")
+        .replace("&ecirc;", "ê")
+        .replace("&agrave;", "à")
+        .replace("&ccedil;", "ç");
+
+    let mut out = String::with_capacity(decoded.len().min(4096));
+    let mut prev_space = true;
+    for ch in decoded.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn has_html_extension(path: &str) -> bool {
+    let clean = path.split('#').next().unwrap_or(path);
+    Path::new(clean)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("xhtml")
+                || ext.eq_ignore_ascii_case("html")
+                || ext.eq_ignore_ascii_case("htm")
+        })
+}
+
+fn sample_epub_prose(zip: &mut ZipArchive<File>, opf_doc: &Document, opf_path: &str) -> String {
+    const MAX_CHAPTER_READ_BYTES: u64 = 32 * 1024;
+    const TARGET_SAMPLE_CHARS: usize = 5_000;
+    const MAX_CHAPTERS_SAMPLED: usize = 6;
+
+    let opf_dir = Path::new(opf_path).parent();
+    let mut manifest_html: HashMap<String, String> = HashMap::new();
+    for item in opf_doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("item"))
+    {
+        let Some(id) = item.attribute("id") else {
+            continue;
+        };
+        let Some(href) = item.attribute("href") else {
+            continue;
+        };
+        let mt = item.attribute("media-type").unwrap_or_default();
+        if mt.contains("html") || has_html_extension(href) {
+            if let Some(resolved) = resolve_zip_rel_path(opf_dir, href) {
+                manifest_html.insert(id.to_string(), resolved);
+            }
+        }
+    }
+
+    let mut spine_paths: Vec<String> = opf_doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("itemref"))
+        .filter_map(|n| n.attribute("idref"))
+        .filter_map(|idref| manifest_html.get(idref).cloned())
+        .collect();
+
+    if spine_paths.is_empty() {
+        spine_paths = zip
+            .file_names()
+            .filter_map(Result::ok)
+            .filter(|name| has_html_extension(name))
+            .map(std::borrow::Cow::into_owned)
+            .collect();
+    }
+
+    let body_candidates: Vec<String> = spine_paths
+        .iter()
+        .filter(|p| !is_auxiliary_chapter_name(p))
+        .cloned()
+        .collect();
+    let candidates = if body_candidates.is_empty() {
+        spine_paths
+    } else {
+        body_candidates
+    };
+
+    if candidates.is_empty() {
+        return String::new();
+    }
+
+    // Commence au tiers du livre (ordre de lecture du <spine>) pour éviter préfaces et bibliographies.
+    let start = candidates.len() / 3;
+    let ordered: Vec<&str> = candidates[start..]
+        .iter()
+        .chain(&candidates[..start])
+        .map(String::as_str)
+        .collect();
+
+    let mut sample = String::new();
+    let mut chapters_read = 0usize;
+    for entry_path in ordered {
+        if chapters_read >= MAX_CHAPTERS_SAMPLED || sample.len() >= TARGET_SAMPLE_CHARS {
+            break;
+        }
+        let Ok(entry) = zip.by_name(entry_path) else {
+            continue;
+        };
+        let mut buf = Vec::new();
+        if entry
+            .take(MAX_CHAPTER_READ_BYTES)
+            .read_to_end(&mut buf)
+            .is_err()
+        {
+            continue;
+        }
+        let raw = String::from_utf8_lossy(&buf);
+        let cleaned = html_to_plain_sample(&raw);
+        if cleaned.len() >= 160 {
+            if !sample.is_empty() {
+                sample.push(' ');
+            }
+            sample.push_str(&cleaned);
+            chapters_read += 1;
+        }
+    }
+
+    if sample.len() > 6_000 {
+        let mut cut = 6_000;
+        while !sample.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        sample.truncate(cut);
+    }
+    sample
+}
+
+fn resolve_epub_language(
+    zip: &mut ZipArchive<File>,
+    opf_doc: &Document,
+    opf_path: &str,
+    title: Option<&str>,
+    description: Option<&str>,
+) -> Option<String> {
+    let prose_sample = sample_epub_prose(zip, opf_doc, opf_path);
+    if let Some(prose_lang) = detect_confident_prose_language(&prose_sample) {
+        return Some(prose_lang);
+    }
+
+    let raw_langs = find_all_element_texts(opf_doc, "language");
+    let mut opf_codes: Vec<String> = Vec::new();
+    for raw in &raw_langs {
+        if let Some(code) = normalize_language_code(raw) {
+            if !opf_codes.contains(&code) {
+                opf_codes.push(code);
+            }
+        }
+    }
+
+    let mut hint_buf = String::new();
+    if let Some(t) = title {
+        hint_buf.push_str(t);
+        hint_buf.push(' ');
+    }
+    if let Some(d) = description {
+        hint_buf.push_str(&html_to_plain_sample(d));
+        hint_buf.push(' ');
+    }
+    if !prose_sample.is_empty() {
+        hint_buf.push_str(&prose_sample);
+    }
+
+    let text_hint = detect_language_from_text(&hint_buf);
+    if !has_non_latin_script(&hint_buf) {
+        let has_latin_candidate = opf_codes.iter().any(|c| !is_non_latin_language_code(c))
+            || text_hint
+                .as_deref()
+                .is_some_and(|c| !is_non_latin_language_code(c));
+        if has_latin_candidate {
+            opf_codes.retain(|c| !is_non_latin_language_code(c));
+        }
+    }
+
+    if let Some(ref hint) = text_hint {
+        if opf_codes.contains(hint) {
+            return Some(hint.clone());
+        }
+    }
+
+    opf_codes
+        .into_iter()
+        .next()
+        .or(text_hint)
+        .or_else(|| raw_langs.into_iter().next())
 }
 
 fn find_cover_href(doc: &Document) -> Option<String> {
