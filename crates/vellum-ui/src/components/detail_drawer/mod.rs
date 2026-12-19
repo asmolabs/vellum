@@ -57,6 +57,7 @@ pub fn DetailDrawer(
 ) -> Element {
     let mut is_editing = use_signal(|| false);
     let mut show_more_actions = use_signal(|| false);
+    let mut backdrop_press_started = use_signal(|| false);
 
     let mut edit_title = use_signal(|| book.title.clone());
     let mut edit_author = use_signal(|| book.author.clone());
@@ -105,10 +106,23 @@ pub fn DetailDrawer(
     rsx! {
         div {
             class: "drawer-backdrop",
-            onclick: move |_| on_close.call(()),
+            onmousedown: move |_| backdrop_press_started.set(true),
+            onclick: move |_| {
+                if *backdrop_press_started.peek() {
+                    backdrop_press_started.set(false);
+                    on_close.call(());
+                }
+            },
 
             div {
                 class: "drawer-panel",
+                onmousedown: move |evt| {
+                    evt.stop_propagation();
+                    backdrop_press_started.set(false);
+                },
+                onmouseup: move |_| {
+                    backdrop_press_started.set(false);
+                },
                 onclick: move |evt| evt.stop_propagation(),
 
                 div { class: "drawer-header",

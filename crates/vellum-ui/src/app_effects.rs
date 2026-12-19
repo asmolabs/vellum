@@ -288,8 +288,22 @@ pub(crate) fn use_accessibility_enhancements() {
             if (window.__vellumA11y) return;
             window.__vellumA11y = true;
             const DIALOG = '.modal-card, .modal-content, .drawer-panel, .confirm-card, .palette-panel';
+            const BACKDROP = '.drawer-backdrop, .modal-overlay, .modal-backdrop, .palette-overlay';
             const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
             const stack = [];
+            let lastDownTarget = null;
+
+            document.addEventListener('mousedown', (e) => {
+              lastDownTarget = e.target;
+            }, true);
+            document.addEventListener('click', (e) => {
+              if (e.target && e.target.matches && e.target.matches(BACKDROP) && lastDownTarget !== e.target) {
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+                e.preventDefault();
+              }
+              lastDownTarget = null;
+            }, true);
 
             function labelIconButtons(root) {
               root.querySelectorAll('button:not([aria-label])').forEach((b) => {
@@ -363,11 +377,14 @@ pub(crate) fn use_keyboard_shortcuts(ctx: KeyboardNavContext) {
                     return;
                 }
                 if (isEditable) return;
+                if (e.metaKey || e.ctrlKey || e.altKey) return;
                 if (e.key === '?') {
                     e.preventDefault();
                     dioxus.send('toggle_shortcuts');
                     return;
                 }
+                if (e.shiftKey) return;
+                if (window.getSelection && window.getSelection().toString().length > 0) return;
                 if (document.querySelector('.reader-modal, .modal-backdrop, .modal-overlay, .palette-overlay')) return;
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
                     e.preventDefault();

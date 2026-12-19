@@ -277,6 +277,22 @@
   user-select: none;
 }
 
+input,
+textarea,
+[contenteditable="true"],
+.drawer-title,
+.drawer-author,
+.drawer-description,
+.drawer-meta-col {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.drawer-meta-col button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 body {
   background-color: var(--bg-primary);
   color: var(--text-primary);
