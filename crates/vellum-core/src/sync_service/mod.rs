@@ -19,6 +19,24 @@ pub use folder_backend::{CloudSyncBackend, FolderSyncBackend};
 pub use gdrive_api_backend::GoogleDriveApiBackend;
 pub use gdrive_oauth::GoogleDriveTokens;
 
+/// Phase courante d'une synchronisation cloud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncPhase {
+    Push,
+    Pull,
+}
+
+/// Snapshot de progression émis en direct pendant une synchronisation cloud.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncProgress {
+    pub phase: SyncPhase,
+    pub done: usize,
+    pub total: usize,
+    pub uploaded: usize,
+    pub downloaded: usize,
+    pub current_item: Option<String>,
+}
+
 /// Taille d'un lot d'événements poussés par fichier delta (point de reprise en cas de coupure réseau).
 const PUSH_CHUNK_SIZE: usize = 25;
 
@@ -266,6 +284,19 @@ impl SyncService {
     where
         F: FnMut(usize, usize, usize),
     {
+        self.sync_now_with_details(|p| {
+            if p.phase == SyncPhase::Push {
+                on_progress(p.done, p.total, p.uploaded);
+            }
+        })
+    }
+
+    /// Exécute la synchronisation bidirectionnelle avec détails complets de progression
+    /// (phase envoi/réception, compteurs, nom du fichier en cours).
+    pub fn sync_now_with_details<F>(&self, mut on_progress: F) -> VellumResult<SyncReport>
+    where
+        F: FnMut(SyncProgress),
+    {
         let client_id = self.client_id();
         let auto_download = self.config().auto_download_books;
 
@@ -291,7 +322,13 @@ impl SyncService {
         };
 
         self.push_local_events(&**backend, &client_id, &mut report, &mut on_progress)?;
-        self.pull_remote_deltas(&**backend, &client_id, auto_download, &mut report)?;
+        self.pull_remote_deltas(
+            &**backend,
+            &client_id,
+            auto_download,
+            &mut report,
+            &mut on_progress,
+        )?;
 
         if let Ok(mut cfg) = self.config.write() {
             cfg.last_synced_at = Some(report.timestamp.clone());
@@ -313,7 +350,7 @@ impl SyncService {
         on_progress: &mut F,
     ) -> VellumResult<()>
     where
-        F: FnMut(usize, usize, usize),
+        F: FnMut(SyncProgress),
     {
         let unsynced_events = self.sync_repo.get_unsynced_events()?;
         if unsynced_events.is_empty() {
@@ -327,7 +364,14 @@ impl SyncService {
         );
 
         let mut processed = 0usize;
-        on_progress(0, total, report.uploaded_books);
+        on_progress(SyncProgress {
+            phase: SyncPhase::Push,
+            done: 0,
+            total,
+            uploaded: report.uploaded_books,
+            downloaded: report.downloaded_books,
+            current_item: None,
+        });
 
         for chunk in unsynced_events.chunks(PUSH_CHUNK_SIZE) {
             for ev in chunk {
@@ -335,6 +379,14 @@ impl SyncService {
                     for fmt in formats {
                         let local_file = self.library_path.join(&fmt.filepath);
                         if local_file.exists() && !backend.file_exists(&fmt.filepath)? {
+                            on_progress(SyncProgress {
+                                phase: SyncPhase::Push,
+                                done: processed,
+                                total,
+                                uploaded: report.uploaded_books,
+                                downloaded: report.downloaded_books,
+                                current_item: Some(fmt.filename.clone()),
+                            });
                             backend.upload_file(&local_file, &fmt.filepath)?;
                             report.uploaded_books += 1;
                             info!("Sync: Upload du livre '{}' ({})", fmt.filename, fmt.format);
@@ -351,7 +403,14 @@ impl SyncService {
                     }
                 }
                 processed += 1;
-                on_progress(processed, total, report.uploaded_books);
+                on_progress(SyncProgress {
+                    phase: SyncPhase::Push,
+                    done: processed,
+                    total,
+                    uploaded: report.uploaded_books,
+                    downloaded: report.downloaded_books,
+                    current_item: None,
+                });
             }
 
             let delta = SyncDelta {
@@ -373,24 +432,65 @@ impl SyncService {
         Ok(())
     }
 
-    fn pull_remote_deltas(
+    fn pull_remote_deltas<F>(
         &self,
         backend: &dyn CloudSyncBackend,
         client_id: &str,
         auto_download: bool,
         report: &mut SyncReport,
-    ) -> VellumResult<()> {
+        on_progress: &mut F,
+    ) -> VellumResult<()>
+    where
+        F: FnMut(SyncProgress),
+    {
         let all_remote_deltas = backend.list_deltas()?;
+        let total = all_remote_deltas.len();
 
-        for delta_name in all_remote_deltas {
+        if total > 0 {
+            on_progress(SyncProgress {
+                phase: SyncPhase::Pull,
+                done: 0,
+                total,
+                uploaded: report.uploaded_books,
+                downloaded: report.downloaded_books,
+                current_item: None,
+            });
+        }
+
+        for (idx, delta_name) in all_remote_deltas.into_iter().enumerate() {
             if self.sync_repo.is_delta_applied(&delta_name)? {
+                on_progress(SyncProgress {
+                    phase: SyncPhase::Pull,
+                    done: idx + 1,
+                    total,
+                    uploaded: report.uploaded_books,
+                    downloaded: report.downloaded_books,
+                    current_item: None,
+                });
                 continue;
             }
 
             if delta_name.starts_with(client_id) {
                 let _ = self.sync_repo.mark_delta_applied(&delta_name, client_id);
+                on_progress(SyncProgress {
+                    phase: SyncPhase::Pull,
+                    done: idx + 1,
+                    total,
+                    uploaded: report.uploaded_books,
+                    downloaded: report.downloaded_books,
+                    current_item: None,
+                });
                 continue;
             }
+
+            on_progress(SyncProgress {
+                phase: SyncPhase::Pull,
+                done: idx,
+                total,
+                uploaded: report.uploaded_books,
+                downloaded: report.downloaded_books,
+                current_item: Some(delta_name.clone()),
+            });
 
             debug!("Sync: Application du delta distant: {}", delta_name);
             let remote_delta = match backend.read_delta(&delta_name) {
@@ -412,6 +512,15 @@ impl SyncService {
             {
                 warn!("Sync: delta {delta_name} appliqué mais non marqué (il sera rejoué): {e}");
             }
+
+            on_progress(SyncProgress {
+                phase: SyncPhase::Pull,
+                done: idx + 1,
+                total,
+                uploaded: report.uploaded_books,
+                downloaded: report.downloaded_books,
+                current_item: None,
+            });
         }
         Ok(())
     }

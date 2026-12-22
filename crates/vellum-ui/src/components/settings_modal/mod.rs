@@ -39,6 +39,7 @@ pub fn SettingsModal(
     sync_available: bool,
     is_syncing: bool,
     sync_message: Option<String>,
+    sync_progress: Option<vellum_core::SyncProgress>,
     smtp_config: SmtpConfig,
     is_testing_smtp: bool,
     smtp_test_message: Option<(bool, String)>,
@@ -385,11 +386,52 @@ pub fn SettingsModal(
                         }
                     }
 
-                    // Message d'état de synchronisation si présent
-                    if let Some(msg) = sync_message.as_ref() {
+                    // Message d'état et barre de progression de synchronisation
+                    if is_syncing || sync_message.is_some() {
                         div {
-                            class: "fs-sm rounded-md bg-indigo-15 border-indigo-30 text-indigo-fg-light py-8 px-12",
-                            "{msg}"
+                            class: "stack gap-6 fs-sm rounded-md bg-indigo-15 border-indigo-30 text-indigo-fg-light py-8 px-12",
+                            if let Some(msg) = sync_message.as_ref() {
+                                span { "{msg}" }
+                            }
+                            if is_syncing {
+                                {
+                                    let (pct, is_det, item_opt, counts_opt) = match sync_progress.as_ref() {
+                                        Some(p) if p.total > 0 => {
+                                            let pct = ((p.done.min(p.total) as f64 / p.total as f64) * 100.0).round() as u32;
+                                            let counts = translate_fmt(
+                                                locale,
+                                                "actions.sync_counts",
+                                                &[
+                                                    ("uploaded", &p.uploaded.to_string()),
+                                                    ("downloaded", &p.downloaded.to_string()),
+                                                ],
+                                            );
+                                            (pct, true, p.current_item.clone(), Some(counts))
+                                        }
+                                        Some(p) => (0, false, p.current_item.clone(), None),
+                                        None => (0, false, None, None),
+                                    };
+                                    rsx! {
+                                        div { class: "progress-track mt-2",
+                                            if is_det {
+                                                div { class: "progress-bar", style: "width: {pct}%;" }
+                                            } else {
+                                                div { class: "progress-bar sync-progress-indeterminate" }
+                                            }
+                                        }
+                                        if item_opt.is_some() || counts_opt.is_some() {
+                                            div { class: "row justify-between gap-8 fs-xs muted",
+                                                span { class: "truncate",
+                                                    {item_opt.unwrap_or_default()}
+                                                }
+                                                span { class: "nowrap",
+                                                    if let Some(c) = counts_opt { "{c}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 

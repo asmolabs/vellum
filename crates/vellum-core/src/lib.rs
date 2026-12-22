@@ -87,7 +87,8 @@ pub use secret_store::SecretStore;
 pub use series_service::SeriesService;
 pub use settings_service::SettingsService;
 pub use sync_service::{
-    CloudSyncBackend, FolderSyncBackend, GoogleDriveApiBackend, GoogleDriveTokens, SyncService,
+    CloudSyncBackend, FolderSyncBackend, GoogleDriveApiBackend, GoogleDriveTokens, SyncPhase,
+    SyncProgress, SyncService,
 };
 pub use virtual_library_service::VirtualLibraryService;
 pub use watch_folder::{WatchFolderReport, WatchFolderService};

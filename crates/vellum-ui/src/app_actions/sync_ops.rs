@@ -52,6 +52,7 @@ fn trigger_cloud_sync(
     }
     let locale = *ctx.ui_locale.read();
     ctx.is_syncing.set(true);
+    ctx.sync_progress.set(None);
     let initial_key = if seed_full_catalog {
         "actions.sync_seeding"
     } else {
@@ -60,25 +61,38 @@ fn trigger_cloud_sync(
     ctx.sync_message
         .set(Some(translate(locale, initial_key).to_string()));
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(usize, usize, usize)>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<vellum_core::SyncProgress>();
     let mut progress_msg = ctx.sync_message;
+    let mut progress_state = ctx.sync_progress;
     spawn(async move {
         while let Some(mut latest) = rx.recv().await {
             while let Ok(next) = rx.try_recv() {
                 latest = next;
             }
-            let (done, total, uploaded) = latest;
-            if total > 0 {
-                progress_msg.set(Some(translate_fmt(
-                    locale,
-                    "actions.sync_progress",
-                    &[
-                        ("done", &done.to_string()),
-                        ("total", &total.to_string()),
-                        ("uploaded", &uploaded.to_string()),
-                    ],
-                )));
+            if latest.total > 0 {
+                let text = match latest.phase {
+                    vellum_core::SyncPhase::Push => translate_fmt(
+                        locale,
+                        "actions.sync_progress",
+                        &[
+                            ("done", &latest.done.to_string()),
+                            ("total", &latest.total.to_string()),
+                            ("uploaded", &latest.uploaded.to_string()),
+                        ],
+                    ),
+                    vellum_core::SyncPhase::Pull => translate_fmt(
+                        locale,
+                        "actions.sync_pull_progress",
+                        &[
+                            ("done", &latest.done.to_string()),
+                            ("total", &latest.total.to_string()),
+                            ("downloaded", &latest.downloaded.to_string()),
+                        ],
+                    ),
+                };
+                progress_msg.set(Some(text));
             }
+            progress_state.set(Some(latest));
         }
     });
 
@@ -88,8 +102,8 @@ fn trigger_cloud_sync(
                 if seed_full_catalog {
                     ss.enqueue_full_catalog()?;
                 }
-                ss.sync_now_with_progress(|done, total, uploaded| {
-                    let _ = tx.send((done, total, uploaded));
+                ss.sync_now_with_details(|progress| {
+                    let _ = tx.send(progress);
                 })
             })();
             drop(tx);
@@ -103,6 +117,7 @@ fn trigger_cloud_sync(
         .await;
 
         ctx.is_syncing.set(false);
+        ctx.sync_progress.set(None);
         match res {
             Ok((Ok(report), updated_cfg)) => {
                 ctx.sync_config.set(updated_cfg);

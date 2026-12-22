@@ -32,6 +32,7 @@ pub(crate) struct AppActionContext {
     pub sync_config: Signal<vellum_domain::CloudSyncConfig>,
     pub is_syncing: Signal<bool>,
     pub sync_message: Signal<Option<String>>,
+    pub sync_progress: Signal<Option<vellum_core::SyncProgress>>,
     pub is_translating: Signal<bool>,
     pub translating_book: Signal<Option<Book>>,
     pub smtp_config: Signal<SmtpConfig>,

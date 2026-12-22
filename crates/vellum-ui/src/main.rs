@@ -180,6 +180,7 @@ fn App() -> Element {
     let opds_enabled = use_signal(|| opds_running);
     let is_syncing = use_signal(|| false);
     let sync_message = use_signal(|| None::<String>);
+    let sync_progress = use_signal(|| None::<vellum_core::SyncProgress>);
     let ui_locale = use_signal(|| book_service.settings().get_ui_locale());
     let mut ui_theme = use_signal(|| {
         book_service
@@ -432,6 +433,7 @@ fn App() -> Element {
         sync_config,
         is_syncing,
         sync_message,
+        sync_progress,
         is_translating,
         translating_book,
         smtp_config,
@@ -562,6 +564,7 @@ fn App() -> Element {
         opds_enabled,
         is_syncing,
         sync_message,
+        sync_progress,
         smtp_config,
         is_testing_smtp,
         smtp_test_message,

@@ -52,6 +52,7 @@ pub(crate) struct OverlayState {
     pub opds_enabled: Signal<bool>,
     pub is_syncing: Signal<bool>,
     pub sync_message: Signal<Option<String>>,
+    pub sync_progress: Signal<Option<vellum_core::SyncProgress>>,
     pub smtp_config: Signal<SmtpConfig>,
     pub is_testing_smtp: Signal<bool>,
     pub smtp_test_message: Signal<Option<(bool, String)>>,
@@ -247,6 +248,7 @@ pub(crate) fn render_app_overlays(
                 sync_available: sync_service.is_backend_available(),
                 is_syncing: *st.is_syncing.read(),
                 sync_message: st.sync_message.read().clone(),
+                sync_progress: st.sync_progress.read().clone(),
                 smtp_config: st.smtp_config.read().clone(),
                 is_testing_smtp: *st.is_testing_smtp.read(),
                 smtp_test_message: st.smtp_test_message.read().clone(),
@@ -1034,6 +1036,74 @@ pub(crate) fn render_app_overlays(
                         }
                         div { class: "fs-sm text-secondary anim-pulse",
                             "{step_msg}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Sync Progress Card (visible sur toute l'app pendant une synchro)
+        if *st.is_syncing.read() {
+            {
+                let loc = *st.ui_locale.read();
+                let prog = st.sync_progress.read().clone();
+                let msg = st.sync_message.read().clone().unwrap_or_else(|| {
+                    translate(loc, "actions.sync_running").to_string()
+                });
+                let has_toast = st.toast_msg.read().is_some();
+                let (title, pct, is_det, detail_left, detail_right) = match prog {
+                    Some(p) => {
+                        let phase_key = match p.phase {
+                            vellum_core::SyncPhase::Push => "actions.sync_phase_push",
+                            vellum_core::SyncPhase::Pull => "actions.sync_phase_pull",
+                        };
+                        let pct = if p.total > 0 {
+                            ((p.done.min(p.total) as f64 / p.total as f64) * 100.0).round() as u32
+                        } else {
+                            0
+                        };
+                        let right = if p.total > 0 {
+                            format!("{}/{} ({}%)", p.done, p.total, pct)
+                        } else {
+                            String::new()
+                        };
+                        let left = p.current_item.unwrap_or_else(|| {
+                            translate_fmt(
+                                loc,
+                                "actions.sync_counts",
+                                &[
+                                    ("uploaded", &p.uploaded.to_string()),
+                                    ("downloaded", &p.downloaded.to_string()),
+                                ],
+                            )
+                        });
+                        (translate(loc, phase_key), pct, p.total > 0, left, right)
+                    }
+                    None => (translate(loc, "actions.sync_running"), 0, false, msg, String::new()),
+                };
+                rsx! {
+                    div {
+                        class: if has_toast { "sync-status-card with-toast" } else { "sync-status-card" },
+                        role: "status",
+                        "aria-live": "polite",
+                        div { class: "row justify-between gap-8",
+                            div { class: "row gap-8 min-w-0",
+                                span { class: "fs-sm anim-spin inline-flex", "🔄" }
+                                span { class: "fs-sm font-semibold text-primary truncate", "{title}" }
+                            }
+                            if !detail_right.is_empty() {
+                                span { class: "fs-xs font-mono text-secondary nowrap", "{detail_right}" }
+                            }
+                        }
+                        div { class: "progress-track mt-0",
+                            if is_det {
+                                div { class: "progress-bar", style: "width: {pct}%;" }
+                            } else {
+                                div { class: "progress-bar sync-progress-indeterminate" }
+                            }
+                        }
+                        if !detail_left.is_empty() {
+                            span { class: "fs-xs muted truncate", "{detail_left}" }
                         }
                     }
                 }
