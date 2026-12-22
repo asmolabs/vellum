@@ -86,15 +86,17 @@ pub fn resolve_cover_src(
 
     let resolved = target_file.as_deref().and_then(encode_file_to_data_uri);
 
-    if let Ok(mut guard) = COVER_DATA_CACHE.write() {
-        if guard.len() >= MAX_MEMORY_ENTRIES {
-            let evict_keys: Vec<CoverCacheKey> =
-                guard.keys().take(MAX_MEMORY_ENTRIES / 4).cloned().collect();
-            for k in evict_keys {
-                guard.remove(&k);
+    if resolved.is_some() {
+        if let Ok(mut guard) = COVER_DATA_CACHE.write() {
+            if guard.len() >= MAX_MEMORY_ENTRIES {
+                let evict_keys: Vec<CoverCacheKey> =
+                    guard.keys().take(MAX_MEMORY_ENTRIES / 4).cloned().collect();
+                for k in evict_keys {
+                    guard.remove(&k);
+                }
             }
+            guard.insert(key, resolved.clone());
         }
-        guard.insert(key, resolved.clone());
     }
 
     resolved

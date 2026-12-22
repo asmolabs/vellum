@@ -318,4 +318,73 @@ impl BookService {
             .and_then(|rel| Self::resolve_within_root(&self.library_path, rel))
             .filter(|p| p.exists())
     }
+
+    /// Extrait la couverture depuis le fichier ebook local pour tout livre dont la couverture
+    /// est absente du disque (par exemple après une synchronisation cloud où `cover.jpg` manquait).
+    /// Retourne le nombre de couvertures restaurées.
+    pub fn repair_missing_covers(&self) -> usize {
+        let Ok(books) = self.book_repo.find_all() else {
+            return 0;
+        };
+        let mut repaired = 0usize;
+
+        for mut book in books {
+            if self.get_cover_file(&book).is_some() {
+                continue;
+            }
+            let Some(fmt) = book.formats.iter().find(|f| {
+                Self::resolve_within_root(&self.library_path, &f.filepath)
+                    .is_some_and(|p| p.exists())
+            }) else {
+                continue;
+            };
+            let Some(source_file) = Self::resolve_within_root(&self.library_path, &fmt.filepath)
+            else {
+                continue;
+            };
+            let Ok(Some(cover_data)) = self.metadata_service.extract_cover(&source_file) else {
+                continue;
+            };
+            if cover_data.is_empty() {
+                continue;
+            }
+
+            let target_rel = match book.cover_path.as_deref() {
+                Some(rel) if !rel.trim().is_empty() => rel.to_string(),
+                _ => {
+                    let Some(parent_rel) = Path::new(&fmt.filepath).parent() else {
+                        continue;
+                    };
+                    parent_rel.join("cover.jpg").to_string_lossy().to_string()
+                }
+            };
+            let Some(target_abs) = Self::resolve_within_root(&self.library_path, &target_rel)
+            else {
+                continue;
+            };
+            if let Some(parent) = target_abs.parent() {
+                if fs::create_dir_all(parent).is_err() {
+                    continue;
+                }
+            }
+            if fs::write(&target_abs, &cover_data).is_err() {
+                continue;
+            }
+            if book.cover_path.as_deref() != Some(&target_rel) {
+                book.cover_path = Some(target_rel);
+                if let Err(e) = self.book_repo.save(&book) {
+                    tracing::warn!(
+                        "Couverture restaurée mais non enregistrée en base pour '{}': {e}",
+                        book.title
+                    );
+                }
+            }
+            repaired += 1;
+        }
+
+        if repaired > 0 {
+            tracing::info!("Couvertures restaurées depuis les fichiers locaux : {repaired}");
+        }
+        repaired
+    }
 }

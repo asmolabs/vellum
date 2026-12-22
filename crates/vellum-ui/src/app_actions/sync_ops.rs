@@ -65,6 +65,9 @@ fn trigger_cloud_sync(
     let mut progress_msg = ctx.sync_message;
     let mut progress_state = ctx.sync_progress;
     spawn(async move {
+        let mut last_refresh = std::time::Instant::now();
+        let mut last_downloaded = 0usize;
+        let mut last_pull_done = 0usize;
         while let Some(mut latest) = rx.recv().await {
             while let Ok(next) = rx.try_recv() {
                 latest = next;
@@ -92,6 +95,17 @@ fn trigger_cloud_sync(
                 };
                 progress_msg.set(Some(text));
             }
+            if latest.phase == vellum_core::SyncPhase::Pull {
+                let downloaded_grew = latest.downloaded > last_downloaded;
+                let pull_advanced = latest.done > last_pull_done;
+                let elapsed = last_refresh.elapsed() >= std::time::Duration::from_millis(1500);
+                if downloaded_grew || (pull_advanced && elapsed) {
+                    last_downloaded = latest.downloaded;
+                    last_pull_done = latest.done;
+                    last_refresh = std::time::Instant::now();
+                    on_refresh.call(());
+                }
+            }
             progress_state.set(Some(latest));
         }
     });
@@ -107,6 +121,7 @@ fn trigger_cloud_sync(
                 })
             })();
             drop(tx);
+            let _ = pr.repair_missing_covers();
             let cfg = ss.config();
             crate::platform::warn_on_err(
                 pr.settings().save_cloud_sync_config(&cfg),
