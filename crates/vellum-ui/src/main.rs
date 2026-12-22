@@ -277,16 +277,20 @@ fn App() -> Element {
             .collect::<Vec<String>>()
     });
 
-    // Reading stats loaded asynchronously to never block startup
+    // Reading stats loaded asynchronously to never block startup, refreshed whenever the library changes
     let mut reading_stats = use_signal(|| None::<vellum_domain::ReadingStats>);
+    let stats_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     use_effect({
         let bs = book_service.clone();
         move || {
+            let _book_count = books.read().len();
             let bs_cloned = bs.clone();
+            let generation = stats_generation.clone();
+            let my_generation = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             spawn(async move {
                 let res = tokio::task::spawn_blocking(move || bs_cloned.get_reading_stats()).await;
                 if let Ok(Ok(stats)) = res {
-                    if reading_stats.peek().is_none() {
+                    if generation.load(std::sync::atomic::Ordering::SeqCst) == my_generation {
                         reading_stats.set(Some(stats));
                     }
                 }
