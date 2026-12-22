@@ -474,19 +474,23 @@ pub fn test_database_connection(url: &str) -> Result<usize, String> {
     repo.count().map_err(|e| e.to_string())
 }
 
-/// Fournit une définition ou traduction littéraire d'un passage via le client LLM local (Ollama).
-pub fn define_passage_with_ai(prompt_text: &str) -> Result<String, String> {
-    let client = vellum_plugins::translator::llm_client::LlmClient::new(
-        "Ollama (Local - Gratuit)",
-        "http://localhost:11434/v1",
-        "qwen2.5:14b",
-        None,
-        0.3,
-    );
+/// Fournit une définition ou traduction littéraire d'un passage via le moteur IA configuré
+/// (`agy`, `claude`, `gemini`, CLI personnalisé ou serveur HTTP Ollama / `OpenAI`).
+pub fn define_passage_with_ai_config(
+    prompt_text: &str,
+    ai_config: &vellum_domain::AiAssistantConfig,
+) -> Result<String, String> {
+    let client = vellum_plugins::translator::llm_client::LlmClient::from_ai_config(ai_config, 0.3);
     client
         .chat(
             "Tu es un dictionnaire et assistant littéraire concis en français. Fournis la définition claire, le sens littéraire ou la traduction élégante du terme ou passage sélectionné, avec un exemple si opportun. Reste concis.",
             prompt_text,
         )
         .map_err(|e| e.to_string())
+}
+
+/// Fournit une définition ou traduction littéraire d'un passage via le moteur IA détecté par défaut.
+pub fn define_passage_with_ai(prompt_text: &str) -> Result<String, String> {
+    let cfg = crate::SettingsService::detect_default_ai_config();
+    define_passage_with_ai_config(prompt_text, &cfg)
 }

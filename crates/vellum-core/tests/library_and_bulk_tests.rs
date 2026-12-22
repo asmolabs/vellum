@@ -1088,3 +1088,148 @@ fn test_suggest_multiple_author_choices_and_custom_title_rule() {
     );
     assert!(s_custom.choices.len() >= 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn test_ai_cli_backends_and_series_import_suggestion() {
+    use std::os::unix::fs::PermissionsExt;
+    use vellum_domain::{AiAssistantConfig, AiBackendKind};
+
+    let temp = TempDir::new().expect("tempdir");
+    let svc = create_test_services(&temp);
+
+    // Seed an existing series in the library with canonical casing "Jack Ryan"
+    let mut existing = vellum_domain::Book::new("[Jack Ryan-10] Dead or Alive", "Tom Clancy");
+    existing.series = Some("Jack Ryan".to_string());
+    existing.series_index = Some(10.0);
+    svc.save_book(&existing).unwrap();
+
+    // Create a mock CLI executable supporting both `agy` (--print=...) and `claude`/stdin
+    let script_dir = tempfile::tempdir().unwrap();
+    let mock_cli = script_dir.path().join("mock-ai-cli");
+    std::fs::write(
+        &mock_cli,
+        r#"#!/bin/sh
+ALL_ARGS="$*"
+if [ -z "$ALL_ARGS" ] || echo "$ALL_ARGS" | grep -q -- "--no-session-persistence"; then
+    INPUT="$(cat)"
+else
+    INPUT="$ALL_ARGS"
+fi
+
+if echo "$INPUT" | grep -q "Command Authority"; then
+    printf '{"is_series":true,"series":"jack ryan","series_index":13,"clean_title":"Command Authority","corrected_author":"Tom Clancy","reason":"Tome 13 de Jack Ryan"}\n'
+elif echo "$INPUT" | grep -q "Roman Solitaire"; then
+    printf '{"is_series":false,"series":null,"series_index":null,"clean_title":"Roman Solitaire","corrected_author":null,"reason":"Roman indépendant"}\n'
+else
+    printf 'OK\n'
+fi
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock_cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // 1. Test Antigravity CLI (`AgyCli`) mode
+    let agy_cfg = AiAssistantConfig {
+        backend: AiBackendKind::AgyCli,
+        cli_binary: mock_cli.to_string_lossy().to_string(),
+        model: "gemini-4-hydrogen-low".to_string(),
+        auto_suggest_series_on_import: true,
+        auto_format_bracket_title: true,
+        ..AiAssistantConfig::default()
+    };
+    let ping = vellum_core::SettingsService::test_ai_config(&agy_cfg).unwrap();
+    assert!(ping.contains("OK"), "ping={ping}");
+
+    let raw_imported = svc
+        .save_book(&vellum_domain::Book::new(
+            "Tom Clancy - Command Authority (Retail)",
+            "Clancy, Tom",
+        ))
+        .unwrap();
+
+    let sugg = svc
+        .series()
+        .suggest_series_on_import(&raw_imported, &agy_cfg)
+        .unwrap()
+        .expect("should suggest series from AI");
+    assert_eq!(
+        sugg.source,
+        vellum_core::SeriesSuggestionSource::AiAssistant
+    );
+    // Must snap to canonical library casing "Jack Ryan" even though mock returned "jack ryan"
+    assert_eq!(sugg.suggested_series, "Jack Ryan");
+    assert_eq!(sugg.suggested_index, Some(13.0));
+    assert_eq!(
+        sugg.suggested_clean_title.as_deref(),
+        Some("Command Authority")
+    );
+
+    let renamed = svc
+        .series()
+        .apply_series_suggestion(
+            &raw_imported.id,
+            &sugg.suggested_series,
+            sugg.suggested_index,
+            sugg.suggested_clean_title.as_deref(),
+        )
+        .unwrap();
+    assert_eq!(renamed.series.as_deref(), Some("Jack Ryan"));
+    assert_eq!(renamed.series_index, Some(13.0));
+    assert_eq!(renamed.title, "[Jack Ryan-13] Command Authority");
+
+    // 2. Test Claude CLI (`ClaudeCli` via stdin) on a standalone novel -> no nagging modal on import
+    let claude_cfg = AiAssistantConfig {
+        backend: AiBackendKind::ClaudeCli,
+        cli_binary: mock_cli.to_string_lossy().to_string(),
+        model: "sonnet".to_string(),
+        auto_suggest_series_on_import: true,
+        ..AiAssistantConfig::default()
+    };
+    let standalone = svc
+        .save_book(&vellum_domain::Book::new("Roman Solitaire", "Tom Clancy"))
+        .unwrap();
+    let standalone_sugg = svc
+        .series()
+        .suggest_series_on_import(&standalone, &claude_cfg)
+        .unwrap();
+    assert!(
+        standalone_sugg.is_none(),
+        "AI standalone detection should suppress author-only fallback modal on import"
+    );
+
+    // 3. Test Custom CLI (`CustomCli`) for arbitrary future CLIs
+    let custom_cfg = AiAssistantConfig {
+        backend: AiBackendKind::CustomCli,
+        cli_binary: mock_cli.to_string_lossy().to_string(),
+        custom_cli_args: "--model {model} -p {prompt}".to_string(),
+        custom_cli_use_stdin: false,
+        model: "future-model".to_string(),
+        ..AiAssistantConfig::default()
+    };
+    let passage_reply =
+        vellum_core::define_passage_with_ai_config("Définis le mot palimpseste", &custom_cfg)
+            .unwrap();
+    assert_eq!(passage_reply, "OK");
+
+    // 4. Duplicate check must catch re-import of a book already renamed into [Series-Vol] Title
+    let mut saga_existing = vellum_domain::Book::new(
+        "[A Fire & Coal Saga-01] Sea of Severed Souls",
+        "Daniel Parra",
+    );
+    saga_existing.series = Some("A Fire & Coal Saga".to_string());
+    saga_existing.series_index = Some(1.0);
+    let saved_saga = svc.save_book(&saga_existing).unwrap();
+
+    let dup_match = svc
+        .check_duplicate("Sea of Severed Souls: A Fire & Coal Saga", "Daniel Parra")
+        .unwrap()
+        .expect("should detect duplicate against [Series-01] renamed book");
+    assert_eq!(dup_match.existing_book.id, saved_saga.id);
+
+    // Different tome of the same series must NOT be flagged as duplicate
+    let next_tome = svc
+        .check_duplicate("A Fire & Coal Saga: Book 2", "Daniel Parra")
+        .unwrap();
+    assert!(next_tome.is_none());
+}

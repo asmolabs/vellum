@@ -3,7 +3,8 @@ mod edit_form;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use vellum_core::{translate, translate_fmt, Locale};
+use std::sync::Arc;
+use vellum_core::{translate, translate_fmt, BookService, Locale};
 use vellum_domain::{Book, CustomColumnDefinition};
 
 use self::edit_form::MetadataEditForm;
@@ -54,6 +55,7 @@ pub fn DetailDrawer(
     #[props(default)] on_attach_format: Option<EventHandler<String>>,
     #[props(default)] on_rate_book: Option<EventHandler<(String, Option<i32>)>>,
     #[props(default)] on_go_to_series: Option<EventHandler<String>>,
+    #[props(default)] book_service: Option<Arc<BookService>>,
 ) -> Element {
     let mut is_editing = use_signal(|| false);
     let mut show_more_actions = use_signal(|| false);
@@ -180,6 +182,7 @@ pub fn DetailDrawer(
                     MetadataEditForm {
                         locale: locale,
                         book_id: book_id.clone(),
+                        book_service: book_service.clone(),
                         edit_title,
                         edit_author,
                         edit_series,

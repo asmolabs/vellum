@@ -45,18 +45,19 @@ pub mod watch_folder;
 pub mod web_companion_assets;
 
 pub use app_services::{
-    define_passage_with_ai, init_services, init_services_headless, init_services_with_options,
-    scan_and_index_library, test_database_connection, AppServices,
+    define_passage_with_ai, define_passage_with_ai_config, init_services, init_services_headless,
+    init_services_with_options, scan_and_index_library, test_database_connection, AppServices,
 };
 pub use book_service::{
     detect_book_language, detect_language_from_text, detect_series_language,
     effective_book_language, extract_series_from_title, format_bracket_title, language_flag,
-    language_flag_and_name, normalize_language_code, parse_bracket_series,
-    validate_title_series_pattern, AppSetting, BookService, BracketSeriesCandidate,
-    BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport, BulkConvertReport,
-    BulkDeleteReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest, DuplicateBookInfo,
-    LanguageScanReport, ReadingStatus, RegexTargetField, SeriesChoice, SeriesSuggestion,
-    SeriesSuggestionSource, TitleSeriesRule, TranslateBookRequest, UpdateMetadataRequest,
+    language_flag_and_name, normalize_language_code, parse_ai_series_analysis,
+    parse_bracket_series, validate_title_series_pattern, AiSeriesAnalysis, AppSetting, BookService,
+    BracketSeriesCandidate, BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport,
+    BulkConvertReport, BulkDeleteReport, BulkRegexChange, BulkRegexReport, BulkRegexRequest,
+    DuplicateBookInfo, LanguageScanReport, ReadingStatus, RegexTargetField, SeriesChoice,
+    SeriesSuggestion, SeriesSuggestionSource, TitleSeriesRule, TranslateBookRequest,
+    UpdateMetadataRequest,
 };
 pub use calibre_importer::{CalibreImportReport, CalibreImporter};
 pub use catalog_exporter::{CatalogExporter, CatalogFormat};

@@ -76,6 +76,7 @@ pub(crate) struct OverlayState {
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
+    pub import_activity: Signal<Option<String>>,
     pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
     pub on_device_book_ids: Signal<HashSet<String>>,
 }
@@ -137,6 +138,7 @@ pub(crate) fn render_app_overlays(
             TranslateModal {
                 locale: *st.ui_locale.read(),
                 book: book.clone(),
+                book_service: Some(book_service.clone()),
                 is_translating: *st.is_translating.read(),
                 on_close: move |_| st.translating_book.set(None),
                 on_start_translate: hd.on_start_translate,
@@ -180,6 +182,7 @@ pub(crate) fn render_app_overlays(
             ReaderModal {
                 session: st.active_reader,
                 locale: *st.ui_locale.read(),
+                book_service: Some(book_service.clone()),
                 on_close: move |_| {
                     st.active_reader.set(None);
                     hd.on_refresh.call(());
@@ -192,6 +195,7 @@ pub(crate) fn render_app_overlays(
         if *st.settings_open.read() {
             SettingsModal {
                 locale: *st.ui_locale.read(),
+                book_service: book_service.clone(),
                 on_change_locale: {
                     let bs = book_service.clone();
                     move |new_loc| {
@@ -858,8 +862,7 @@ pub(crate) fn render_app_overlays(
                                     }
                                 }
                                 button {
-                                    class: "btn btn-secondary",
-                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    class: "btn btn-secondary fs-xs py-6 px-14",
                                     onclick: move |_| {
                                         let mut cur = st.pending_duplicate_imports.read().clone();
                                         if !cur.is_empty() {
@@ -870,14 +873,16 @@ pub(crate) fn render_app_overlays(
                                     "Ignorer"
                                 }
                                 button {
-                                    class: "btn btn-primary",
-                                    style: "font-size: 12px; padding: 6px 14px;",
+                                    class: "btn btn-primary fs-xs py-6 px-14",
                                     onclick: {
                                         let bs = book_service.clone();
                                         let on_ref = hd.on_refresh;
                                         let path = dup.path.clone();
+                                        let existing_id = dup.existing_book.id.clone();
                                         let mut pending = st.pending_duplicate_imports;
                                         let mut toast = st.toast_msg;
+                                        let mut activity = st.import_activity;
+                                        let loc = *st.ui_locale.read();
                                         move |_| {
                                             let mut cur = pending.read().clone();
                                             if !cur.is_empty() {
@@ -886,14 +891,104 @@ pub(crate) fn render_app_overlays(
                                             pending.set(cur);
                                             let bs_task = bs.clone();
                                             let p = path.clone();
+                                            let eid = existing_id.clone();
+                                            let fname = p
+                                                .file_name()
+                                                .and_then(|n| n.to_str())
+                                                .unwrap_or("ebook")
+                                                .to_string();
+                                            activity.set(Some(translate_fmt(
+                                                loc,
+                                                "import.busy_file_one",
+                                                &[("name", &fname)],
+                                            )));
                                             spawn(async move {
                                                 let res = tokio::task::spawn_blocking(move || {
-                                                    bs_task.import_book(&p)
+                                                    bs_task.add_format_to_book(&eid, &p)
                                                 })
                                                 .await;
+                                                activity.set(None);
                                                 match res {
                                                     Ok(Ok(book)) => {
                                                         on_ref.call(());
+                                                        toast.set(Some((
+                                                            translate_fmt(
+                                                                loc,
+                                                                "dup.replaced_ok",
+                                                                &[("title", &book.title)],
+                                                            ),
+                                                            true,
+                                                        )));
+                                                    }
+                                                    Ok(Err(e)) => {
+                                                        toast.set(Some((
+                                                            format!("Erreur remplacement : {e}"),
+                                                            false,
+                                                        )));
+                                                    }
+                                                    Err(e) => {
+                                                        toast.set(Some((
+                                                            format!("Erreur tâche : {e}"),
+                                                            false,
+                                                        )));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    },
+                                    {translate(*st.ui_locale.read(), "dup.replace_existing")}
+                                }
+                                button {
+                                    class: "btn btn-secondary fs-xs py-6 px-14",
+                                    onclick: {
+                                        let bs = book_service.clone();
+                                        let on_ref = hd.on_refresh;
+                                        let path = dup.path.clone();
+                                        let mut pending = st.pending_duplicate_imports;
+                                        let mut toast = st.toast_msg;
+                                        let mut activity = st.import_activity;
+                                        let mut series_sugg = st.pending_series_suggestion;
+                                        let loc = *st.ui_locale.read();
+                                        move |_| {
+                                            let mut cur = pending.read().clone();
+                                            if !cur.is_empty() {
+                                                cur.remove(0);
+                                            }
+                                            pending.set(cur);
+                                            let bs_task = bs.clone();
+                                            let p = path.clone();
+                                            let fname = p
+                                                .file_name()
+                                                .and_then(|n| n.to_str())
+                                                .unwrap_or("ebook")
+                                                .to_string();
+                                            activity.set(Some(translate_fmt(
+                                                loc,
+                                                "import.busy_file_one",
+                                                &[("name", &fname)],
+                                            )));
+                                            spawn(async move {
+                                                let res = tokio::task::spawn_blocking(move || {
+                                                    let book = bs_task.import_book(&p)?;
+                                                    let ai_cfg =
+                                                        bs_task.settings().load_ai_config();
+                                                    let sugg = bs_task
+                                                        .series()
+                                                        .suggest_series_on_import(&book, &ai_cfg)
+                                                        .ok()
+                                                        .flatten();
+                                                    Ok::<_, vellum_domain::VellumError>((
+                                                        book, sugg,
+                                                    ))
+                                                })
+                                                .await;
+                                                activity.set(None);
+                                                match res {
+                                                    Ok(Ok((book, sugg))) => {
+                                                        on_ref.call(());
+                                                        if let Some(s) = sugg {
+                                                            series_sugg.set(Some(s));
+                                                        }
                                                         toast.set(Some((
                                                             format!("Importé : {}", book.title),
                                                             true,
@@ -915,9 +1010,30 @@ pub(crate) fn render_app_overlays(
                                             });
                                         }
                                     },
-                                    "Importer quand même"
+                                    {translate(*st.ui_locale.read(), "dup.import_copy")}
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Import Activity Overlay (Sablier animé + étape en direct)
+        if let Some(ref step_msg) = *st.import_activity.read() {
+            div {
+                class: "modal-backdrop cursor-wait",
+                role: "status",
+                "aria-live": "polite",
+                div {
+                    class: "modal-content row items-center gap-14 w-min-440-92vw p-20",
+                    span { class: "fs-3xl anim-spin inline-flex", "⏳" }
+                    div { class: "stack gap-4 min-w-0 flex-1",
+                        div { class: "fs-base font-bold text-primary",
+                            {translate(*st.ui_locale.read(), "import.busy_title")}
+                        }
+                        div { class: "fs-sm text-secondary anim-pulse",
+                            "{step_msg}"
                         }
                     }
                 }

@@ -129,15 +129,33 @@ impl BookService {
 
         let file_size = fs::metadata(&dest_file_abs).map_or(0, |m| m.len());
 
+        // Supprimer l'ancien fichier du même format si son chemin différait
+        for old in book
+            .formats
+            .iter()
+            .filter(|f| f.format.eq_ignore_ascii_case(&ext))
+        {
+            if old.filepath != dest_file_rel {
+                if let Some(old_abs) = Self::resolve_within_root(&self.library_path, &old.filepath)
+                {
+                    if old_abs.exists() && old_abs != dest_file_abs {
+                        let _ = fs::remove_file(old_abs);
+                    }
+                }
+            }
+        }
+
         book.formats
             .retain(|f| !f.format.eq_ignore_ascii_case(&ext));
         let fmt = BookFormat::new(ext, target_filename, dest_file_rel, file_size);
         book.add_format(fmt);
+        book.added_at = Utc::now().to_rfc3339();
 
         let saved = self.book_repo.save(&book)?;
 
-        self.record_sync_action(vellum_domain::SyncAction::BookUpdated {
+        self.record_sync_action(vellum_domain::SyncAction::BookCreated {
             book: saved.clone(),
+            formats: saved.formats.clone(),
             tags: saved.tags.clone(),
         });
 

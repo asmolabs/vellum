@@ -503,26 +503,63 @@ pub(crate) fn handle_container_keydown(evt: KeyboardEvent, _ctx: KeyboardNavCont
     }
 }
 
+pub(crate) struct DropHandlerContext {
+    pub book_service: Arc<BookService>,
+    pub is_dragging_files: Signal<bool>,
+    pub ui_locale: Signal<Locale>,
+    pub import_activity: Signal<Option<String>>,
+    pub toast_msg: Signal<Option<(String, bool)>>,
+    pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
+    pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
+    pub on_refresh: EventHandler<()>,
+}
+
 /// Construit le gestionnaire d'import par glisser-déposer.
-pub(crate) fn build_drop_handler(
-    book_service: Arc<BookService>,
-    mut is_dragging_files: Signal<bool>,
-    ui_locale: Signal<Locale>,
-    toast_msg: Signal<Option<(String, bool)>>,
-    mut pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
-    mut pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
-    on_refresh: EventHandler<()>,
-) -> EventHandler<DragEvent> {
+pub(crate) fn build_drop_handler(mut ctx: DropHandlerContext) -> EventHandler<DragEvent> {
     EventHandler::new(move |evt: DragEvent| {
         evt.prevent_default();
-        is_dragging_files.set(false);
+        ctx.is_dragging_files.set(false);
         let paths: Vec<PathBuf> = evt.files().into_iter().map(|f| f.path()).collect();
         if !paths.is_empty() {
-            let bs_task = book_service.clone();
+            let bs_task = ctx.book_service.clone();
+            let loc = *ctx.ui_locale.read();
+            let first_name = paths
+                .first()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("ebook")
+                .to_string();
+            let total = paths.len();
+            let mut activity = ctx.import_activity;
+            let mut pending_dups = ctx.pending_duplicate_imports;
+            let mut pending_sugg = ctx.pending_series_suggestion;
+            let toast_msg = ctx.toast_msg;
+            let on_refresh = ctx.on_refresh;
+            let ui_locale = ctx.ui_locale;
+            activity.set(Some(app_actions::format_import_step(
+                loc,
+                &app_actions::ImportProgressStep::ImportingFile {
+                    done: 1,
+                    total,
+                    filename: first_name,
+                },
+            )));
             spawn(async move {
+                let (progress_tx, mut progress_rx) =
+                    tokio::sync::mpsc::unbounded_channel::<app_actions::ImportProgressStep>();
+                let mut activity_rx = activity;
+                spawn(async move {
+                    while let Some(step) = progress_rx.recv().await {
+                        activity_rx.set(Some(app_actions::format_import_step(loc, &step)));
+                    }
+                });
                 let (ok_count, err_count, _, _, dups, suggestion) =
                     tokio::task::spawn_blocking(move || {
-                        app_actions::import_paths_with_duplicate_check(&bs_task, paths, None)
+                        app_actions::import_paths_with_duplicate_check(
+                            &bs_task,
+                            paths,
+                            Some(&progress_tx),
+                        )
                     })
                     .await
                     .unwrap_or((
@@ -533,16 +570,17 @@ pub(crate) fn build_drop_handler(
                         Vec::new(),
                         None,
                     ));
+                activity.set(None);
                 if ok_count > 0 {
                     on_refresh.call(());
                 }
                 if let Some(s) = suggestion {
-                    pending_series_suggestion.set(Some(s));
+                    pending_sugg.set(Some(s));
                 }
                 if !dups.is_empty() {
-                    let mut cur = pending_duplicate_imports.read().clone();
+                    let mut cur = pending_dups.read().clone();
                     cur.extend(dups);
-                    pending_duplicate_imports.set(cur);
+                    pending_dups.set(cur);
                 }
                 let loc = *ui_locale.read();
                 if err_count == 0 && ok_count > 0 {

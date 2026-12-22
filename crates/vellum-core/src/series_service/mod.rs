@@ -16,8 +16,8 @@ pub use bracket::{
     BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport,
 };
 pub use suggestion::{
-    extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
-    SeriesSuggestionSource, TitleSeriesRule,
+    extract_series_from_title, parse_ai_series_analysis, validate_title_series_pattern,
+    AiSeriesAnalysis, SeriesChoice, SeriesSuggestion, SeriesSuggestionSource, TitleSeriesRule,
 };
 
 /// Cas d'usage liés aux séries, sur les mêmes dépôts que `BookService`

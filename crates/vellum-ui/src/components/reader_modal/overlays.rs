@@ -1,11 +1,15 @@
+use std::sync::Arc;
+
 use crate::state::ReaderSession;
 use dioxus::prelude::*;
 use vellum_core::i18n::{translate, translate_fmt, Locale};
+use vellum_core::BookService;
 
 #[component]
 pub(super) fn ReaderSelectionOverlays(
     mut session: Signal<Option<ReaderSession>>,
     locale: Locale,
+    book_service: Option<Arc<BookService>>,
     mut selected_text: Signal<Option<String>>,
     mut note_mode: Signal<bool>,
     mut note_input: Signal<String>,
@@ -70,10 +74,20 @@ pub(super) fn ReaderSelectionOverlays(
                                     selected_text.set(None);
 
                                     let prompt_text = t.clone();
+                                    let bs_opt = book_service.clone();
                                     spawn(async move {
                                         let res = tokio::task::spawn_blocking(move || {
-                                            vellum_core::define_passage_with_ai(&prompt_text)
-                                        }).await;
+                                            if let Some(bs) = bs_opt {
+                                                let cfg = bs.settings().load_ai_config();
+                                                vellum_core::define_passage_with_ai_config(
+                                                    &prompt_text,
+                                                    &cfg,
+                                                )
+                                            } else {
+                                                vellum_core::define_passage_with_ai(&prompt_text)
+                                            }
+                                        })
+                                        .await;
 
                                         ai_loading.set(false);
                                         match res {

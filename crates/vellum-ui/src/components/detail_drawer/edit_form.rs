@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use dioxus::prelude::*;
-use vellum_core::{translate, Locale};
+use vellum_core::{translate, translate_fmt, BookService, Locale};
 
 use super::SaveMetadataRequest;
 
@@ -16,6 +18,7 @@ fn optional_trimmed(value: &str) -> Option<String> {
 pub fn MetadataEditForm(
     locale: Locale,
     book_id: String,
+    #[props(default)] book_service: Option<Arc<BookService>>,
     mut edit_title: Signal<String>,
     mut edit_author: Signal<String>,
     mut edit_series: Signal<String>,
@@ -28,8 +31,145 @@ pub fn MetadataEditForm(
     on_cancel: EventHandler<()>,
     on_save: EventHandler<SaveMetadataRequest>,
 ) -> Element {
+    let mut ai_detecting = use_signal(|| false);
+    let mut ai_feedback = use_signal(|| None::<(bool, String)>);
+
     rsx! {
         div { class: "stack gap-14 py-4 px-0",
+            if let Some(ref bs) = book_service {
+                div { class: "stack gap-6",
+                    button {
+                        class: "btn btn-secondary fs-xs w-full py-6 px-10",
+                        disabled: *ai_detecting.read(),
+                        onclick: {
+                            let bs = bs.clone();
+                            let bid = book_id.clone();
+                            move |_| {
+                                ai_detecting.set(true);
+                                ai_feedback.set(None);
+                                let bs_task = bs.clone();
+                                let bid_task = bid.clone();
+                                let draft_title = edit_title.read().clone();
+                                let draft_author = edit_author.read().clone();
+                                let draft_desc = edit_description.read().clone();
+                                spawn(async move {
+                                    let res = tokio::task::spawn_blocking(move || {
+                                        let ai_cfg = bs_task.settings().load_ai_config();
+                                        let mut probe = bs_task
+                                            .get_book_by_id(&bid_task)?
+                                            .unwrap_or_else(|| {
+                                                vellum_domain::Book::new(
+                                                    draft_title.clone(),
+                                                    draft_author.clone(),
+                                                )
+                                            });
+                                        if !draft_title.trim().is_empty() {
+                                            probe.title = draft_title;
+                                        }
+                                        if !draft_author.trim().is_empty() {
+                                            probe.author = draft_author;
+                                        }
+                                        if !draft_desc.trim().is_empty() {
+                                            probe.description = Some(draft_desc);
+                                        }
+                                        let analysis = bs_task
+                                            .series()
+                                            .analyze_book_series_with_ai(&probe, &ai_cfg)?;
+                                        Ok::<_, vellum_domain::VellumError>((
+                                            analysis,
+                                            ai_cfg.auto_format_bracket_title,
+                                        ))
+                                    })
+                                    .await;
+                                    ai_detecting.set(false);
+                                    match res {
+                                        Ok(Ok((analysis, auto_bracket))) => {
+                                            if let Some(ref corr_author) = analysis.corrected_author
+                                            {
+                                                if !corr_author.trim().is_empty() {
+                                                    edit_author.set(corr_author.trim().to_string());
+                                                }
+                                            }
+                                            if analysis.is_series {
+                                                if let Some(ref s) = analysis.series {
+                                                    edit_series.set(s.clone());
+                                                    if let Some(idx) = analysis.series_index {
+                                                        let idx_str = if idx.fract() == 0.0 {
+                                                            format!("{}", idx as i64)
+                                                        } else {
+                                                            format!("{idx:.1}")
+                                                        };
+                                                        edit_series_index.set(idx_str);
+                                                    }
+                                                    let base_t = analysis
+                                                        .clean_title
+                                                        .clone()
+                                                        .unwrap_or_else(|| {
+                                                            edit_title.read().clone()
+                                                        });
+                                                    let next_title = if auto_bracket {
+                                                        vellum_core::series_service::apply_series_title_prefix(
+                                                            &base_t,
+                                                            Some(s),
+                                                            analysis.series_index,
+                                                            false,
+                                                        )
+                                                    } else {
+                                                        base_t
+                                                    };
+                                                    edit_title.set(next_title);
+                                                    let msg = analysis.reason.unwrap_or_else(|| {
+                                                        translate_fmt(
+                                                            locale,
+                                                            "drawer.ai_series_found",
+                                                            &[("series", s)],
+                                                        )
+                                                    });
+                                                    ai_feedback.set(Some((true, msg)));
+                                                }
+                                            } else {
+                                                if let Some(ref ct) = analysis.clean_title {
+                                                    edit_title.set(ct.clone());
+                                                }
+                                                let msg = analysis.reason.unwrap_or_else(|| {
+                                                    translate(
+                                                        locale,
+                                                        "drawer.ai_series_standalone",
+                                                    )
+                                                    .to_string()
+                                                });
+                                                ai_feedback.set(Some((true, msg)));
+                                            }
+                                        }
+                                        Ok(Err(e)) => {
+                                            ai_feedback.set(Some((false, e.to_string())));
+                                        }
+                                        Err(e) => {
+                                            ai_feedback.set(Some((false, e.to_string())));
+                                        }
+                                    }
+                                });
+                            }
+                        },
+                        if *ai_detecting.read() {
+                            "{translate(locale, \"drawer.ai_detecting_series\")}"
+                        } else {
+                            "{translate(locale, \"drawer.ai_detect_series_btn\")}"
+                        }
+                    }
+                    if let Some((ok, ref msg)) = *ai_feedback.read() {
+                        div {
+                            class: if ok {
+                                "rounded-md bg-indigo-8 border-indigo-28 text-secondary fs-xs py-6 px-10"
+                            } else {
+                                "rounded-md bg-danger-20 border-c-danger-30 text-danger-fg fs-xs py-6 px-10"
+                            },
+                            "{msg}"
+                        }
+                    }
+                }
+            }
+
             div { class: "drawer-form-group",
                 label { class: "drawer-form-label", {translate(locale, "drawer.form_title")} }
                 input {

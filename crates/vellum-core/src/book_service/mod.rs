@@ -15,8 +15,8 @@ pub use crate::series_service::{
     BracketSeriesScanReport, BracketTitleCandidate, BracketTitleScanReport,
 };
 pub use crate::series_service::{
-    extract_series_from_title, validate_title_series_pattern, SeriesChoice, SeriesSuggestion,
-    SeriesSuggestionSource, TitleSeriesRule,
+    extract_series_from_title, parse_ai_series_analysis, validate_title_series_pattern,
+    AiSeriesAnalysis, SeriesChoice, SeriesSuggestion, SeriesSuggestionSource, TitleSeriesRule,
 };
 pub use crate::settings_service::AppSetting;
 pub use bulk_regex::{BulkRegexChange, BulkRegexReport, BulkRegexRequest, RegexTargetField};
@@ -383,26 +383,53 @@ impl BookService {
         title: &str,
         author: &str,
     ) -> VellumResult<Option<DuplicateBookInfo>> {
+        self.find_duplicate_match(title, author, None, None, None)
+    }
+
+    /// Recherche un doublon en bibliothèque en tenant compte :
+    /// - des titres déjà renommés avec préfixe `[Série-Tome]` ou `[Série-Langue-Tome]` ;
+    /// - des sous-titres de série (`Titre : Une saga...`, `Série - Tome X - Titre`, `Titre (Série #X)`) ;
+    /// - des accents, apostrophes typographiques et noms d'auteurs inversés (`Nom, Prénom`) ;
+    /// - de la non-confusion entre deux tomes distincts d'une même série.
+    pub fn find_duplicate_match(
+        &self,
+        title: &str,
+        author: &str,
+        incoming_series: Option<&str>,
+        incoming_index: Option<f64>,
+        exclude_book_id: Option<&str>,
+    ) -> VellumResult<Option<DuplicateBookInfo>> {
         let books = self.book_repo.find_all()?;
-        let clean_title = title.trim().to_lowercase();
-        let clean_author = author.trim().to_lowercase();
+        let inc_vol = incoming_index.or_else(|| extract_title_volume_hint(title));
 
         for b in books {
-            let mut matches = Vec::new();
-            let b_title = b.title.trim().to_lowercase();
-            let b_author = b.author.trim().to_lowercase();
-
-            if !clean_title.is_empty() && b_title == clean_title {
-                matches.push("title".to_string());
+            if exclude_book_id.is_some_and(|ex| ex == b.id) {
+                continue;
             }
-            if !clean_author.is_empty() && b_author == clean_author {
-                matches.push("author".to_string());
+            if !duplicate_authors_match(author, &b.author) {
+                continue;
             }
 
-            if !matches.is_empty() && matches.len() == 2 {
+            let b_vol = b
+                .series_index
+                .or_else(|| extract_title_volume_hint(&b.title));
+            if let (Some(v1), Some(v2)) = (inc_vol, b_vol) {
+                if (v1 - v2).abs() > 0.01 {
+                    continue;
+                }
+            }
+
+            let series_ctx = incoming_series.or(b.series.as_deref());
+            let inc_keys = duplicate_title_keys(title, author, series_ctx);
+            if inc_keys.is_empty() {
+                continue;
+            }
+            let b_keys = duplicate_title_keys(&b.title, &b.author, b.series.as_deref());
+
+            if inc_keys.iter().any(|k| b_keys.contains(k)) {
                 return Ok(Some(DuplicateBookInfo {
                     existing_book: b,
-                    matching_fields: matches,
+                    matching_fields: vec!["title".to_string(), "author".to_string()],
                 }));
             }
         }
@@ -465,7 +492,13 @@ impl BookService {
             }
         }
 
-        if let Some(dup) = self.check_duplicate(&title, &author)? {
+        if let Some(dup) = self.find_duplicate_match(
+            &title,
+            &author,
+            meta.series.as_deref(),
+            meta.series_index,
+            None,
+        )? {
             return Ok(Some((title, author, dup)));
         }
         Ok(None)
@@ -562,9 +595,217 @@ impl BookService {
     }
 }
 
+fn fold_duplicate_key(raw: &str) -> String {
+    let folded = vellum_domain::text::fold_diacritics(&raw.to_lowercase());
+    folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_unknown_dup_author(author: &str) -> bool {
+    matches!(
+        fold_duplicate_key(author).as_str(),
+        "" | "auteur inconnu" | "unknown" | "unknown author" | "inconnu"
+    )
+}
+
+fn duplicate_authors_match(a1: &str, a2: &str) -> bool {
+    if is_unknown_dup_author(a1) || is_unknown_dup_author(a2) {
+        return false;
+    }
+    let k1 = fold_duplicate_key(a1);
+    let k2 = fold_duplicate_key(a2);
+    if k1 == k2 {
+        return true;
+    }
+    let mut t1: Vec<&str> = k1
+        .split_whitespace()
+        .filter(|w| w.len() >= 2 && !matches!(*w, "et" | "and"))
+        .collect();
+    let mut t2: Vec<&str> = k2
+        .split_whitespace()
+        .filter(|w| w.len() >= 2 && !matches!(*w, "et" | "and"))
+        .collect();
+    if t1.is_empty() || t2.is_empty() {
+        return false;
+    }
+    t1.sort_unstable();
+    t2.sort_unstable();
+    t1 == t2
+}
+
+fn extract_title_volume_hint(raw_title: &str) -> Option<f64> {
+    static VOL_HINT_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)(?:\b(?:tome|vol(?:ume)?\.?|book|livre|part(?:ie)?|t\.?)\s*|#\s*)(\d+(?:\.\d+)?)\b",
+        )
+        .expect("valid volume hint regex")
+    });
+
+    if let Some((_, Some(idx), _, _)) = crate::extract_series_from_title(raw_title) {
+        return Some(idx);
+    }
+    VOL_HINT_RE
+        .captures(raw_title)
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse::<f64>().ok())
+}
+
+fn push_dup_key(out: &mut Vec<String>, candidate: &str) {
+    let k = fold_duplicate_key(candidate);
+    if !k.is_empty() && !out.contains(&k) {
+        out.push(k);
+    }
+}
+
+fn duplicate_title_keys(
+    raw_title: &str,
+    raw_author: &str,
+    series_opt: Option<&str>,
+) -> Vec<String> {
+    static LEADING_BRACKET_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^\[[^\]]+\]\s*[-–—:_]*\s*").expect("valid leading bracket regex")
+    });
+    static TRAILING_BRACKET_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"\s*\[[^\]]+\]\s*$").expect("valid trailing bracket regex")
+        });
+    static TRAILING_PAREN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\s*\([^()]+\)\s*$").expect("valid trailing paren regex")
+    });
+
+    let trimmed = raw_title.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    let series_folded = series_opt.map(fold_duplicate_key).filter(|s| !s.is_empty());
+    let author_folded = fold_duplicate_key(raw_author);
+
+    let mut base_candidates: Vec<String> = Vec::new();
+    base_candidates.push(trimmed.to_string());
+
+    if let Some(s) = series_opt {
+        let stripped_series = crate::series_service::strip_series_title_prefix(trimmed, s);
+        if stripped_series != trimmed && !stripped_series.trim().is_empty() {
+            base_candidates.push(stripped_series);
+        }
+    }
+
+    let no_brackets = TRAILING_BRACKET_RE
+        .replace(&LEADING_BRACKET_RE.replace(trimmed, ""), "")
+        .trim()
+        .to_string();
+    if !no_brackets.is_empty() && !base_candidates.contains(&no_brackets) {
+        base_candidates.push(no_brackets);
+    }
+
+    if let Some((_, _, Some(extracted_clean), _)) = crate::extract_series_from_title(trimmed) {
+        if !base_candidates.contains(&extracted_clean) {
+            base_candidates.push(extracted_clean);
+        }
+    }
+
+    let mut keys = Vec::new();
+    for cand in &base_candidates {
+        push_dup_key(&mut keys, cand);
+
+        // Retirer un éventuel préfixe "Auteur - Titre"
+        for sep in [" - ", " – ", " — ", ": "] {
+            if let Some((head, tail)) = cand.split_once(sep) {
+                let head_f = fold_duplicate_key(head);
+                if !author_folded.is_empty()
+                    && (head_f == author_folded || duplicate_authors_match(head, raw_author))
+                    && !tail.trim().is_empty()
+                {
+                    push_dup_key(&mut keys, tail);
+                }
+            }
+        }
+
+        // Retirer un sous-titre après `:` / ` — ` / ` - ` (ex: "Sea of Severed Souls: A Fire & Coal Saga")
+        // uniquement si la tête n'est pas simplement le nom de la série elle-même.
+        for sep in [":", " — ", " – ", " - "] {
+            if let Some((head, _tail)) = cand.split_once(sep) {
+                let head_f = fold_duplicate_key(head);
+                let is_just_series = series_folded.as_deref() == Some(head_f.as_str());
+                if head_f.chars().count() >= 4 && !is_just_series {
+                    push_dup_key(&mut keys, head);
+                }
+            }
+        }
+
+        // Retirer une mention finale entre parenthèses (ex: "Sea of Severed Souls (A Fire & Coal Saga)")
+        let no_paren = TRAILING_PAREN_RE.replace(cand, "").trim().to_string();
+        if no_paren != *cand {
+            let head_f = fold_duplicate_key(&no_paren);
+            let is_just_series = series_folded.as_deref() == Some(head_f.as_str());
+            if head_f.chars().count() >= 4 && !is_just_series {
+                push_dup_key(&mut keys, &no_paren);
+            }
+        }
+    }
+
+    keys
+}
+
 #[cfg(test)]
 mod tests {
-    use super::BookService;
+    use super::{
+        duplicate_authors_match, duplicate_title_keys, extract_title_volume_hint, BookService,
+    };
+
+    #[test]
+    fn test_duplicate_keys_match_bracketed_series_and_subtitles() {
+        let existing_keys = duplicate_title_keys(
+            "[A Fire & Coal Saga-01] Sea of Severed Souls",
+            "Daniel Parra",
+            Some("A Fire & Coal Saga"),
+        );
+        let incoming_keys = duplicate_title_keys(
+            "Sea of Severed Souls: A Fire & Coal Saga",
+            "Daniel Parra",
+            Some("A Fire & Coal Saga"),
+        );
+        assert!(
+            incoming_keys.iter().any(|k| existing_keys.contains(k)),
+            "existing={existing_keys:?}, incoming={incoming_keys:?}"
+        );
+
+        let k_clancy_existing = duplicate_title_keys(
+            "[Jack Ryan-EN-13] Command Authority",
+            "Tom Clancy",
+            Some("Jack Ryan"),
+        );
+        let k_clancy_incoming = duplicate_title_keys(
+            "Tom Clancy - Command Authority",
+            "Clancy, Tom",
+            Some("Jack Ryan"),
+        );
+        assert!(duplicate_authors_match("Tom Clancy", "Clancy, Tom"));
+        assert!(k_clancy_incoming
+            .iter()
+            .any(|k| k_clancy_existing.contains(k)));
+
+        // Série en tête avant `:` ne doit PAS produire une fausse clé générique égale à la série
+        let series_head_1 = duplicate_title_keys(
+            "A Fire & Coal Saga: Book 1",
+            "Daniel Parra",
+            Some("A Fire & Coal Saga"),
+        );
+        let series_head_2 = duplicate_title_keys(
+            "A Fire & Coal Saga: Book 2",
+            "Daniel Parra",
+            Some("A Fire & Coal Saga"),
+        );
+        assert!(!series_head_1.iter().any(|k| series_head_2.contains(k)));
+        assert_eq!(
+            extract_title_volume_hint("A Fire & Coal Saga: Book 2"),
+            Some(2.0)
+        );
+    }
 
     #[test]
     fn test_sanitize_filename_blocks_traversal_and_control_chars() {

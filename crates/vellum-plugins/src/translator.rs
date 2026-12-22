@@ -31,7 +31,7 @@ impl EpubTranslatorPlugin {
             descriptor: PluginDescriptor {
                 id: "epub-translator-fr".to_string(),
                 name: "Traducteur EPUB Multi-Agents".to_string(),
-                description: "Pipeline de traduction littéraire avancée d'ebooks EPUB via LLM (Ollama, LM Studio, OpenAI) avec agents Planificateur (charte éditoriale), Glossaire terminologique et Relecteur QA.".to_string(),
+                description: "Pipeline de traduction littéraire avancée d'ebooks EPUB via IA (Antigravity agy, Claude CLI, Gemini CLI, Ollama, LM Studio, OpenAI) avec agents Planificateur (charte éditoriale), Glossaire terminologique et Relecteur QA.".to_string(),
                 version: "1.0.0".to_string(),
                 plugin_type: PluginType::Transformation,
                 external: false,
@@ -52,14 +52,16 @@ impl EpubTranslatorPlugin {
                         "ai_provider",
                         "Fournisseur d'IA",
                         "select",
-                        json!("Local Ollama"),
-                        "Sélectionnez le moteur LLM d'exécution.",
+                        json!("Antigravity CLI (agy)"),
+                        "Sélectionnez le moteur IA d'exécution (CLI local ou API HTTP).",
                     )
                     .with_options(vec![
+                        "Antigravity CLI (agy)",
+                        "Claude CLI (claude)",
+                        "Gemini CLI (gemini)",
                         "Local Ollama",
                         "LM Studio",
                         "OpenAI (GPT-4o)",
-                        "DeepL API",
                         "Custom OpenAI-compatible",
                     ]),
                     ConfigField::new(

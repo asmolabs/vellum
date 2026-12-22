@@ -2258,6 +2258,7 @@ select option {
 .anim-fade-in-down { animation: fadeInDown 0.2s ease; }
 .anim-pulse { animation: pulse 1s infinite; }
 .anim-spin { animation: spin 1s linear infinite; }
+.cursor-wait { cursor: wait; }
 .bg-accent { background: var(--accent-primary); }
 .bg-accent-glow { background: var(--accent-glow); }
 .bg-amber-16 { background: rgba(var(--amber-rgb), 0.16); }

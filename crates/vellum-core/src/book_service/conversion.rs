@@ -242,16 +242,31 @@ impl BookService {
         let target_filename = format!("{clean_title}.epub");
         let dest_abs = new_book_dir.join(&target_filename);
 
+        let ai_cfg = self.settings().load_ai_config();
         let mut config: HashMap<String, String> = HashMap::new();
         config.insert("targetLanguage".to_string(), req.target_lang.to_string());
         config.insert("provider".to_string(), req.provider.to_string());
         config.insert("model".to_string(), req.model.to_string());
-        if let Some(u) = req.base_url {
+        if let Some(u) = req.base_url.filter(|s| !s.trim().is_empty()) {
             config.insert("baseUrl".to_string(), u.to_string());
+        } else if !ai_cfg.http_base_url.trim().is_empty() {
+            config.insert("baseUrl".to_string(), ai_cfg.http_base_url.clone());
         }
-        if let Some(k) = req.api_key {
+        if let Some(k) = req.api_key.filter(|s| !s.trim().is_empty()) {
             config.insert("apiKey".to_string(), k.to_string());
+        } else if let Some(ref saved_key) = ai_cfg.api_key {
+            config.insert("apiKey".to_string(), saved_key.clone());
         }
+        if !ai_cfg.cli_binary.trim().is_empty()
+            && vellum_domain::AiBackendKind::from_code_or_label(req.provider) == ai_cfg.backend
+        {
+            config.insert("cliBinary".to_string(), ai_cfg.cli_binary.clone());
+        }
+        config.insert("cliArgs".to_string(), ai_cfg.custom_cli_args);
+        config.insert(
+            "cliUseStdin".to_string(),
+            ai_cfg.custom_cli_use_stdin.to_string(),
+        );
         config.insert("bilingualMode".to_string(), req.bilingual_mode.to_string());
 
         vellum_plugins::translator::pipeline::translate_epub(&epub_path, &dest_abs, &config)?;

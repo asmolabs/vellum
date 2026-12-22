@@ -37,16 +37,19 @@ pub fn SeriesSuggestionModal(
             .unwrap_or_else(|| suggestion.original_title.clone())
     });
 
-    // Panneau de règles personnalisées
+    // Panneau de règles personnalisées & état IA
     let mut rules_open = use_signal(|| false);
     let mut rules = use_signal(|| book_service.series().get_title_series_rules());
     let mut rule_name = use_signal(String::new);
     let mut rule_pattern = use_signal(String::new);
     let mut rule_template = use_signal(|| "{title}".to_string());
     let mut rule_error = use_signal(|| None::<String>);
+    let mut ai_loading = use_signal(|| false);
+    let mut ai_status = use_signal(|| None::<(bool, String)>);
 
     let cur = current_suggestion.read().clone();
     let subtitle_key = match cur.source {
+        SeriesSuggestionSource::AiAssistant => "series_suggest.subtitle_ai",
         SeriesSuggestionSource::CustomRule
         | SeriesSuggestionSource::TitleBracket
         | SeriesSuggestionSource::TitlePattern => "series_suggest.subtitle_title",
@@ -119,16 +122,119 @@ pub fn SeriesSuggestionModal(
                     }
                 }
 
-                // Imported book info
-                div { class: "stack rounded-lg bg-card border-subtle gap-3 py-10 px-12",
-                    span { class: "fs-xs font-semibold muted uppercase tracking-04px",
-                        "{translate(locale, \"series_suggest.book_label\")}"
+                // Imported book info + bouton d'analyse IA à la demande
+                div { class: "row justify-between items-center rounded-lg bg-card border-subtle gap-10 py-10 px-12",
+                    div { class: "stack gap-3 flex-1 min-w-0",
+                        span { class: "fs-xs font-semibold muted uppercase tracking-04px",
+                            "{translate(locale, \"series_suggest.book_label\")}"
+                        }
+                        span { class: "fs-base font-semibold text-primary",
+                            "{cur.original_title}"
+                        }
+                        span { class: "fs-sm text-secondary",
+                            "{cur.author}"
+                        }
                     }
-                    span { class: "fs-base font-semibold text-primary",
-                        "{cur.original_title}"
+                    button {
+                        class: "btn btn-secondary fs-xs py-6 px-10 nowrap",
+                        disabled: *ai_loading.read(),
+                        onclick: {
+                            let bs = book_service.clone();
+                            let bid = book_id.clone();
+                            move |_| {
+                                ai_loading.set(true);
+                                ai_status.set(None);
+                                let bs_task = bs.clone();
+                                let bid_task = bid.clone();
+                                spawn(async move {
+                                    let res = tokio::task::spawn_blocking(move || {
+                                        let ai_cfg = bs_task.settings().load_ai_config();
+                                        let book = bs_task
+                                            .get_book_by_id(&bid_task)?
+                                            .ok_or_else(|| {
+                                                vellum_domain::VellumError::BookNotFound(
+                                                    bid_task.clone(),
+                                                )
+                                            })?;
+                                        let sugg = bs_task
+                                            .series()
+                                            .suggest_series_for_book_with_ai(&book, &ai_cfg)?;
+                                        Ok::<_, vellum_domain::VellumError>((
+                                            sugg,
+                                            ai_cfg.auto_format_bracket_title,
+                                        ))
+                                    })
+                                    .await;
+                                    ai_loading.set(false);
+                                    match res {
+                                        Ok(Ok((Some(next), auto_rename))) => {
+                                            let is_ai =
+                                                next.source == SeriesSuggestionSource::AiAssistant;
+                                            let reason = next
+                                                .choices
+                                                .first()
+                                                .and_then(|c| c.rule_name.clone());
+                                            selected_choice_idx.set(0);
+                                            series_input.set(next.suggested_series.clone());
+                                            index_input.set(
+                                                next.suggested_index
+                                                    .map(|i| {
+                                                        if i.fract() == 0.0 {
+                                                            format!("{}", i as i64)
+                                                        } else {
+                                                            format!("{i:.1}")
+                                                        }
+                                                    })
+                                                    .unwrap_or_default(),
+                                            );
+                                            if let Some(ref ct) = next.suggested_clean_title {
+                                                rename_checked.set(auto_rename);
+                                                clean_title_input.set(ct.clone());
+                                            }
+                                            current_suggestion.set(next);
+                                            if !is_ai {
+                                                ai_status.set(Some((
+                                                    true,
+                                                    translate(locale, "series_suggest.ai_standalone")
+                                                        .to_string(),
+                                                )));
+                                            } else if let Some(msg) = reason {
+                                                ai_status.set(Some((true, msg)));
+                                            }
+                                        }
+                                        Ok(Ok((None, _))) => {
+                                            ai_status.set(Some((
+                                                true,
+                                                translate(locale, "series_suggest.ai_standalone")
+                                                    .to_string(),
+                                            )));
+                                        }
+                                        Ok(Err(e)) => {
+                                            ai_status.set(Some((false, e.to_string())));
+                                        }
+                                        Err(e) => {
+                                            ai_status.set(Some((false, e.to_string())));
+                                        }
+                                    }
+                                });
+                            }
+                        },
+                        if *ai_loading.read() {
+                            "{translate(locale, \"series_suggest.asking_ai\")}"
+                        } else {
+                            "{translate(locale, \"series_suggest.ask_ai_btn\")}"
+                        }
                     }
-                    span { class: "fs-sm text-secondary",
-                        "{cur.author}"
+                }
+
+                if let Some((ok, ref msg)) = *ai_status.read() {
+                    div {
+                        class: if ok {
+                            "rounded-lg bg-indigo-8 border-indigo-28 text-secondary fs-xs py-8 px-12"
+                        } else {
+                            "rounded-lg bg-danger-20 border-c-danger-30 text-danger-fg fs-xs py-8 px-12"
+                        },
+                        "{msg}"
                     }
                 }
 
@@ -265,6 +371,32 @@ pub fn SeriesSuggestionModal(
                                 class: "input",
                                 value: "{clean_title_input}",
                                 oninput: move |e| clean_title_input.set(e.value()),
+                            }
+                            {
+                                let preview_series = series_input.read().trim().to_string();
+                                let preview_idx = index_input.read().trim().parse::<f64>().ok();
+                                let preview_base = clean_title_input.read().trim().to_string();
+                                let final_preview = if preview_series.is_empty() || preview_base.is_empty() {
+                                    preview_base
+                                } else {
+                                    vellum_core::series_service::apply_series_title_prefix(
+                                        &preview_base,
+                                        Some(&preview_series),
+                                        preview_idx,
+                                        false,
+                                    )
+                                };
+                                rsx! {
+                                    if !final_preview.is_empty() {
+                                        div { class: "fs-xs text-accent font-semibold mt-2",
+                                            {translate_fmt(
+                                                locale,
+                                                "series_suggest.final_preview",
+                                                &[("title", &final_preview)],
+                                            )}
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

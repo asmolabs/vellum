@@ -57,31 +57,38 @@ pub(super) fn build_library_handlers(
             );
 
             if let Some(paths) = files {
+                if paths.is_empty() {
+                    return;
+                }
                 let bs_cloned = bs.clone();
                 let mut pending_dups = ctx.pending_duplicate_imports;
+                let mut activity = ctx.import_activity;
+                let first_name = paths
+                    .first()
+                    .and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("ebook")
+                    .to_string();
+                let total = paths.len();
+                activity.set(Some(super::format_import_step(
+                    locale,
+                    &super::ImportProgressStep::ImportingFile {
+                        done: 1,
+                        total,
+                        filename: first_name,
+                    },
+                )));
+
                 spawn(async move {
-                    // Progress n/N streamed from the blocking import thread to the toast
-                    let total = paths.len();
                     let (progress_tx, mut progress_rx) =
-                        tokio::sync::mpsc::unbounded_channel::<usize>();
-                    let mut toast = ctx.toast_msg;
-                    if total > 1 {
-                        spawn(async move {
-                            while let Some(done) = progress_rx.recv().await {
-                                toast.set(Some((
-                                    translate_fmt(
-                                        locale,
-                                        "actions.import_progress",
-                                        &[
-                                            ("done", &done.to_string()),
-                                            ("total", &total.to_string()),
-                                        ],
-                                    ),
-                                    true,
-                                )));
-                            }
-                        });
-                    }
+                        tokio::sync::mpsc::unbounded_channel::<super::ImportProgressStep>();
+                    let mut activity_rx = activity;
+                    spawn(async move {
+                        while let Some(step) = progress_rx.recv().await {
+                            activity_rx.set(Some(super::format_import_step(locale, &step)));
+                        }
+                    });
+
                     let res = tokio::task::spawn_blocking(move || {
                         super::import_paths_with_duplicate_check(
                             &bs_cloned,
@@ -90,6 +97,7 @@ pub(super) fn build_library_handlers(
                         )
                     })
                     .await;
+                    activity.set(None);
 
                     match res {
                         Ok((ok_count, err_count, last_title, last_err, dups, suggestion)) => {
@@ -732,9 +740,21 @@ pub(super) fn build_library_handlers(
                     crate::platform::pick_folder(translate(locale, "actions.import_folder_title"))
                 {
                     let bs_c = bs.clone();
+                    let mut activity = ctx.import_activity;
+                    let folder_name = folder
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("dossier")
+                        .to_string();
+                    activity.set(Some(translate_fmt(
+                        locale,
+                        "import.busy_folder",
+                        &[("name", &folder_name)],
+                    )));
                     spawn(async move {
                         let res =
                             tokio::task::spawn_blocking(move || bs_c.import_folder(&folder)).await;
+                        activity.set(None);
                         match res {
                             Ok(Ok(imported)) => {
                                 on_refresh.call(());

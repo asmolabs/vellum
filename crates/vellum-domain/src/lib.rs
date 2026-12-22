@@ -10,6 +10,7 @@
 //! - Les contrats de plugins ([`BookFormatPlugin`], [`BookConverterPlugin`], [`DeviceSyncPlugin`], [`MetadataEnricherPlugin`])
 //! - Les configurations ([`AppConfig`], [`SmtpConfig`], [`LitestreamConfig`], [`CloudSyncConfig`]) et erreurs ([`VellumError`])
 
+pub mod ai;
 pub mod config;
 pub mod entity;
 pub mod epub;
@@ -25,6 +26,7 @@ pub mod sync;
 pub mod template;
 pub mod text;
 
+pub use ai::{tokenize_cli_args_template, AiAssistantConfig, AiBackendKind};
 pub use config::{
     default_data_dir, load_connection_profile, save_connection_profile, AppConfig,
     ConnectionProfile, LitestreamConfig, SmtpConfig,

@@ -248,6 +248,7 @@ fn App() -> Element {
     let pending_series_suggestion = use_signal(|| None::<vellum_core::SeriesSuggestion>);
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
+    let import_activity = use_signal(|| None::<String>);
     let toast_msg = use_signal(|| None::<(String, bool)>);
     let pending_duplicate_imports = use_signal(Vec::<state::PendingDuplicateImport>::new);
     let mut pending_confirm = use_signal(|| None::<components::ConfirmRequest>);
@@ -454,6 +455,7 @@ fn App() -> Element {
         pending_series_suggestion,
         calibre_import_path,
         ui_locale,
+        import_activity,
         toast_msg,
         pending_duplicate_imports,
         pending_confirm,
@@ -523,15 +525,16 @@ fn App() -> Element {
         ui_locale,
         toast_msg,
     );
-    let drop_handler = app_effects::build_drop_handler(
-        book_service.clone(),
+    let drop_handler = app_effects::build_drop_handler(app_effects::DropHandlerContext {
+        book_service: book_service.clone(),
         is_dragging_files,
         ui_locale,
+        import_activity,
         toast_msg,
         pending_duplicate_imports,
         pending_series_suggestion,
-        actions.overlay_handlers.on_refresh,
-    );
+        on_refresh: actions.overlay_handlers.on_refresh,
+    });
 
     let plugin_descriptors = book_service.plugin_service().list_descriptors();
 
@@ -583,6 +586,7 @@ fn App() -> Element {
         pending_series_suggestion,
         calibre_import_path,
         toast_msg,
+        import_activity,
         pending_duplicate_imports,
         on_device_book_ids,
     };
@@ -888,6 +892,8 @@ fn App() -> Element {
                             embedded: true,
                             on_close: move |_| view_mode.set(ViewMode::Home),
                             on_updated: move |_| actions.overlay_handlers.on_refresh.call(()),
+                            on_select_book: move |b| selected_book.set(Some(b)),
+                            on_read_book: actions.on_read,
                         }
                     } else if filtered_books.read().is_empty() {
                         div {
@@ -1079,6 +1085,7 @@ fn App() -> Element {
                         DetailDrawer {
                             locale: *ui_locale.read(),
                             book: book.clone(),
+                            book_service: Some(book_service.clone()),
                             convertible_formats: convertible,
                             connected_devices: connected_devices.read().clone(),
                             on_close: move |_| selected_book.set(None),

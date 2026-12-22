@@ -69,14 +69,26 @@ impl TitleSeriesRule {
     }
 }
 
-/// Origine de la suggestion de série lors de l'import d'un livre.
+/// Origine de la suggestion de série lors de l'import ou de l'analyse d'un livre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SeriesSuggestionSource {
+    AiAssistant,
     CustomRule,
     TitleBracket,
     TitlePattern,
     LibraryAuthor,
     LibraryTitleMatch,
+}
+
+/// Résultat structuré d'une analyse bibliographique par l'assistant IA (`agy`, `claude`, etc.).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AiSeriesAnalysis {
+    pub is_series: bool,
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    pub clean_title: Option<String>,
+    pub corrected_author: Option<String>,
+    pub reason: Option<String>,
 }
 
 /// Une proposition individuelle de série (avec tome et titre reformatté éventuels).
@@ -507,6 +519,437 @@ impl SeriesService {
 
         Ok(saved)
     }
+
+    /// Interroge le moteur IA configuré (`agy`, `claude`, `gemini`, CLI personnalisé ou HTTP)
+    /// pour identifier la série, le numéro de tome et le titre propre d'un livre.
+    pub fn analyze_book_series_with_ai(
+        &self,
+        book: &Book,
+        ai_config: &vellum_domain::AiAssistantConfig,
+    ) -> VellumResult<AiSeriesAnalysis> {
+        let all_books = self.book_repo.find_all()?;
+        let mut all_series_set = BTreeSet::new();
+        let target_author_key = author_words_key(&book.author);
+        let mut author_series_volumes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+        for b in &all_books {
+            if let Some(ref s) = b.series {
+                let clean_s = s.trim();
+                if clean_s.is_empty() {
+                    continue;
+                }
+                all_series_set.insert(clean_s.to_string());
+                if b.id != book.id
+                    && !target_author_key.is_empty()
+                    && author_words_key(&b.author) == target_author_key
+                {
+                    let entry = author_series_volumes
+                        .entry(clean_s.to_string())
+                        .or_default();
+                    if let Some(idx) = b.series_index {
+                        let lbl = format_index(Some(idx));
+                        if !lbl.is_empty() && !entry.contains(&lbl) {
+                            entry.push(lbl);
+                        }
+                    }
+                }
+            }
+        }
+
+        let existing_series: Vec<String> = all_series_set.into_iter().collect();
+
+        let author_series_summary = if author_series_volumes.is_empty() {
+            "Aucune série enregistrée pour cet auteur dans la bibliothèque.".to_string()
+        } else {
+            author_series_volumes
+                .into_iter()
+                .map(|(s, mut vols)| {
+                    vols.sort_by(|a, b| {
+                        a.parse::<f64>()
+                            .unwrap_or(0.0)
+                            .partial_cmp(&b.parse::<f64>().unwrap_or(0.0))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    if vols.is_empty() {
+                        format!("- {s}")
+                    } else {
+                        let sample: Vec<String> = vols.into_iter().take(20).collect();
+                        format!("- {s} (tomes déjà présents: {})", sample.join(", "))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let plain_desc = book
+            .description
+            .as_deref()
+            .map(|d| {
+                ammonia::Builder::new()
+                    .tags(HashSet::new())
+                    .clean(d)
+                    .to_string()
+            })
+            .unwrap_or_default();
+        let desc_excerpt: String = plain_desc.trim().chars().take(500).collect();
+        let filename_hint = book.formats.first().map_or("", |f| f.filename.as_str());
+        let lang_hint = book.language.as_deref().unwrap_or("inconnue");
+
+        let system_prompt = "Tu es un bibliothécaire expert en séries littéraires (francophones et anglophones). \
+À partir des métadonnées d'un ebook, détermine s'il appartient à une série de livres, son numéro exact de tome, et son titre propre nettoyé. \
+RÈGLES STRICTES : \
+1. Réponds UNIQUEMENT par un objet JSON valide, sans texte autour ni balises markdown. \
+2. Si une série correspond à l'une des séries existantes de l'auteur dans la bibliothèque fournie, RÉUTILISE EXACTEMENT son nom orthographié à l'identique. \
+3. Si c'est un roman indépendant (standalone), mets \"is_series\": false, \"series\": null, \"series_index\": null. \
+4. Dans \"clean_title\", donne le titre pur de l'ouvrage dans sa langue, SANS préfixe de série entre crochets, SANS mention \"Tome X\" / \"Book X\" / \"Vol. X\", SANS répétition du nom d'auteur ni extension de fichier. \
+5. Dans \"corrected_author\", indique le vrai nom \"Prénom Nom\" uniquement si l'auteur actuel est vide, \"Auteur inconnu\" ou manifestement inversé/bruité ; sinon null. \
+Schéma JSON attendu : {\"is_series\": boolean, \"series\": string|null, \"series_index\": number|null, \"clean_title\": string, \"corrected_author\": string|null, \"reason\": string}";
+
+        let user_prompt = format!(
+            "Métadonnées du livre :\n\
+- Titre actuel : {}\n\
+- Auteur actuel : {}\n\
+- Langue : {}\n\
+- Série déjà présente dans le fichier : {}\n\
+- Tome déjà présent dans le fichier : {}\n\
+- Nom de fichier : {}\n\
+- Éditeur / Date / ISBN : {} / {} / {}\n\
+- Résumé (extrait) : {}\n\n\
+Séries existantes de cet auteur dans la bibliothèque Vellum :\n{}",
+            book.title.trim(),
+            book.author.trim(),
+            lang_hint,
+            book.series.as_deref().unwrap_or("(aucune)"),
+            book.series_index
+                .map_or_else(|| "(aucun)".to_string(), |i| format_index(Some(i))),
+            filename_hint,
+            book.publisher.as_deref().unwrap_or("-"),
+            book.publish_date.as_deref().unwrap_or("-"),
+            book.isbn.as_deref().unwrap_or("-"),
+            if desc_excerpt.is_empty() {
+                "(aucun)"
+            } else {
+                &desc_excerpt
+            },
+            author_series_summary
+        );
+
+        let mut client =
+            vellum_plugins::translator::llm_client::LlmClient::from_ai_config(ai_config, 0.1);
+        client.timeout = std::time::Duration::from_secs(45);
+        let raw_response = client.chat(system_prompt, &user_prompt)?;
+
+        let mut analysis = parse_ai_series_analysis(&raw_response)?;
+
+        // Aligner la casse / graphie sur une série déjà existante dans la bibliothèque
+        if let Some(ref ai_series) = analysis.series {
+            if let Some(existing) = existing_series
+                .iter()
+                .find(|s| s.eq_ignore_ascii_case(ai_series.trim()))
+            {
+                analysis.series = Some(existing.clone());
+            }
+        }
+
+        // S'assurer que clean_title ne garde pas de préfixe entre crochets redondant
+        if let Some(ref ct) = analysis.clean_title {
+            let stripped = RE_BRACKET_PREFIX.replace(ct.trim(), "").trim().to_string();
+            if !stripped.is_empty() {
+                analysis.clean_title = Some(stripped);
+            }
+        }
+
+        Ok(analysis)
+    }
+
+    /// Combine l'analyse IA et les règles déterministes pour produire une `SeriesSuggestion` complète.
+    pub fn suggest_series_for_book_with_ai(
+        &self,
+        book: &Book,
+        ai_config: &vellum_domain::AiAssistantConfig,
+    ) -> VellumResult<Option<SeriesSuggestion>> {
+        let det = self.suggest_series_for_book(book)?;
+        let analysis = self.analyze_book_series_with_ai(book, ai_config)?;
+
+        let all_existing = if let Some(ref d) = det {
+            d.existing_series.clone()
+        } else {
+            let mut set = BTreeSet::new();
+            for b in self.book_repo.find_all()? {
+                if let Some(s) = b.series {
+                    let c = s.trim();
+                    if !c.is_empty() {
+                        set.insert(c.to_string());
+                    }
+                }
+            }
+            set.into_iter().collect()
+        };
+
+        let mut choices = Vec::new();
+        let mut seen = HashSet::new();
+
+        if analysis.is_series {
+            if let Some(series_name) = analysis
+                .series
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let clean_title = analysis
+                    .clean_title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(String::from);
+                push_unique_choice(
+                    &mut choices,
+                    &mut seen,
+                    SeriesChoice {
+                        series: series_name.to_string(),
+                        series_index: analysis.series_index.or(book.series_index),
+                        clean_title,
+                        source: SeriesSuggestionSource::AiAssistant,
+                        rule_name: Some(analysis.reason.unwrap_or_else(|| "✨ IA".to_string())),
+                    },
+                );
+            }
+        }
+
+        if let Some(det_sugg) = det {
+            for c in det_sugg.choices {
+                push_unique_choice(&mut choices, &mut seen, c);
+            }
+        }
+
+        let Some(primary) = choices.first().cloned() else {
+            return Ok(None);
+        };
+
+        Ok(Some(SeriesSuggestion {
+            book_id: book.id.clone(),
+            original_title: book.title.clone(),
+            author: book.author.clone(),
+            suggested_series: primary.series,
+            suggested_index: primary.series_index,
+            suggested_clean_title: primary.clean_title,
+            source: primary.source,
+            choices,
+            existing_series: all_existing,
+        }))
+    }
+
+    /// Utilisé automatiquement lors de l'import d'un livre :
+    /// - Si une règle déterministe explicite du titre (`[Série-01]`, `Tome X`, règle regex) a déjà trouvé la série et le tome, on la retourne immédiatement.
+    /// - Sinon, si l'option IA à l'import est activée et que le moteur IA est prêt, on interroge l'IA en repli gracieux.
+    pub fn suggest_series_on_import(
+        &self,
+        book: &Book,
+        ai_config: &vellum_domain::AiAssistantConfig,
+    ) -> VellumResult<Option<SeriesSuggestion>> {
+        let det = self.suggest_series_for_book(book)?;
+        let has_explicit_title_match = det.as_ref().is_some_and(|d| {
+            matches!(
+                d.source,
+                SeriesSuggestionSource::CustomRule
+                    | SeriesSuggestionSource::TitleBracket
+                    | SeriesSuggestionSource::TitlePattern
+            ) && d.suggested_index.is_some()
+        });
+
+        if has_explicit_title_match {
+            return Ok(det);
+        }
+
+        if !ai_config.auto_suggest_series_on_import
+            || !crate::SettingsService::is_ai_backend_ready(ai_config)
+        {
+            return Ok(det);
+        }
+
+        match self.analyze_book_series_with_ai(book, ai_config) {
+            Ok(analysis) => {
+                if !analysis.is_series {
+                    // L'IA confirme que c'est un roman indépendant : ne pas ouvrir de modale inutile
+                    // sauf si une règle explicite sur le titre avait matché.
+                    let keep_det = det.filter(|d| {
+                        matches!(
+                            d.source,
+                            SeriesSuggestionSource::CustomRule
+                                | SeriesSuggestionSource::TitleBracket
+                                | SeriesSuggestionSource::TitlePattern
+                        )
+                    });
+                    return Ok(keep_det);
+                }
+
+                let Some(series_name) = analysis
+                    .series
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return Ok(det);
+                };
+
+                let all_existing = if let Some(ref d) = det {
+                    d.existing_series.clone()
+                } else {
+                    let mut set = BTreeSet::new();
+                    for b in self.book_repo.find_all()? {
+                        if let Some(s) = b.series {
+                            let c = s.trim();
+                            if !c.is_empty() {
+                                set.insert(c.to_string());
+                            }
+                        }
+                    }
+                    set.into_iter().collect()
+                };
+
+                let mut choices = Vec::new();
+                let mut seen = HashSet::new();
+                let clean_title = analysis
+                    .clean_title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(String::from);
+
+                push_unique_choice(
+                    &mut choices,
+                    &mut seen,
+                    SeriesChoice {
+                        series: series_name.to_string(),
+                        series_index: analysis.series_index.or(book.series_index),
+                        clean_title,
+                        source: SeriesSuggestionSource::AiAssistant,
+                        rule_name: Some(analysis.reason.unwrap_or_else(|| "✨ IA".to_string())),
+                    },
+                );
+
+                if let Some(det_sugg) = det {
+                    for c in det_sugg.choices {
+                        push_unique_choice(&mut choices, &mut seen, c);
+                    }
+                }
+
+                let Some(primary) = choices.first().cloned() else {
+                    return Ok(None);
+                };
+
+                Ok(Some(SeriesSuggestion {
+                    book_id: book.id.clone(),
+                    original_title: book.title.clone(),
+                    author: book.author.clone(),
+                    suggested_series: primary.series,
+                    suggested_index: primary.series_index,
+                    suggested_clean_title: primary.clean_title,
+                    source: primary.source,
+                    choices,
+                    existing_series: all_existing,
+                }))
+            }
+            Err(e) => {
+                tracing::warn!("Suggestion IA à l'import indisponible (repli déterministe) : {e}");
+                Ok(det)
+            }
+        }
+    }
+}
+
+use std::collections::BTreeMap;
+
+fn author_words_key(author: &str) -> Vec<String> {
+    if is_unknown_author(author) {
+        return Vec::new();
+    }
+    let mut words: Vec<String> = author
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 2)
+        .map(String::from)
+        .collect();
+    words.sort();
+    words
+}
+
+fn parse_flexible_f64(val: &serde_json::Value) -> Option<f64> {
+    static NUM_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(\d+(?:\.\d+)?)").expect("valid num regex"));
+    if let Some(n) = val.as_f64() {
+        return Some(n);
+    }
+    if let Some(s) = val.as_str() {
+        let normalized = s.trim().replace(',', ".");
+        if let Ok(n) = normalized.parse::<f64>() {
+            return Some(n);
+        }
+        if let Some(caps) = NUM_RE.captures(&normalized) {
+            return caps.get(1)?.as_str().parse::<f64>().ok();
+        }
+    }
+    None
+}
+
+fn clean_nullable_json_str(val: Option<&serde_json::Value>) -> Option<String> {
+    let s = val?.as_str()?.trim();
+    if s.is_empty()
+        || s.eq_ignore_ascii_case("null")
+        || s.eq_ignore_ascii_case("none")
+        || s.eq_ignore_ascii_case("aucune")
+        || s.eq_ignore_ascii_case("n/a")
+    {
+        None
+    } else {
+        Some(s.to_string())
+    }
+}
+
+/// Parse de manière tolérante la réponse JSON d'un CLI ou LLM pour l'analyse de série.
+pub fn parse_ai_series_analysis(raw_response: &str) -> VellumResult<AiSeriesAnalysis> {
+    let json_slice = vellum_plugins::translator::llm_client::extract_json_object(raw_response)
+        .ok_or_else(|| {
+            VellumError::Plugin(format!(
+                "Réponse IA non-JSON pour l'analyse de série : {}",
+                raw_response.chars().take(180).collect::<String>()
+            ))
+        })?;
+
+    let v: serde_json::Value = serde_json::from_str(json_slice)
+        .map_err(|e| VellumError::Plugin(format!("JSON IA invalide : {e}")))?;
+
+    let series = clean_nullable_json_str(v.get("series").or_else(|| v.get("series_name")));
+    let is_series = match v.get("is_series").or_else(|| v.get("is_part_of_series")) {
+        Some(serde_json::Value::Bool(b)) => *b && series.is_some(),
+        Some(serde_json::Value::String(s)) => {
+            (s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")) && series.is_some()
+        }
+        _ => series.is_some(),
+    };
+
+    let series_index = if is_series {
+        v.get("series_index")
+            .or_else(|| v.get("volume"))
+            .or_else(|| v.get("tome"))
+            .and_then(parse_flexible_f64)
+    } else {
+        None
+    };
+
+    let clean_title = clean_nullable_json_str(v.get("clean_title").or_else(|| v.get("title")));
+    let corrected_author =
+        clean_nullable_json_str(v.get("corrected_author").or_else(|| v.get("author")));
+    let reason = clean_nullable_json_str(v.get("reason").or_else(|| v.get("explanation")));
+
+    Ok(AiSeriesAnalysis {
+        is_series,
+        series: if is_series { series } else { None },
+        series_index,
+        clean_title,
+        corrected_author,
+        reason,
+    })
 }
 
 #[cfg(test)]
@@ -549,5 +992,32 @@ mod tests {
         assert_eq!(t4.as_deref(), Some("Seconde Fondation"));
 
         assert!(extract_series_from_title("1984").is_none());
+    }
+
+    #[test]
+    fn test_parse_ai_series_analysis_handles_fences_and_flexible_numbers() {
+        let raw = r#"Voici l'analyse :
+```json
+{
+  "is_series": true,
+  "series": "Jack Ryan",
+  "series_index": "13",
+  "clean_title": "Command Authority",
+  "corrected_author": null,
+  "reason": "Tome 13 de la saga Jack Ryan"
+}
+```"#;
+        let parsed = parse_ai_series_analysis(raw).unwrap();
+        assert!(parsed.is_series);
+        assert_eq!(parsed.series.as_deref(), Some("Jack Ryan"));
+        assert_eq!(parsed.series_index, Some(13.0));
+        assert_eq!(parsed.clean_title.as_deref(), Some("Command Authority"));
+        assert!(parsed.corrected_author.is_none());
+
+        let standalone = r#"{"is_series": false, "series": "null", "series_index": null, "clean_title": "1984", "reason": "Roman indépendant"}"#;
+        let p2 = parse_ai_series_analysis(standalone).unwrap();
+        assert!(!p2.is_series);
+        assert!(p2.series.is_none());
+        assert_eq!(p2.clean_title.as_deref(), Some("1984"));
     }
 }

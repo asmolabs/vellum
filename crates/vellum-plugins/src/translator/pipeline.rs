@@ -30,18 +30,36 @@ pub struct PipelineStats {
 pub fn build_llm_client(config: &HashMap<String, String>) -> LlmTranslationClient {
     let provider = config
         .get("provider")
-        .map_or("Ollama (Local - Gratuit)", String::as_str);
+        .or_else(|| config.get("ai_provider"))
+        .map_or("Antigravity CLI (agy)", String::as_str);
     let base_url = config
         .get("baseUrl")
-        .map_or("http://localhost:11434", String::as_str);
-    let model = config.get("model").map_or("qwen2.5:14b", String::as_str);
-    let api_key = config.get("apiKey").cloned();
+        .or_else(|| config.get("api_url"))
+        .map_or("", String::as_str);
+    let model = config
+        .get("model")
+        .or_else(|| config.get("model_name"))
+        .map_or("", String::as_str);
+    let api_key = config
+        .get("apiKey")
+        .or_else(|| config.get("api_token"))
+        .cloned();
     let temperature = config
         .get("temperature")
         .and_then(|s| s.parse::<f64>().ok())
         .unwrap_or(0.25);
 
-    LlmTranslationClient::new(provider, base_url, model, api_key, temperature)
+    let mut client = LlmTranslationClient::new(provider, base_url, model, api_key, temperature);
+    if let Some(cli_bin) = config.get("cliBinary").filter(|s| !s.trim().is_empty()) {
+        client.cli_binary = cli_bin.trim().to_string();
+    }
+    if let Some(cli_args) = config.get("cliArgs").filter(|s| !s.trim().is_empty()) {
+        client.custom_cli_args.clone_from(cli_args);
+    }
+    if let Some(stdin_flag) = config.get("cliUseStdin") {
+        client.custom_cli_use_stdin = stdin_flag.eq_ignore_ascii_case("true");
+    }
+    client
 }
 
 pub fn translate_epub(

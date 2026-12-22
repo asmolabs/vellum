@@ -1,11 +1,15 @@
 //! Modale de paramètres et diagnostics de Vellum.
 
+mod ai_section;
 mod extras_section;
 mod smtp_section;
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use vellum_core::{
-    test_database_connection, translate, translate_fmt, CatalogFormat, Locale, RemoteServerClient,
+    test_database_connection, translate, translate_fmt, BookService, CatalogFormat, Locale,
+    RemoteServerClient,
 };
 use vellum_domain::{
     default_data_dir, load_connection_profile, save_connection_profile, CloudSyncConfig,
@@ -13,12 +17,14 @@ use vellum_domain::{
     SmtpConfig,
 };
 
+use ai_section::AiSettingsSection;
 use extras_section::LibraryToolsSection;
 use smtp_section::SmtpSettingsSection;
 
 #[component]
 pub fn SettingsModal(
     locale: Locale,
+    book_service: Arc<BookService>,
     on_change_locale: EventHandler<Locale>,
     ui_font_size: String,
     on_change_font_size: EventHandler<String>,
@@ -158,6 +164,7 @@ pub fn SettingsModal(
                 div { class: "flex gap-6 flex-wrap border-b-subtle pb-10",
                     for (tab_id, tab_key) in [
                         ("general", "settings.tab_general"),
+                        ("ai", "settings.tab_ai"),
                         ("cloud", "settings.tab_cloud"),
                         ("server", "settings.tab_server"),
                         ("tools", "settings.tab_tools"),
@@ -209,6 +216,13 @@ pub fn SettingsModal(
                         }
                     }
                 }
+                }
+
+                if *active_tab.read() == "ai" {
+                    AiSettingsSection {
+                        locale,
+                        book_service: book_service.clone(),
+                    }
                 }
 
                 // 1. Synchronisation Google Drive Multi-Postes

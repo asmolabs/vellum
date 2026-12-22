@@ -203,7 +203,11 @@ pub fn UploadModal(
                                         });
                                     }
                                 },
-                                LucideIcon { kind: IconKind::Download, size: 14 }
+                                if downloading_key.read().as_deref() == Some("custom") {
+                                    span { class: "anim-spin inline-flex", "⏳" }
+                                } else {
+                                    LucideIcon { kind: IconKind::Download, size: 14 }
+                                }
                                 span { {translate(locale, "action.import")} }
                             }
                         }
@@ -248,7 +252,11 @@ pub fn UploadModal(
                                                         }
                                                     });
                                                 },
-                                                if is_busy { "⏳" } else { {translate(locale, "common.download")} }
+                                                if is_busy {
+                                                    span { class: "anim-spin inline-flex", "⏳" }
+                                                } else {
+                                                    {translate(locale, "common.download")}
+                                                }
                                             }
                                         }
                                     }

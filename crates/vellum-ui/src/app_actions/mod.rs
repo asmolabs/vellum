@@ -55,6 +55,7 @@ pub(crate) struct AppActionContext {
     pub pending_series_suggestion: Signal<Option<SeriesSuggestion>>,
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub ui_locale: Signal<Locale>,
+    pub import_activity: Signal<Option<String>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
     pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
     pub pending_confirm: Signal<Option<crate::components::ConfirmRequest>>,
@@ -95,23 +96,73 @@ pub(crate) type ImportOutcome = (
     Option<SeriesSuggestion>,
 );
 
+/// Étape courante d'un import de livre(s) diffusée vers le sablier de progression.
+#[derive(Debug, Clone)]
+pub(crate) enum ImportProgressStep {
+    ImportingFile {
+        done: usize,
+        total: usize,
+        filename: String,
+    },
+    AnalyzingAi {
+        title: String,
+    },
+}
+
+pub(crate) fn format_import_step(locale: Locale, step: &ImportProgressStep) -> String {
+    match step {
+        ImportProgressStep::ImportingFile {
+            done,
+            total,
+            filename,
+        } => {
+            if *total <= 1 {
+                vellum_core::translate_fmt(locale, "import.busy_file_one", &[("name", filename)])
+            } else {
+                vellum_core::translate_fmt(
+                    locale,
+                    "import.busy_file_many",
+                    &[
+                        ("done", &done.to_string()),
+                        ("total", &total.to_string()),
+                        ("name", filename),
+                    ],
+                )
+            }
+        }
+        ImportProgressStep::AnalyzingAi { title } => {
+            vellum_core::translate_fmt(locale, "import.busy_ai_series", &[("title", title)])
+        }
+    }
+}
+
 /// Imports `paths`, setting aside files that look like duplicates of existing books so the user
-/// can decide. `progress` receives the 1-based index of each processed file.
+/// can decide. `progress` receives live steps (file extraction + AI series detection).
 pub(crate) fn import_paths_with_duplicate_check(
     bs: &BookService,
     paths: Vec<PathBuf>,
-    progress: Option<&tokio::sync::mpsc::UnboundedSender<usize>>,
+    progress: Option<&tokio::sync::mpsc::UnboundedSender<ImportProgressStep>>,
 ) -> ImportOutcome {
+    let total = paths.len();
     let mut ok_count = 0usize;
     let mut err_count = 0usize;
     let mut last_title = String::new();
     let mut last_err = String::new();
-    let mut last_book = None;
+    let mut last_book: Option<(PathBuf, Book)> = None;
     let mut duplicates = Vec::new();
 
     for (i, path) in paths.into_iter().enumerate() {
         if let Some(tx) = progress {
-            let _ = tx.send(i + 1);
+            let filename = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("ebook")
+                .to_string();
+            let _ = tx.send(ImportProgressStep::ImportingFile {
+                done: i + 1,
+                total,
+                filename,
+            });
         }
         match bs.check_file_duplicate(&path) {
             Ok(Some((incoming_title, incoming_author, dup))) => {
@@ -127,7 +178,7 @@ pub(crate) fn import_paths_with_duplicate_check(
                 Ok(book) => {
                     ok_count += 1;
                     last_title.clone_from(&book.title);
-                    last_book = Some(book);
+                    last_book = Some((path, book));
                 }
                 Err(e) => {
                     err_count += 1;
@@ -138,13 +189,53 @@ pub(crate) fn import_paths_with_duplicate_check(
         }
     }
 
-    let suggestion = if ok_count == 1 && err_count == 0 && duplicates.is_empty() {
-        last_book
-            .as_ref()
-            .and_then(|b| bs.series().suggest_series_for_book(b).ok().flatten())
+    let mut suggestion = if ok_count == 1 && err_count == 0 && duplicates.is_empty() {
+        let ai_cfg = bs.settings().load_ai_config();
+        last_book.as_ref().and_then(|(_, b)| {
+            if ai_cfg.auto_suggest_series_on_import
+                && vellum_core::SettingsService::is_ai_backend_ready(&ai_cfg)
+            {
+                if let Some(tx) = progress {
+                    let _ = tx.send(ImportProgressStep::AnalyzingAi {
+                        title: b.title.clone(),
+                    });
+                }
+            }
+            bs.series()
+                .suggest_series_on_import(b, &ai_cfg)
+                .ok()
+                .flatten()
+        })
     } else {
         None
     };
+
+    // Filet de sécurité post-IA : si un nom de fichier bruité n'a révélé son vrai titre/série
+    // qu'après nettoyage IA et qu'il existe déjà dans Vellum, on annule l'insertion en double.
+    if let (Some((src_path, imported_book)), Some(ref sugg)) = (&last_book, &suggestion) {
+        let probe_title = sugg
+            .suggested_clean_title
+            .as_deref()
+            .unwrap_or(&imported_book.title);
+        if let Ok(Some(dup)) = bs.find_duplicate_match(
+            probe_title,
+            &imported_book.author,
+            Some(&sugg.suggested_series),
+            sugg.suggested_index,
+            Some(&imported_book.id),
+        ) {
+            let _ = bs.delete_book(&imported_book.id, true);
+            ok_count = ok_count.saturating_sub(1);
+            duplicates.push(crate::state::PendingDuplicateImport {
+                path: src_path.clone(),
+                incoming_title: imported_book.title.clone(),
+                incoming_author: imported_book.author.clone(),
+                existing_book: dup.existing_book,
+                matching_fields: dup.matching_fields,
+            });
+            suggestion = None;
+        }
+    }
 
     (
         ok_count, err_count, last_title, last_err, duplicates, suggestion,

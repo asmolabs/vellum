@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use dioxus::prelude::*;
-use vellum_core::{translate, Locale};
-use vellum_domain::Book;
+use vellum_core::{translate, BookService, Locale};
+use vellum_domain::{AiBackendKind, Book};
 
 #[derive(Clone, Debug)]
 pub struct TranslationRequest {
@@ -17,20 +19,31 @@ pub struct TranslationRequest {
 pub fn TranslateModal(
     locale: Locale,
     book: Book,
+    #[props(default)] book_service: Option<Arc<BookService>>,
     on_close: EventHandler<()>,
     on_start_translate: EventHandler<TranslationRequest>,
     is_translating: bool,
 ) -> Element {
     let book_title = book.title.clone();
+    let initial_ai = {
+        let bs_opt = book_service;
+        use_hook(move || {
+            bs_opt.as_ref().map_or_else(
+                vellum_core::SettingsService::detect_default_ai_config,
+                |bs| bs.settings().load_ai_config(),
+            )
+        })
+    };
     let mut target_lang = use_signal(|| "Français".to_string());
-    let mut provider = use_signal(|| "Ollama (Local - Gratuit)".to_string());
-    let mut model = use_signal(|| "qwen2.5:14b".to_string());
-    let mut custom_url = use_signal(|| "http://localhost:11434".to_string());
-    let mut api_key = use_signal(String::new);
+    let mut provider = use_signal(|| initial_ai.backend.as_code().to_string());
+    let mut model = use_signal(|| initial_ai.model.clone());
+    let mut custom_url = use_signal(|| initial_ai.http_base_url.clone());
+    let mut api_key = use_signal(|| initial_ai.api_key.clone().unwrap_or_default());
     let mut bilingual_mode = use_signal(|| false);
 
-    let is_ollama = provider.read().contains("Ollama");
-    let is_openai = provider.read().contains("OpenAI");
+    let active_backend = AiBackendKind::from_code_or_label(&provider.read());
+    let is_cli = active_backend.is_cli();
+    let needs_api_key = active_backend == AiBackendKind::OpenAiHttp;
 
     rsx! {
         div {
@@ -92,45 +105,62 @@ pub fn TranslateModal(
                             disabled: is_translating,
                             onchange: move |e| {
                                 let val = e.value();
-                                provider.set(val.clone());
-                                if val.contains("Ollama") {
-                                    custom_url.set("http://localhost:11434".to_string());
-                                    model.set("qwen2.5:14b".to_string());
-                                } else if val.contains("OpenAI") {
+                                let kind = AiBackendKind::from_code_or_label(&val);
+                                provider.set(val);
+                                if kind == AiBackendKind::OllamaHttp {
+                                    custom_url.set("http://localhost:11434/v1".to_string());
+                                    if model.read().trim().is_empty() {
+                                        model.set("qwen2.5:14b".to_string());
+                                    }
+                                } else if kind == AiBackendKind::OpenAiHttp {
                                     custom_url.set("https://api.openai.com/v1".to_string());
-                                    model.set("gpt-4o-mini".to_string());
+                                    if model.read().trim().is_empty() {
+                                        model.set("gpt-4o-mini".to_string());
+                                    }
+                                } else if kind.is_cli() {
+                                    model.set(String::new());
                                 }
                             },
-                            option { value: "Ollama (Local - Gratuit)", {translate(locale, "translate.provider_ollama")} }
-                            option { value: "OpenAI (API)", {translate(locale, "translate.provider_openai")} }
-                            option { value: "Autre serveur compatible OpenAI", {translate(locale, "translate.provider_other")} }
+                            option { value: "agy_cli", {translate(locale, "translate.provider_agy")} }
+                            option { value: "claude_cli", {translate(locale, "translate.provider_claude")} }
+                            option { value: "gemini_cli", {translate(locale, "translate.provider_gemini")} }
+                            option { value: "custom_cli", {translate(locale, "translate.provider_custom_cli")} }
+                            option { value: "ollama_http", {translate(locale, "translate.provider_ollama")} }
+                            option { value: "openai_http", {translate(locale, "translate.provider_openai")} }
                         }
                     }
 
                     // 3. Modèle et Endpoint
-                    div { class: "grid cols-2 gap-12",
+                    div { class: if is_cli { "stack gap-6" } else { "grid cols-2 gap-12" },
                         div { class: "stack gap-6",
                             label { class: "fs-sm font-semibold muted", {translate(locale, "translate.model")} }
                             input {
                                 class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
+                                placeholder: if is_cli {
+                                    translate(locale, "settings.ai_model_ph_cli")
+                                } else {
+                                    translate(locale, "settings.ai_model_ph_http")
+                                },
                                 value: "{model}",
                                 disabled: is_translating,
                                 oninput: move |e| model.set(e.value()),
                             }
                         }
-                        div { class: "stack gap-6",
-                            label { class: "fs-sm font-semibold muted", {translate(locale, "translate.api_url")} }
-                            input {
-                                class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
-                                value: "{custom_url}",
-                                disabled: is_translating,
-                                oninput: move |e| custom_url.set(e.value()),
+                        if !is_cli {
+                            div { class: "stack gap-6",
+                                label { class: "fs-sm font-semibold muted", {translate(locale, "translate.api_url")} }
+                                input {
+                                    class: "bg-white-5 border-subtle rounded-md text-primary fs-md outline-none py-8 px-12",
+                                    value: "{custom_url}",
+                                    disabled: is_translating,
+                                    oninput: move |e| custom_url.set(e.value()),
+                                }
                             }
                         }
                     }
 
-                    // Clé API si OpenAI
-                    if is_openai || !is_ollama {
+                    // Clé API si OpenAI / serveur HTTP distant
+                    if needs_api_key {
                         div { class: "stack gap-6",
                             label { class: "fs-sm font-semibold muted", {translate(locale, "translate.api_key")} }
                             input {

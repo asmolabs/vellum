@@ -5,10 +5,13 @@ mod settings_drawer;
 mod toc_drawer;
 mod toolbar;
 
+use std::sync::Arc;
+
 use crate::state::ReaderSession;
 use dioxus::prelude::*;
 use vellum_core::i18n::{translate, translate_fmt, Locale};
 use vellum_core::reader_store::{ComicFitMode, ComicReadingMode, SearchResult};
+use vellum_core::BookService;
 
 use self::navigation::{
     format_reader_footers, handle_reader_keydown, step_page, FooterInfo, ReaderKeyContext,
@@ -39,6 +42,7 @@ pub(super) fn jump_and_notify(
 pub fn ReaderModal(
     mut session: Signal<Option<ReaderSession>>,
     locale: Locale,
+    #[props(default)] book_service: Option<Arc<BookService>>,
     on_close: EventHandler<()>,
     on_progress_update: EventHandler<(usize, usize, f64)>,
 ) -> Element {
@@ -279,6 +283,7 @@ pub fn ReaderModal(
             ReaderSelectionOverlays {
                 session,
                 locale,
+                book_service: book_service.clone(),
                 selected_text,
                 note_mode,
                 note_input,
