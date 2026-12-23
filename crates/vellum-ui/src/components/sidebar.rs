@@ -17,9 +17,11 @@ pub fn Sidebar(
     on_open_content_search: EventHandler<()>,
     mut selected_tag: Signal<Option<String>>,
     mut selected_series: Signal<Option<String>>,
+    mut language_filter: Signal<Option<String>>,
     media_counts: (usize, usize, usize),
     tags_counts: Vec<(String, usize)>,
     series_counts: Vec<(String, usize)>,
+    languages_counts: Vec<(String, usize)>,
     virtual_libraries: Vec<VirtualLibrary>,
     active_virtual_library_id: Signal<Option<String>>,
     on_create_virtual_library: EventHandler<(String, String)>,
@@ -54,6 +56,7 @@ pub fn Sidebar(
     let mut new_vl_query = use_signal(String::new);
     let mut show_series = use_signal(|| false);
     let mut show_tags = use_signal(|| false);
+    let mut show_languages = use_signal(|| true);
     let mut tools_open = use_signal(|| false);
     let collapsed = *sidebar_collapsed.read();
     let cur_view = *view_mode.read();
@@ -497,6 +500,69 @@ pub fn Sidebar(
                                                 on_delete_virtual_library.call(vl_id_del.clone());
                                             },
                                             "×"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Langues (repliable)
+            if !languages_counts.is_empty() {
+                div { class: "divider-top",
+                    div {
+                        class: "row justify-between pointer",
+                        onclick: move |_| {
+                            let cur = *show_languages.read();
+                            show_languages.set(!cur);
+                        },
+                        div { class: "sidebar-section-title row gap-6",
+                            LucideIcon { kind: IconKind::Globe, size: 13 }
+                            span { "{translate(locale, \"nav.languages\")}" }
+                        }
+                        if *show_languages.read() {
+                            LucideIcon { kind: IconKind::ChevronDown, size: 13 }
+                        } else {
+                            LucideIcon { kind: IconKind::ChevronRight, size: 13 }
+                        }
+                    }
+                    if *show_languages.read() {
+                        div { class: "tags-cloud",
+                            for (lang_code, count) in languages_counts.iter() {
+                                {
+                                    let is_selected = language_filter.read().as_ref() == Some(lang_code);
+                                    let code_clone = lang_code.clone();
+                                    let (flag, label) = if lang_code == "unknown" {
+                                        ("🏳️", "?".to_string())
+                                    } else if let Some((fl, _name)) = vellum_core::language_flag_and_name(lang_code) {
+                                        (fl, lang_code.to_ascii_uppercase())
+                                    } else {
+                                        ("🌐", lang_code.to_ascii_uppercase())
+                                    };
+                                    let tooltip = if lang_code == "unknown" {
+                                        translate(locale, "device_manager.filter_unknown_lang").to_string()
+                                    } else if let Some((_, name)) = vellum_core::language_flag_and_name(lang_code) {
+                                        name.to_string()
+                                    } else {
+                                        lang_code.to_ascii_uppercase()
+                                    };
+                                    rsx! {
+                                        span {
+                                            class: if is_selected { "tag-pill active" } else { "tag-pill" },
+                                            title: "{tooltip}",
+                                            onclick: move |_| {
+                                                if language_filter.read().as_ref() == Some(&code_clone) {
+                                                    language_filter.set(None);
+                                                } else {
+                                                    language_filter.set(Some(code_clone.clone()));
+                                                    if *view_mode.read() == ViewMode::Home {
+                                                        view_mode.set(ViewMode::Grid);
+                                                    }
+                                                }
+                                            },
+                                            "{flag} {label} ({count})"
                                         }
                                     }
                                 }

@@ -135,6 +135,26 @@ pub fn compute_tags_counts(books: &[Book]) -> Vec<(String, usize)> {
     list
 }
 
+/// Aggregates normalized language counts across `books` (`"unknown"` for undetected languages),
+/// sorted by descending count then code.
+pub fn compute_languages_counts(books: &[Book]) -> Vec<(String, usize)> {
+    let mut map: HashMap<String, usize> = HashMap::new();
+    for b in books {
+        let code = vellum_core::effective_book_language(b).unwrap_or_else(|| "unknown".to_string());
+        *map.entry(code).or_insert(0) += 1;
+    }
+    let mut list: Vec<_> = map.into_iter().collect();
+    list.sort_by(|a, b| {
+        let a_unk = a.0 == "unknown";
+        let b_unk = b.0 == "unknown";
+        a_unk
+            .cmp(&b_unk)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    list
+}
+
 /// Aggregates non-empty series counts across `books`, sorted by descending count then name.
 pub fn compute_series_counts(books: &[Book]) -> Vec<(String, usize)> {
     let mut map = HashMap::new();

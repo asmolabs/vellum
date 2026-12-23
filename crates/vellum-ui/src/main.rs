@@ -267,6 +267,9 @@ fn App() -> Element {
     // Calculate tag counts — memoized
     let tags_counts = use_memo(move || library_logic::compute_tags_counts(&books.read()));
 
+    // Calculate language counts — memoized
+    let languages_counts = use_memo(move || library_logic::compute_languages_counts(&books.read()));
+
     // Calculate series counts — memoized
     let series_counts = use_memo(move || library_logic::compute_series_counts(&books.read()));
     let series_names = use_memo(move || {
@@ -651,9 +654,11 @@ fn App() -> Element {
                 on_open_content_search: move |_| content_search_open.set(true),
                 selected_tag: selected_tag,
                 selected_series: selected_series,
+                language_filter,
                 media_counts: *media_counts.read(),
                 tags_counts: tags_counts.read().clone(),
                 series_counts: series_counts.read().clone(),
+                languages_counts: languages_counts.read().clone(),
                 virtual_libraries: virtual_libraries.read().clone(),
                 active_virtual_library_id: active_virtual_library_id,
                 on_create_virtual_library: {

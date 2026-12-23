@@ -45,6 +45,7 @@ pub enum IconKind {
     Download,
     Upload,
     FolderPlus,
+    Globe,
     Minus,
     Square,
     X,
@@ -256,6 +257,11 @@ pub fn LucideIcon(kind: IconKind, #[props(default = 16)] size: u32) -> Element {
                     path { d: "M12 10v6" }
                     path { d: "M9 13h6" }
                     path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
+                },
+                IconKind::Globe => rsx! {
+                    circle { cx: "12", cy: "12", r: "10" }
+                    path { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" }
+                    path { d: "M2 12h20" }
                 },
                 IconKind::Minus => rsx! {
                     line { x1: "5", x2: "19", y1: "12", y2: "12" }
