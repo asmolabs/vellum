@@ -126,6 +126,12 @@ impl SettingsService {
         }
     }
 
+    /// Liste les modèles disponibles pour la configuration IA donnée `(id, libellé)`.
+    pub fn list_ai_models(config: &AiAssistantConfig) -> Result<Vec<(String, String)>, String> {
+        let client = LlmClient::from_ai_config(config, 0.1);
+        client.list_available_models().map_err(|e| e.to_string())
+    }
+
     /// Teste une configuration IA en exécutant une requête minimale et retourne la réponse obtenue.
     pub fn test_ai_config(config: &AiAssistantConfig) -> Result<String, String> {
         let mut client = LlmClient::from_ai_config(config, 0.1);

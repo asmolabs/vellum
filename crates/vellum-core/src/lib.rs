@@ -64,8 +64,8 @@ pub use catalog_exporter::{CatalogExporter, CatalogFormat};
 pub use conversion_service::ConversionService;
 pub use custom_column_service::CustomColumnService;
 pub use device_service::{
-    ConnectedDevice, DeviceComparison, DeviceService, DeviceSortOption, MissingBooksStats,
-    TransferFilter,
+    ConnectedDevice, DeviceComparison, DeviceService, DeviceSortOption, DeviceTransferProgress,
+    MissingBooksStats, TransferFilter,
 };
 pub use epub_editor::{EpubEditor, PolishOptions, PolishReport};
 pub use i18n::{catalog_for, localized_error, translate, translate_fmt, Locale};

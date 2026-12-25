@@ -250,6 +250,7 @@ fn App() -> Element {
     let calibre_import_path = use_signal(|| None::<std::path::PathBuf>);
     let mut is_dragging_files = use_signal(|| false);
     let import_activity = use_signal(|| None::<String>);
+    let transfer_progress = use_signal(|| None::<vellum_core::DeviceTransferProgress>);
     let toast_msg = use_signal(|| None::<(String, bool)>);
     let pending_duplicate_imports = use_signal(Vec::<state::PendingDuplicateImport>::new);
     let mut pending_confirm = use_signal(|| None::<components::ConfirmRequest>);
@@ -597,6 +598,7 @@ fn App() -> Element {
         calibre_import_path,
         toast_msg,
         import_activity,
+        transfer_progress,
         pending_duplicate_imports,
         on_device_book_ids,
     };

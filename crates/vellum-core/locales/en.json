@@ -1007,6 +1007,10 @@
   "settings.ai_custom_args_hint": "Available tokens: {prompt}, {user_prompt}, {system}, {model} (executed directly without a shell).",
   "settings.ai_custom_stdin": "Pass prompt via standard input (stdin)",
   "settings.ai_model_label": "Model (optional)",
+  "settings.ai_model_default_option": "Default (from CLI / engine config)",
+  "settings.ai_model_refresh_btn": "Refresh list",
+  "settings.ai_model_loading": "Loading models...",
+  "settings.ai_model_custom_hint": "Or type a custom model ID manually below.",
   "settings.ai_model_ph_cli": "Blank = CLI default model (e.g. gemini-4-hydrogen-low, sonnet...)",
   "settings.ai_model_ph_http": "e.g. qwen2.5:14b, gpt-4o-mini...",
   "settings.ai_http_url_label": "HTTP API base URL",
@@ -1037,5 +1041,8 @@
   "import.busy_folder": "Importing folder: {name}…",
   "dup.replace_existing": "🔄 Replace existing file",
   "dup.replaced_ok": "File replaced on existing book: {title}",
-  "dup.import_copy": "Import duplicate"
+  "dup.import_copy": "Import duplicate",
+  "device_transfer.card_title": "Transferring to {device}",
+  "device_transfer.counts": "{transferred} book(s) transferred",
+  "device_transfer.done_toast": "{count} book(s) transferred to {device}."
 }

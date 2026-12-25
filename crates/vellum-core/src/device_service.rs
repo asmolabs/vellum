@@ -18,6 +18,16 @@ pub struct ConnectedDevice {
     pub book_count: usize,
 }
 
+/// Instantané de progression d'un transfert par lot vers une liseuse.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DeviceTransferProgress {
+    pub device_name: String,
+    pub done: usize,
+    pub total: usize,
+    pub transferred: usize,
+    pub current_item: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct DeviceService {
     book_service: Arc<BookService>,
@@ -780,7 +790,7 @@ impl DeviceService {
         })
     }
 
-    /// Batch exports books from Vellum to a connected device.
+    /// Progression courante d'un transfert par lot vers une liseuse.
     pub fn export_books_batch(
         &self,
         book_ids: &[String],
@@ -798,16 +808,52 @@ impl DeviceService {
         custom_mount: Option<&Path>,
         target_format: Option<&str>,
     ) -> VellumResult<usize> {
-        let mut count = 0;
-        for id in book_ids {
+        self.export_books_batch_with_progress(book_ids, kind, custom_mount, target_format, |_| {})
+    }
+
+    /// Batch exports books from Vellum to a connected device while reporting live progress.
+    pub fn export_books_batch_with_progress<F>(
+        &self,
+        book_ids: &[String],
+        kind: DeviceKind,
+        custom_mount: Option<&Path>,
+        target_format: Option<&str>,
+        mut on_progress: F,
+    ) -> VellumResult<usize>
+    where
+        F: FnMut(DeviceTransferProgress),
+    {
+        let total = book_ids.len();
+        let mut transferred = 0usize;
+        for (idx, id) in book_ids.iter().enumerate() {
+            let current_item = self
+                .book_service
+                .get_book_by_id(id)
+                .ok()
+                .flatten()
+                .map(|b| b.title);
+            on_progress(DeviceTransferProgress {
+                device_name: String::new(),
+                done: idx,
+                total,
+                transferred,
+                current_item: current_item.clone(),
+            });
             match self.export_book_to_device_with_format(id, kind, custom_mount, target_format) {
-                Ok(_) => count += 1,
+                Ok(_) => transferred += 1,
                 Err(e) => {
                     warn!("Échec de l'export du livre {id} vers {:?}: {e}", kind);
                 }
             }
+            on_progress(DeviceTransferProgress {
+                device_name: String::new(),
+                done: idx + 1,
+                total,
+                transferred,
+                current_item,
+            });
         }
-        Ok(count)
+        Ok(transferred)
     }
 
     /// Batch imports selected books from the device into Vellum.

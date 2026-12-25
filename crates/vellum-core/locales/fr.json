@@ -1007,6 +1007,10 @@
   "settings.ai_custom_args_hint": "Jetons disponibles : {prompt}, {user_prompt}, {system}, {model} (exécuté directement sans shell).",
   "settings.ai_custom_stdin": "Envoyer le prompt via l'entrée standard (stdin)",
   "settings.ai_model_label": "Modèle (optionnel)",
+  "settings.ai_model_default_option": "Par défaut (selon la configuration du CLI / moteur)",
+  "settings.ai_model_refresh_btn": "Actualiser la liste",
+  "settings.ai_model_loading": "Chargement des modèles...",
+  "settings.ai_model_custom_hint": "Ou saisissez manuellement un identifiant de modèle personnalisé ci-dessous.",
   "settings.ai_model_ph_cli": "Vide = modèle par défaut du CLI (ex: gemini-4-hydrogen-low, sonnet...)",
   "settings.ai_model_ph_http": "Ex: qwen2.5:14b, gpt-4o-mini...",
   "settings.ai_http_url_label": "URL de base de l'API HTTP",
@@ -1037,5 +1041,8 @@
   "import.busy_folder": "Importation du dossier : {name}…",
   "dup.replace_existing": "🔄 Remplacer le fichier existant",
   "dup.replaced_ok": "Fichier remplacé sur la fiche existante : {title}",
-  "dup.import_copy": "Importer en double"
+  "dup.import_copy": "Importer en double",
+  "device_transfer.card_title": "Transfert vers {device}",
+  "device_transfer.counts": "{transferred} livre(s) transféré(s)",
+  "device_transfer.done_toast": "{count} livre(s) transféré(s) vers {device}."
 }

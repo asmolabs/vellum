@@ -37,6 +37,8 @@ pub(super) fn AiSettingsSection(locale: Locale, book_service: Arc<BookService>) 
 
     let mut is_testing = use_signal(|| false);
     let mut status_feedback = use_signal(|| None::<(bool, String)>);
+    let mut available_models = use_signal(Vec::<(String, String)>::new);
+    let models_loading = use_signal(|| false);
 
     let build_draft_config = move || -> AiAssistantConfig {
         let key_trimmed = api_key.read().trim().to_string();
@@ -56,6 +58,27 @@ pub(super) fn AiSettingsSection(locale: Locale, book_service: Arc<BookService>) 
             auto_format_bracket_title: *auto_bracket_title.read(),
         }
     };
+
+    let fetch_models = move || {
+        let cfg = build_draft_config();
+        let mut loading = models_loading;
+        let mut models = available_models;
+        loading.set(true);
+        spawn(async move {
+            let res =
+                tokio::task::spawn_blocking(move || SettingsService::list_ai_models(&cfg)).await;
+            loading.set(false);
+            match res {
+                Ok(Ok(list)) => models.set(list),
+                Ok(Err(_)) | Err(_) => models.set(Vec::new()),
+            }
+        });
+    };
+
+    use_hook(move || {
+        let fm = fetch_models;
+        fm();
+    });
 
     let draft = build_draft_config();
     let is_cli = draft.backend.is_cli();
@@ -114,6 +137,9 @@ pub(super) fn AiSettingsSection(locale: Locale, book_service: Arc<BookService>) 
                         {
                             http_base_url.set("http://localhost:11434/v1".to_string());
                         }
+                        available_models.set(Vec::new());
+                        let fm = fetch_models;
+                        fm();
                     },
                     for kind in AiBackendKind::all().iter().copied() {
                         option {
@@ -209,10 +235,43 @@ pub(super) fn AiSettingsSection(locale: Locale, book_service: Arc<BookService>) 
                 }
             }
 
-            // Modèle optionnel
+            // Modèle optionnel (liste détectée + saisie manuelle libre)
             div { class: "stack gap-6",
-                label { class: "fs-sm font-semibold text-secondary",
-                    {translate(locale, "settings.ai_model_label")}
+                div { class: "row justify-between items-center",
+                    label { class: "fs-sm font-semibold text-secondary",
+                        {translate(locale, "settings.ai_model_label")}
+                    }
+                    button {
+                        class: "btn btn-secondary fs-xs py-2 px-8",
+                        disabled: *models_loading.read(),
+                        onclick: move |_| {
+                            let fm = fetch_models;
+                            fm();
+                        },
+                        if *models_loading.read() {
+                            "{translate(locale, \"settings.ai_model_loading\")}"
+                        } else {
+                            "🔄 {translate(locale, \"settings.ai_model_refresh_btn\")}"
+                        }
+                    }
+                }
+                if !available_models.read().is_empty() {
+                    select {
+                        class: "input fs-sm",
+                        value: "{model}",
+                        onchange: move |e| model.set(e.value()),
+                        option { value: "", "{translate(locale, \"settings.ai_model_default_option\")}" }
+                        for (id, label) in available_models.read().iter() {
+                            option {
+                                key: "{id}",
+                                value: "{id}",
+                                "{label} ({id})"
+                            }
+                        }
+                    }
+                    span { class: "fs-xs muted",
+                        {translate(locale, "settings.ai_model_custom_hint")}
+                    }
                 }
                 input {
                     class: "input fs-sm font-mono",

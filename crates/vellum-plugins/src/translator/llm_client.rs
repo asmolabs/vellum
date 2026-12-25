@@ -445,6 +445,121 @@ impl LlmClient {
             },
         }
     }
+
+    /// Liste les modèles disponibles pour ce moteur sous forme `(identifiant, libellé)`.
+    /// Interroge `agy models` pour Antigravity, `/models` pour les API HTTP, ou retourne les
+    /// alias courants pour Claude / Gemini CLI.
+    pub fn list_available_models(&self) -> VellumResult<Vec<(String, String)>> {
+        match self.backend {
+            AiBackendKind::AgyCli => {
+                let bin_path = self.effective_cli_path().ok_or_else(|| {
+                    VellumError::Plugin("Exécutable 'agy' introuvable.".to_string())
+                })?;
+                let work_dir = safe_cli_work_dir();
+                let mut cmd = Command::new(&bin_path);
+                cmd.env("PATH", enriched_cli_path_env())
+                    .env("TMPDIR", &work_dir)
+                    .env("NO_COLOR", "1")
+                    .current_dir(&work_dir)
+                    .arg("models");
+                let raw =
+                    run_command_with_timeout(&mut cmd, None, Duration::from_secs(20), &bin_path)?;
+                Ok(parse_agy_models_output(&raw))
+            }
+            AiBackendKind::ClaudeCli => Ok(vec![
+                (
+                    "sonnet".to_string(),
+                    "Claude Sonnet (alias récent)".to_string(),
+                ),
+                ("opus".to_string(), "Claude Opus (alias récent)".to_string()),
+                ("haiku".to_string(), "Claude Haiku (rapide)".to_string()),
+            ]),
+            AiBackendKind::GeminiCli => Ok(vec![
+                ("gemini-2.5-pro".to_string(), "Gemini 2.5 Pro".to_string()),
+                (
+                    "gemini-2.5-flash".to_string(),
+                    "Gemini 2.5 Flash".to_string(),
+                ),
+            ]),
+            AiBackendKind::CustomCli => Ok(Vec::new()),
+            AiBackendKind::OllamaHttp | AiBackendKind::OpenAiHttp => {
+                let base = if self.base_url.ends_with("/v1") {
+                    self.base_url.clone()
+                } else if self.base_url.ends_with("/chat/completions") {
+                    self.base_url
+                        .trim_end_matches("/chat/completions")
+                        .to_string()
+                } else {
+                    format!("{}/v1", self.base_url)
+                };
+                let models_url = format!("{base}/models");
+                let client = reqwest::blocking::Client::builder()
+                    .timeout(Duration::from_secs(6))
+                    .build()
+                    .map_err(|e| VellumError::Plugin(e.to_string()))?;
+                let mut req = client.get(&models_url);
+                if !self.api_key.is_empty() {
+                    req = req.bearer_auth(&self.api_key);
+                }
+                let resp = req.send().map_err(|e| VellumError::Plugin(e.to_string()))?;
+                if !resp.status().is_success() {
+                    return Err(VellumError::Plugin(format!(
+                        "Impossible de lister les modèles (HTTP {})",
+                        resp.status()
+                    )));
+                }
+                let body: Value = resp
+                    .json()
+                    .map_err(|e| VellumError::Plugin(e.to_string()))?;
+                let mut models = Vec::new();
+                if let Some(arr) = body.get("data").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                            models.push((id.to_string(), id.to_string()));
+                        }
+                    }
+                } else if let Some(arr) = body.get("models").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                            models.push((name.to_string(), name.to_string()));
+                        }
+                    }
+                }
+                models.sort_by(|a, b| a.0.cmp(&b.0));
+                Ok(models)
+            }
+        }
+    }
+}
+
+/// Analyse la sortie texte de `agy models` (`id   Libellé`) en filtrant les séquences de spinner.
+pub fn parse_agy_models_output(raw: &str) -> Vec<(String, String)> {
+    let mut models = Vec::new();
+    for segment in raw.split(['\n', '\r']) {
+        let line = segment.trim();
+        if line.is_empty() || line.contains("Fetching available models") {
+            continue;
+        }
+        let mut parts = line.splitn(2, char::is_whitespace);
+        let Some(id) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            continue;
+        }
+        let label = parts
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id);
+        if !models.iter().any(|(existing, _)| existing == id) {
+            models.push((id.to_string(), label.to_string()));
+        }
+    }
+    models
 }
 
 fn run_command_with_timeout(
@@ -689,5 +804,28 @@ mod tests {
         let resolved_ephemeral = resolve_valid_work_dir(Some(ephemeral));
         assert!(resolved_ephemeral.is_dir());
         assert!(!resolved_ephemeral.to_string_lossy().contains("/oacp-"));
+    }
+
+    #[test]
+    fn test_parse_agy_models_output_filters_spinner_and_extracts_labels() {
+        let raw = "\r⠋ Fetching available models...\r⠙ Fetching available models...\ngemini-4-neon-low    Gemini Neon (Low)\ngemini-4-hydrogen-low    Gemini Hydrogen (Low)\nclaude-sonnet-5-5-medium   Claude Sonnet 5.5 (Medium)\n";
+        let models = parse_agy_models_output(raw);
+        assert_eq!(
+            models,
+            vec![
+                (
+                    "gemini-4-neon-low".to_string(),
+                    "Gemini Neon (Low)".to_string(),
+                ),
+                (
+                    "gemini-4-hydrogen-low".to_string(),
+                    "Gemini Hydrogen (Low)".to_string(),
+                ),
+                (
+                    "claude-sonnet-5-5-medium".to_string(),
+                    "Claude Sonnet 5.5 (Medium)".to_string(),
+                ),
+            ]
+        );
     }
 }

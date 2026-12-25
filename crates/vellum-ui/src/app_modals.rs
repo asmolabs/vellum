@@ -78,6 +78,7 @@ pub(crate) struct OverlayState {
     pub calibre_import_path: Signal<Option<PathBuf>>,
     pub toast_msg: Signal<Option<(String, bool)>>,
     pub import_activity: Signal<Option<String>>,
+    pub transfer_progress: Signal<Option<vellum_core::DeviceTransferProgress>>,
     pub pending_duplicate_imports: Signal<Vec<crate::state::PendingDuplicateImport>>,
     pub on_device_book_ids: Signal<HashSet<String>>,
 }
@@ -537,25 +538,49 @@ pub(crate) fn render_app_overlays(
                                 let ds = svc.device_service.clone();
                                 let mut sel_sig = st.selected_ids;
                                 let mut on_dev_sig = st.on_device_book_ids;
+                                let mut transfer_sig = st.transfer_progress;
                                 let mut toast = st.toast_msg;
                                 rsx! {
                                     button {
                                         class: "btn btn-primary",
                                         style: "padding: 5px 12px; font-size: 12px; border-radius: 20px; display: flex; align-items: center; gap: 6px; cursor: pointer; background: var(--success); border-color: var(--success);",
+                                        disabled: transfer_sig.read().is_some(),
                                         onclick: move |_| {
                                             let ids: Vec<String> = sel_sig.read().iter().cloned().collect();
                                             if ids.is_empty() {
                                                 return;
                                             }
+                                            let total = ids.len();
                                             let ds_task = ds.clone();
                                             let mount = dev_mount.clone();
                                             let name = dev_name.clone();
+                                            let name_rx = dev_name.clone();
+                                            transfer_sig.set(Some(vellum_core::DeviceTransferProgress {
+                                                device_name: dev_name.clone(),
+                                                done: 0,
+                                                total,
+                                                transferred: 0,
+                                                current_item: None,
+                                            }));
+                                            let (prog_tx, mut prog_rx) =
+                                                tokio::sync::mpsc::unbounded_channel::<vellum_core::DeviceTransferProgress>();
+                                            spawn(async move {
+                                                let mut prog_state = transfer_sig;
+                                                while let Some(mut p) = prog_rx.recv().await {
+                                                    p.device_name.clone_from(&name_rx);
+                                                    prog_state.set(Some(p));
+                                                }
+                                            });
                                             spawn(async move {
                                                 let res = tokio::task::spawn_blocking(move || {
-                                                    let transferred = ds_task.export_books_batch(
+                                                    let transferred = ds_task.export_books_batch_with_progress(
                                                         &ids,
                                                         dev_kind,
                                                         Some(&mount),
+                                                        None,
+                                                        |p| {
+                                                            let _ = prog_tx.send(p);
+                                                        },
                                                     )?;
                                                     let updated_ids = ds_task
                                                         .find_vellum_book_ids_on_device(dev_kind, Some(&mount))
@@ -563,6 +588,7 @@ pub(crate) fn render_app_overlays(
                                                     Ok::<_, vellum_domain::VellumError>((transferred, updated_ids))
                                                 })
                                                 .await;
+                                                transfer_sig.set(None);
                                                 match res {
                                                     Ok(Ok((transferred, updated_ids))) => {
                                                         let mut cur = on_dev_sig.read().clone();
@@ -570,7 +596,14 @@ pub(crate) fn render_app_overlays(
                                                         on_dev_sig.set(cur);
                                                         sel_sig.set(HashSet::new());
                                                         toast.set(Some((
-                                                            format!("{transferred} livre(s) transféré(s) vers {name}."),
+                                                            translate_fmt(
+                                                                loc,
+                                                                "device_transfer.done_toast",
+                                                                &[
+                                                                    ("count", &transferred.to_string()),
+                                                                    ("device", &name),
+                                                                ],
+                                                            ),
                                                             true,
                                                         )));
                                                     }
@@ -1036,6 +1069,62 @@ pub(crate) fn render_app_overlays(
                         }
                         div { class: "fs-sm text-secondary anim-pulse",
                             "{step_msg}"
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Device Transfer Progress Card (visible sur Livres, Séries, Auteurs, etc.)
+        if let Some(p) = st.transfer_progress.read().clone() {
+            {
+                let loc = *st.ui_locale.read();
+                let has_toast = st.toast_msg.read().is_some();
+                let pct = if p.total > 0 {
+                    ((p.done.min(p.total) as f64 / p.total as f64) * 100.0).round() as u32
+                } else {
+                    0
+                };
+                let title = translate_fmt(
+                    loc,
+                    "device_transfer.card_title",
+                    &[("device", &p.device_name)],
+                );
+                let detail_right = if p.total > 0 {
+                    format!("{}/{} ({}%)", p.done, p.total, pct)
+                } else {
+                    String::new()
+                };
+                let detail_left = p.current_item.unwrap_or_else(|| {
+                    translate_fmt(
+                        loc,
+                        "device_transfer.counts",
+                        &[("transferred", &p.transferred.to_string())],
+                    )
+                });
+                rsx! {
+                    div {
+                        class: if has_toast { "sync-status-card with-toast" } else { "sync-status-card" },
+                        role: "status",
+                        "aria-live": "polite",
+                        div { class: "row justify-between gap-8",
+                            div { class: "row gap-8 min-w-0",
+                                span { class: "fs-sm anim-spin inline-flex", "📱" }
+                                span { class: "fs-sm font-semibold text-primary truncate", "{title}" }
+                            }
+                            if !detail_right.is_empty() {
+                                span { class: "fs-xs font-mono text-secondary nowrap", "{detail_right}" }
+                            }
+                        }
+                        div { class: "progress-track mt-0",
+                            if p.total > 0 {
+                                div { class: "progress-bar", style: "width: {pct}%;" }
+                            } else {
+                                div { class: "progress-bar sync-progress-indeterminate" }
+                            }
+                        }
+                        if !detail_left.is_empty() {
+                            span { class: "fs-xs muted truncate", "{detail_left}" }
                         }
                     }
                 }
